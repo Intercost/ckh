@@ -286,15 +286,13 @@ create table admissions (
   submitted_at    timestamptz not null default now(),
   reviewed_at     timestamptz,
   student_id      uuid references profiles (id),  -- set at signup time, see below
-  -- Online Student Terms & Conditions sign-off, captured at application
-  -- time. The check constraint below rejects any insert that doesn't
-  -- explicitly set this to true, so the application form can't be
-  -- bypassed by skipping the agreement step client-side.
+  -- Legacy Terms & Conditions sign-off columns. Accepting the terms is no longer
+  -- required to apply (see migration_3_remove_student_terms_requirement.sql);
+  -- the columns are kept so previously recorded sign-offs aren't lost.
   agreement_accepted    boolean not null default false,
   agreement_accepted_at timestamptz,
   agreement_version     text,
-  agreement_signed_name text,  -- the typed name entered as their signature
-  constraint admissions_agreement_required check (agreement_accepted = true)
+  agreement_signed_name text  -- the typed name entered as their signature
 );
 
 -- ---------------------------------------------------------------------

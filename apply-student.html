@@ -1012,170 +1012,10 @@
                 </div>
 
                 <div class="actions" style="margin-top:2rem; justify-content:flex-end;">
-                    <button type="button" class="btn-submit" id="easy-continue-btn" onclick="openAgreementModal()">
-                        Continue
-                    </button>
+                    <button type="button" class="btn-submit" id="easy-submit-btn" onclick="handleEasySubmit()">Submit Application</button>
                 </div>
 
             </form>
-        </div>
-    </div>
-
-    <!-- ── Terms & Conditions sign-off modal (hidden until "Continue" is
-         clicked and the base form validates) ── -->
-    <div id="agreement-modal-overlay" class="hidden">
-        <div class="agreement-modal-card">
-            <div class="agreement-modal-header">
-                <div class="agreement-modal-header-row">
-                    <a href="assets/CKH_Student_Terms_and_Conditions.pdf" target="_blank" rel="noopener" class="view-full-pdf-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                        View full document (PDF)
-                    </a>
-                    <button type="button" class="agr-expand-btn" id="agr-expand-btn" onclick="toggleAgreementFullscreen()" aria-label="Expand to full screen" title="Expand to full screen">
-                        <svg id="agr-expand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-                    </button>
-                </div>
-                <h2>CKH International School Terms &amp; Conditions</h2>
-                <p>Please review the rules below, then sign to submit your application.</p>
-            </div>
-
-            <div class="agreement-modal-scroll">
-                <div class="agreement-accordion" id="agreement-accordion">
-                    <div class="agreement-item" data-item="1">
-                        <div class="agreement-item-header" onclick="toggleAgreementItem(1)">
-                            <span class="agreement-item-num">1</span>
-                            <span class="agreement-item-title">Show up, be honest, do your own work</span>
-                            <span class="agreement-item-chevron">▾</span>
-                        </div>
-                        <div class="agreement-item-body">
-                            <div class="agreement-item-body-inner">
-                                <ul>
-                                    <li>Attend all scheduled lessons and complete required activities <strong>on time</strong>.</li>
-                                    <li>Follow teacher instructions and keep your account information accurate.</li>
-                                    <li>Submit only <strong>your own work</strong> — no cheating, plagiarism, unauthorised collusion, or impersonating another student.</li>
-                                    <li>Never share assessment answers or falsify academic records.</li>
-                                    <li><strong>AI tools</strong> may only be used when a teacher or the assessment instructions permit it, and never to pass off work as your own.</li>
-                                    <li>Follow all examination rules, including <strong>identity verification</strong>, time limits, and any online-proctoring requirements.</li>
-                                </ul>
-                                <span class="agreement-item-ref">Ref: Sections 2, 5, 6, 7 — Student Responsibilities,
-                                Attendance &amp; Punctuality, Academic Integrity, Assessments &amp; Examinations</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="agreement-item" data-item="2">
-                        <div class="agreement-item-header" onclick="toggleAgreementItem(2)">
-                            <span class="agreement-item-num">2</span>
-                            <span class="agreement-item-title">Be respectful — no bullying, harassment, or discrimination</span>
-                            <span class="agreement-item-chevron">▾</span>
-                        </div>
-                        <div class="agreement-item-body">
-                            <div class="agreement-item-body-inner">
-                                <ul>
-                                    <li>Join lessons <strong>on time</strong>, dress appropriately, and use a quiet, suitable learning environment.</li>
-                                    <li>Mute your microphone when not speaking and use chat appropriately.</li>
-                                    <li><strong>Cameras may be required</strong> during selected lessons or assessments where reasonably necessary.</li>
-                                    <li>Communicate respectfully with classmates and staff at all times.</li>
-                                    <li><strong>Bullying, cyberbullying, harassment, threats, intimidation, discrimination, hate speech, sexual harassment</strong>, impersonation, and deliberately disruptive behaviour are all strictly prohibited.</li>
-                                </ul>
-                                <span class="agreement-item-ref">Ref: Sections 3, 4 — Online Classroom Etiquette,
-                                Respect, Inclusion &amp; Anti-Bullying</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="agreement-item" data-item="3">
-                        <div class="agreement-item-header" onclick="toggleAgreementItem(3)">
-                            <span class="agreement-item-num">3</span>
-                            <span class="agreement-item-title">Use school systems responsibly and protect privacy</span>
-                            <span class="agreement-item-chevron">▾</span>
-                        </div>
-                        <div class="agreement-item-body">
-                            <div class="agreement-item-body-inner">
-                                <ul>
-                                    <li>School systems are for <strong>lawful educational purposes only</strong>.</li>
-                                    <li>Do not attempt unauthorised access, bypass security controls, or share your password.</li>
-                                    <li>Never install malicious software, upload harmful files, or disrupt school services.</li>
-                                    <li>Do not misuse another person's account.</li>
-                                    <li>Respect classmates' and staff's <strong>privacy</strong> — no recording, screenshotting, photographing, or distributing lessons, chats, or personal information without authorisation.</li>
-                                    <li>Use only your own assigned account, and <strong>report a suspected account compromise immediately</strong>.</li>
-                                </ul>
-                                <span class="agreement-item-ref">Ref: Sections 8, 9, 14 — Technology &amp;
-                                Acceptable Use, Privacy, Recording &amp; Digital Content, Student Accounts &amp;
-                                Security</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="agreement-item" data-item="4">
-                        <div class="agreement-item-header" onclick="toggleAgreementItem(4)">
-                            <span class="agreement-item-num">4</span>
-                            <span class="agreement-item-title">Communicate only through official channels</span>
-                            <span class="agreement-item-chevron">▾</span>
-                        </div>
-                        <div class="agreement-item-body">
-                            <div class="agreement-item-body-inner">
-                                <ul>
-                                    <li>Use <strong>official school communication channels</strong> for anything related to CKH.</li>
-                                    <li>Keep messages courteous, relevant, and sent at reasonable times.</li>
-                                    <li>Do not contact teachers through personal social media or other unauthorised channels for school matters.</li>
-                                </ul>
-                                <span class="agreement-item-ref">Ref: Section 10 — Communication</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="agreement-item" data-item="5">
-                        <div class="agreement-item-header" onclick="toggleAgreementItem(5)">
-                            <span class="agreement-item-num">5</span>
-                            <span class="agreement-item-title">Speak up if something's wrong, and follow the process if you don't agree</span>
-                            <span class="agreement-item-chevron">▾</span>
-                        </div>
-                        <div class="agreement-item-body">
-                            <div class="agreement-item-body-inner">
-                                <ul>
-                                    <li><strong>Report any safeguarding concern immediately</strong> — abuse, exploitation, grooming, self-harm, threats, or inappropriate adult contact — through the school's designated process.</li>
-                                    <li>Depending on seriousness, breaking the rules may lead to a reminder, warning, parent/guardian meeting, restricted platform privileges, removal from a live session, academic sanctions, <strong>suspension, or termination of enrolment</strong>.</li>
-                                    <li>You and your parent/guardian may raise concerns through the school's <strong>official complaints process</strong>.</li>
-                                    <li>Academic or disciplinary decisions may be <strong>appealed</strong> where the relevant procedure permits.</li>
-                                    <li>Retaliation against anyone who raises a genuine concern is not permitted.</li>
-                                </ul>
-                                <span class="agreement-item-ref">Ref: Sections 11, 15, 16 — Safeguarding &amp;
-                                Student Welfare, Misconduct &amp; Consequences, Complaints &amp; Appeals</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="signature-section">
-                    <h3>Sign to confirm</h3>
-                    <p>Type your full legal name below to sign this agreement. It will be recorded with today's date.</p>
-                    <input type="text" id="signature-name-input" placeholder="Type your full name here" oninput="onSignatureInputChange()">
-                    <div class="signature-actions">
-                        <button type="button" class="btn-sign" id="sign-btn" onclick="confirmSignature()" disabled>Sign</button>
-                    </div>
-
-                    <div class="signature-preview-box" id="signature-preview-box">
-                        <div class="signature-preview-name" id="signature-preview-name"></div>
-                        <div class="signature-preview-date" id="signature-preview-date"></div>
-                        <div class="signature-actions">
-                            <button type="button" class="btn-edit-signature" onclick="editSignature()">Edit signature</button>
-                        </div>
-                    </div>
-                    <div class="agreement-consent-error" id="signature-error">Please type your full name and click "Sign" before submitting.</div>
-                </div>
-            </div>
-
-            <div class="agreement-modal-footer">
-                <div class="actions" style="justify-content:space-between;">
-                    <button type="button" class="btn-prev" onclick="closeAgreementModal()" style="border:1px solid var(--line);">
-                        ← Back
-                    </button>
-                    <button type="button" class="btn-submit" id="easy-submit-btn" onclick="handleEasySubmit()">
-                        Submit Application
-                    </button>
-                </div>
-            </div>
         </div>
     </div>
 
@@ -1262,69 +1102,6 @@
             }
         }
 
-        /* ── Terms & Conditions accordion + signature ── */
-        const STUDENT_AGREEMENT_VERSION = 'student-v1.0-2026-08-28';
-        let signatureConfirmed = false;
-        let confirmedSignatureName = '';
-
-        function toggleAgreementItem(n) {
-            const item = document.querySelector('.agreement-item[data-item="' + n + '"]');
-            if (item) item.classList.toggle('open');
-        }
-
-        function openAgreementModal() {
-            if (!validateEasyForm()) return;
-            document.getElementById('agreement-modal-overlay').classList.remove('hidden');
-        }
-
-        function closeAgreementModal() {
-            document.getElementById('agreement-modal-overlay').classList.add('hidden');
-        }
-
-        const AGR_EXPAND_ICON = '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
-        const AGR_COLLAPSE_ICON = '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>';
-
-        function toggleAgreementFullscreen() {
-            const overlay = document.getElementById('agreement-modal-overlay');
-            const btn = document.getElementById('agr-expand-btn');
-            const icon = document.getElementById('agr-expand-icon');
-            const isFullscreen = overlay.classList.toggle('fullscreen');
-            icon.innerHTML = isFullscreen ? AGR_COLLAPSE_ICON : AGR_EXPAND_ICON;
-            btn.title = isFullscreen ? 'Exit full screen' : 'Expand to full screen';
-            btn.setAttribute('aria-label', btn.title);
-        }
-
-        function onSignatureInputChange() {
-            const name = document.getElementById('signature-name-input').value.trim();
-            document.getElementById('sign-btn').disabled = name.length < 2;
-        }
-
-        function confirmSignature() {
-            const name = document.getElementById('signature-name-input').value.trim();
-            if (name.length < 2) return;
-
-            signatureConfirmed = true;
-            confirmedSignatureName = name;
-
-            const today = new Date();
-            const dateStr = today.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-
-            document.getElementById('signature-preview-name').textContent = name;
-            document.getElementById('signature-preview-date').textContent = 'Signed on ' + dateStr;
-            document.getElementById('signature-preview-box').classList.add('visible');
-            document.getElementById('signature-name-input').style.display = 'none';
-            document.getElementById('sign-btn').style.display = 'none';
-            document.getElementById('signature-error').style.display = 'none';
-        }
-
-        function editSignature() {
-            signatureConfirmed = false;
-            document.getElementById('signature-preview-box').classList.remove('visible');
-            document.getElementById('signature-name-input').style.display = 'block';
-            document.getElementById('sign-btn').style.display = 'inline-block';
-            document.getElementById('signature-name-input').focus();
-        }
-
         /* ── Easy form submit (both Tuition and Full-Time) ── */
         function validateEasyForm() {
             let valid = true;
@@ -1368,17 +1145,7 @@
         }
 
         async function handleEasySubmit() {
-            if (!validateEasyForm()) {
-                closeAgreementModal();
-                return;
-            }
-
-            const signatureErrorEl = document.getElementById('signature-error');
-            if (!signatureConfirmed) {
-                signatureErrorEl.style.display = 'block';
-                return;
-            }
-            signatureErrorEl.style.display = 'none';
+            if (!validateEasyForm()) return;
 
             const btn = document.getElementById('easy-submit-btn');
             btn.disabled = true;
@@ -1426,7 +1193,7 @@
 
                     const studentId = signUpData.user ? signUpData.user.id : null;
 
-                    await sb.from('admissions').insert({
+                    const { error: insertError } = await sb.from('admissions').insert({
                         id:              ref,
                         name:            easyData.name,
                         email:           easyData.studentEmail,
@@ -1437,12 +1204,10 @@
                         notes:           `${typeLabel} application. Learning type: ${typeLabel}.${easyData.parentEmail ? ' Parent email: ' + easyData.parentEmail : ''}`,
                         status:          'pending',
                         programme_name:  typeLabel,
-                        student_id:      studentId,
-                        agreement_accepted:      true,
-                        agreement_accepted_at:   new Date().toISOString(),
-                        agreement_version:       STUDENT_AGREEMENT_VERSION,
-                        agreement_signed_name:   confirmedSignatureName
+                        student_id:      studentId
                     });
+
+                    if (insertError) throw insertError;
                 }
 
                 await sendApplicationEmails({
