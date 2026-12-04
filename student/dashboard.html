@@ -183,50 +183,53 @@
   }
   function kes(n) { return 'KES ' + Number(n).toLocaleString('en-KE'); }
 
-  // Shown once the admission is approved: tells the student to pay the
-  // deposit (default 50% of the programme fee) and how to pay it.
+  // Show the exact deposit calculated from the admin's saved programme fee.
   async function renderDepositNotice(app) {
     const box = document.getElementById('depositNotice');
-
     if (app.depositPaid) {
-      box.innerHTML = `<div style="background:#eaf6ef;border:1px solid #b7dfc6;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">
-        \u2713 Your admission deposit for <strong>${esc(app.programmeName)}</strong> has been received. Thank you!</div>`;
+      box.innerHTML = `<div style="background:#eaf6ef;border:1px solid #b7dfc6;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">✓ Your admission deposit for <strong>${esc(app.programmeName || 'your programme')}</strong> has been received. Thank you!</div>`;
       box.style.display = 'block';
       return;
     }
-
-    const [fees, pay] = await Promise.all([getProgrammeFees(), getPaymentSettings()]);
-    const fee = fees.find(f => f.programmeId && f.programmeId === app.programmeId);
-    const pct = fee ? Number(fee.depositPercent) : 50;
-    const hasFee = fee && Number(fee.annualFee) > 0;
-
-    const amountHtml = hasFee
-      ? `<div style="display:flex;gap:28px;flex-wrap:wrap;margin:10px 0 14px;">
-           <div><div style="font-size:12px;color:var(--ink-soft);">Annual programme fee</div><div style="font-size:16px;font-weight:600;">${kes(fee.annualFee)}</div></div>
-           <div><div style="font-size:12px;color:var(--ink-soft);">Deposit due now (${pct}%)</div><div style="font-family:'Fraunces',serif;font-size:26px;font-weight:600;color:var(--navy-900);">${kes(Math.round(Number(fee.annualFee) * pct / 100))}</div></div>
-         </div>`
-      : `<p style="margin:10px 0 14px;">The deposit is ${pct}% of the programme fee. The school will confirm the exact amount for your programme.</p>`;
-
+    const [quote, pay] = await Promise.all([getDepositQuote(app), getPaymentSettings()]);
+    const pct = quote.depositPercent;
+    const programmeName = quote.programme ? quote.programme.name : (app.programmeName || 'your programme');
+    const amountHtml = quote.hasFee
+      ? `<div style="display:flex;gap:28px;flex-wrap:wrap;margin:10px 0 14px;"><div><div style="font-size:12px;color:var(--ink-soft);">Annual programme fee</div><div style="font-size:16px;font-weight:600;">${kes(quote.annualFee)}</div></div><div><div style="font-size:12px;color:var(--ink-soft);">Deposit due now (${pct}%)</div><div style="font-family:'Fraunces',serif;font-size:26px;font-weight:600;color:#176b3a;">${kes(quote.depositAmount)}</div></div></div>`
+      : `<p style="margin:10px 0 14px;">The school has not set an annual fee for this programme yet. Please contact the school to confirm the amount before paying.</p>`;
     const payRows = [];
     if (pay.paybill) payRows.push(['M-Pesa Paybill (business no.)', pay.paybill]);
     if (pay.accountNumber) payRows.push(['Account number', pay.accountNumber]);
     if (pay.bankName) payRows.push(['Bank', pay.bankName]);
     if (pay.accountName) payRows.push(['Account name', pay.accountName]);
+    const waText = `Hello CKH, I have paid my admission deposit. My reference is ${app.id}. I will share my payment confirmation here.`;
+    const emailBody = `Hello CKH Admissions,
 
+I have paid my admission deposit. My application reference is ${app.id}. I will attach or forward my payment confirmation.
+
+Name: ${app.name || ''}`;
     box.innerHTML = `
-      <div style="background:#fff8e6;border:1px solid #f0d78c;border-radius:12px;padding:18px 20px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">
-        <div style="font-family:'Fraunces',serif;font-size:19px;font-weight:600;margin-bottom:6px;">Pay your ${pct}% deposit to secure your place</div>
-        <div>Congratulations \u2014 your admission to <strong>${esc(app.programmeName)}</strong> (ref. ${esc(app.id)}) has been approved. To confirm your place, please pay a deposit of ${pct}% of the programme fee.</div>
+      <div style="background:#eff9f1;border:1px solid #9bcba8;border-radius:12px;padding:18px 20px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><span aria-label="M-Pesa" style="background:#168a50;color:white;font-weight:800;font-size:12px;letter-spacing:.5px;padding:6px 9px;border-radius:5px;">M-PESA</span><span style="font-family:'Fraunces',serif;font-size:19px;font-weight:600;">Pay your ${pct}% deposit to secure your place</span></div>
+        <div>Congratulations — your admission to <strong>${esc(programmeName)}</strong> (ref. <strong>${esc(app.id)}</strong>) has been approved. Please pay the amount below. Your portal unlocks after the school verifies payment.</div>
         ${amountHtml}
-        <div style="background:#fff;border:1px solid #f0d78c;border-radius:10px;padding:12px 14px;">
-          <div style="font-weight:600;margin-bottom:8px;">How to pay</div>
+        <div style="background:#fff;border:1px solid #b7dfc6;border-radius:10px;padding:12px 14px;"><div style="font-weight:600;margin-bottom:8px;">Pay by M-Pesa or direct bank transfer</div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 18px;">
-            ${payRows.map(r => `<div><div style="font-size:12px;color:var(--ink-soft);">${esc(r[0])}</div><div style="font-size:15px;font-weight:600;letter-spacing:.3px;">${esc(r[1])}</div></div>`).join('')}
+            ${payRows.map(r => `<div><div style="font-size:12px;color:var(--ink-soft);">${esc(r[0])}</div><div style="font-size:15px;font-weight:600;letter-spacing:.3px;">${esc(r[1])}${r[0] === 'Account number' ? ` <button type="button" class="btn btn-outline btn-sm" style="margin-left:8px;padding:4px 8px;" onclick="copyPaymentAccount()">Copy</button>` : ''}</div></div>`).join('')}
           </div>
           ${pay.notes ? `<div style="margin-top:10px;font-size:12.5px;color:var(--ink-soft);">${esc(pay.notes)}</div>` : ''}
         </div>
+        <p style="margin:12px 0 8px;">After paying, send your M-Pesa confirmation message or bank transfer reference to the school. The admin will verify it and mark your deposit as paid.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" href="https://wa.me/254791197950?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">Send reference on WhatsApp</a><a class="btn btn-outline btn-sm" href="mailto:admissions@ckhinternationalschool.com?subject=${encodeURIComponent(`Deposit payment ${app.id}`)}&body=${encodeURIComponent(emailBody)}">Email the school</a></div>
       </div>`;
     box.style.display = 'block';
+  }
+
+  async function copyPaymentAccount() {
+    const pay = await getPaymentSettings();
+    if (!pay.accountNumber) return;
+    try { await navigator.clipboard.writeText(pay.accountNumber); alert('Account number copied.'); }
+    catch (e) { window.prompt('Copy the account number:', pay.accountNumber); }
   }
 
   window.onload = async function() {
@@ -269,30 +272,36 @@
       document.getElementById('userInfo').textContent = user.role.charAt(0).toUpperCase() + user.role.slice(1) + ' Portal';
     }
 
-    const attendance = await getDB(DB_KEYS.ATTENDANCE);
-    if (attendance) {
-      document.getElementById('attendancePercent').textContent = attendance.percentage + '%';
-      document.getElementById('attendanceInfo').textContent = attendance.term + ' · ' + attendance.absences + ' absences';
-    }
+    // Attendance: the old `attendance` table is one school-wide overview row (it
+    // used to hold a placeholder 94% / 3 absences), so it must never be shown as
+    // an individual student's record. Until per-student attendance is recorded,
+    // the card stays empty.
+    document.getElementById('attendancePercent').textContent = '--';
+    document.getElementById('attendanceInfo').textContent = 'No attendance data yet';
 
-    // If this student's admission application hasn't been approved yet,
-    // let them know right on their dashboard.
-    const myApplications = await getMyAdmissionApplications(user.email);
-    const latest = myApplications.sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''))[0];
+    const access = await getMyAdmissionAccess(user);
+    const latest = access.latest;
     const banner = document.getElementById('admissionStatusBanner');
+    const learningCards = document.querySelector('.grid-cards');
     if (latest && latest.status !== 'approved') {
       const statusText = {
         pending: 'is still being reviewed by our admissions team',
         more_info: 'needs a bit more information from you' + (latest.adminNote ? `: "${latest.adminNote}"` : ''),
         rejected: 'was not successful this time' + (latest.adminNote ? `: "${latest.adminNote}"` : '')
       }[latest.status] || 'is being processed';
-      banner.textContent = `Your admission application (${latest.id}) ${statusText}. Some parts of the portal will be limited until it's approved.`;
+      banner.textContent = `Your admission application (${latest.id}) ${statusText}. Learning materials will be available after approval and deposit confirmation.`;
       banner.style.display = 'block';
     }
-
-    if (latest && latest.status === 'approved') {
-      await renderDepositNotice(latest);
+    if (latest && latest.status === 'approved') await renderDepositNotice(latest);
+    if (!access.unlocked) {
+      learningCards.style.display = 'none';
+      document.getElementById('badgeRow').style.display = 'none';
+      if (latest && latest.status === 'approved' && !latest.depositPaid) {
+        banner.textContent = 'Your learning portal will unlock after the school confirms your admission deposit.';
+        banner.style.display = 'block';
+      }
     }
+
   };
 </script>
 

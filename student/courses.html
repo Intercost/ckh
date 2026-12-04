@@ -190,7 +190,7 @@
     const myApps = await getMyAdmissionApplications(user.email);
     const latest = myApps.sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''))[0];
     const pendingBanner = document.getElementById('pendingBanner');
-    const isApproved = !latest || latest.status === 'approved';
+    const access = await getMyAdmissionAccess(user);
 
     if (latest && latest.status !== 'approved') {
       const statusMsg = {
@@ -203,16 +203,30 @@
     }
 
     const container = document.getElementById('coursesContainer');
+    if (!access.unlocked) {
+      if (access.latest && access.latest.status === 'approved' && !access.latest.depositPaid) {
+        pendingBanner.textContent = 'Your courses will appear after the school confirms your admission deposit.';
+        pendingBanner.style.display = 'block';
+      }
+      container.innerHTML = '<p style="color:var(--ink-soft);font-size:13.5px;">Your courses will appear here after your admission is approved and the deposit is confirmed.</p>';
+      return;
+    }
     const allCourses = await getDB(DB_KEYS.COURSES) || [];
-
-    if (!isApproved || allCourses.length === 0) {
-      container.innerHTML = isApproved
-        ? '<p style="color:var(--ink-soft);font-size:13.5px;">No subjects have been set up yet. Check back soon.</p>'
-        : '<p style="color:var(--ink-soft);font-size:13.5px;">Your courses will appear here once your admission has been approved.</p>';
+    const normalize = value => String(value || '').toLowerCase().replace(/\b(year|grade|class|level)\b/g, '').replace(/[^a-z0-9]/g, '');
+    const studentCurriculum = normalize(user.curriculum || (access.latest && access.latest.curriculum));
+    const studentGrade = normalize(user.grade || (access.latest && access.latest.level));
+    const courses = allCourses.filter(c => {
+      const curriculum = normalize(c.curriculum);
+      const grade = normalize(c.grade);
+      const sameCurriculum = curriculum && studentCurriculum && (curriculum === studentCurriculum || curriculum.includes(studentCurriculum) || studentCurriculum.includes(curriculum));
+      return sameCurriculum && grade && grade === studentGrade;
+    });
+    if (courses.length === 0) {
+      container.innerHTML = '<p style="color:var(--ink-soft);font-size:13.5px;">No subjects have been assigned to your curriculum and grade yet. Please contact the school office.</p>';
       return;
     }
 
-    container.innerHTML = allCourses.map(c => `
+    container.innerHTML = courses.map(c => `
       <div class="course-card">
         <div class="course-header">
           <h2 class="course-title">${c.name}</h2>

@@ -325,8 +325,19 @@ async function approveAdmissionApplication(applicationId) {
     }
   }
 
+  let feeProgrammeId = application.programme_id || null;
+  if (!feeProgrammeId) {
+    const matched = matchProgrammeForApplication(rowToCamel(application), await getProgrammes());
+    if (matched) feeProgrammeId = matched.id;
+  }
+
   const { data: updated, error } = await sb.from('admissions')
-    .update({ status: 'approved', reviewed_at: new Date().toISOString() })
+    .update({
+      status: 'approved',
+      reviewed_at: new Date().toISOString(),
+      // Remember which programme's fee applies (the simple form doesn't set one)
+      ...(feeProgrammeId && !application.programme_id ? { programme_id: feeProgrammeId } : {})
+    })
     .eq('id', applicationId).select().single();
   if (error) return { success: false, message: error.message };
 
@@ -488,6 +499,70 @@ async function saveProgrammeFee(programmeId, annualFee, depositPercent) {
 // Deposit due = annual fee x deposit %, rounded to a whole shilling.
 function calcDeposit(annualFee, depositPercent) {
   return Math.round((Number(annualFee) || 0) * (Number(depositPercent) || 0) / 100);
+}
+
+// ---------------------------------------------------------------------
+// Which programme (and so which fee) does an application belong to?
+// The simple application form records a curriculum (Cambridge IGCSE, Pearson
+// Edexcel, IB, CBC, Other) and a year/grade, but no programme_id, so the fee
+// would never be found. This picks the matching programme from those two
+// answers. Returns null when it can't tell (e.g. curriculum "Other").
+// ---------------------------------------------------------------------
+function matchProgrammeForApplication(application, programmes) {
+  if (!application || !programmes || !programmes.length) return null;
+  if (application.programmeId) {
+    const direct = programmes.find(p => p.id === application.programmeId);
+    if (direct) return direct;
+  }
+  const cur = String(application.curriculum || '').toLowerCase();
+  const m = String(application.level || '').match(/(\d{1,2})/);
+  const year = m ? parseInt(m[1], 10) : null;
+  const isIB = cur === 'ib' || cur.includes('baccalaureate');
+  const curriculumOf = p => String(p.curriculum || '').toLowerCase();
+
+  let candidates = [];
+  if (cur === 'cbc' || cur.includes('competency')) candidates = programmes.filter(p => curriculumOf(p).includes('competency'));
+  else if (isIB) candidates = programmes.filter(p => curriculumOf(p).includes('baccalaureate'));
+  else if (cur.includes('edexcel') || cur.includes('pearson')) candidates = programmes.filter(p => curriculumOf(p).includes('edexcel'));
+  else if (cur.includes('cambridge')) candidates = programmes.filter(p => curriculumOf(p).includes('cambridge'));
+
+  if (!candidates.length) return null;
+  if (candidates.length === 1) return candidates[0];
+  if (year == null) return null;
+
+  let keys;
+  if (isIB) keys = year <= 6 ? ['pyp'] : year <= 11 ? ['myp'] : ['diploma'];
+  else keys = year <= 6 ? ['primary'] : year <= 9 ? ['lower secondary'] : year <= 11 ? ['igcse'] : ['a-level', 'a level', 'advanced'];
+  return candidates.find(p => keys.some(k => String(p.name || '').toLowerCase().includes(k))) || null;
+}
+
+// What deposit does this application owe? Uses the fee structure the admin
+// saved on the Finance page (annual fee x deposit %).
+async function getDepositQuote(application) {
+  const [programmes, fees] = await Promise.all([getProgrammes(), getProgrammeFees()]);
+  const programme = matchProgrammeForApplication(application, programmes);
+  const fee = programme ? fees.find(f => f.programmeId === programme.id) : null;
+  const annualFee = fee ? Number(fee.annualFee) || 0 : 0;
+  const depositPercent = fee ? Number(fee.depositPercent) : 50;
+  return {
+    programme,
+    hasFee: annualFee > 0,
+    annualFee,
+    depositPercent,
+    depositAmount: annualFee > 0 ? calcDeposit(annualFee, depositPercent) : 0
+  };
+}
+
+// The student's portal is only open once (a) the admission is approved AND
+// (b) the admin has marked the deposit as received. A student with no
+// application on record at all (e.g. an account created by the school) is
+// not locked out.
+async function getMyAdmissionAccess(user) {
+  const apps = await getMyAdmissionApplications(user.email);
+  const latest = apps.sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''))[0] || null;
+  const approved = !latest || latest.status === 'approved';
+  const depositPaid = !latest || !!latest.depositPaid;
+  return { latest, approved, depositPaid, unlocked: approved && depositPaid };
 }
 
 // Admin marks an approved admission's deposit as received (or undoes it).

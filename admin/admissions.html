@@ -295,6 +295,7 @@
           <button class="btn btn-outline btn-sm" onclick="handleRequestDocs()">Request more documents</button>
           <button class="btn btn-outline btn-sm" onclick="handleReject()">Reject</button>
         </div>
+        <div id="depositAdminStatus" style="display:none;margin-top:14px;"></div>
       </div>
     </div>
 
@@ -466,6 +467,16 @@
 
     const actions = document.getElementById('appModalActions');
     actions.style.display = application.status === 'approved' ? 'none' : 'flex';
+    const depositStatus = document.getElementById('depositAdminStatus');
+    if (application.status === 'approved') {
+      depositStatus.style.display = 'block';
+      depositStatus.innerHTML = application.depositPaid
+        ? '<span style="color:#1d7a46;font-weight:600;">Deposit confirmed and portal unlocked.</span>'
+        : `<button class="btn btn-gold btn-sm" onclick="confirmAdmissionDeposit('${application.id}')">Mark deposit as paid</button>`;
+    } else {
+      depositStatus.style.display = 'none';
+      depositStatus.innerHTML = '';
+    }
 
     document.getElementById('applicationModal').classList.add('open');
   }
@@ -510,6 +521,14 @@
   await renderApplications();
   await renderProgrammes();
   showCredentials(app, describeEmailResult(emailRes, 'Approval'));
+  }
+
+  async function confirmAdmissionDeposit(applicationId) {
+    if (!confirm('Confirm that the deposit has been received and unlock this student portal?')) return;
+    const result = await markDepositPaid(applicationId, true);
+    if (!result.success) { alert(result.message || 'Could not update the deposit status.'); return; }
+    document.getElementById('depositAdminStatus').innerHTML = '<span style="color:#1d7a46;font-weight:600;">Deposit confirmed and portal unlocked.</span>';
+    await renderApplications();
   }
 
   async function handleReject() {

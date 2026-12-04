@@ -150,6 +150,9 @@
       return;
     }
 
+    const access = await getMyAdmissionAccess(user);
+    if (!access.unlocked) { window.location.href = 'dashboard.html'; return; }
+
     const nameParts = user.name.split(' ');
     const initials = nameParts.length >= 2
       ? nameParts[0][0].toUpperCase() + nameParts[1][0].toUpperCase()

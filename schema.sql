@@ -125,6 +125,8 @@ create table courses (
   name        text not null,
   teacher     text,
   room        text,
+  curriculum  text,
+  grade       text,
   materials   jsonb not null default '[]',
   created_at  timestamptz not null default now()
 );
@@ -399,8 +401,37 @@ create policy "profiles_admin_insert" on profiles
 create policy "profiles_admin_delete" on profiles
   for delete using (is_admin());
 
+-- A student can read learning data only after their latest admission is approved and paid.
+create or replace function public.student_portal_unlocked()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null and (
+    not exists (
+      select 1 from admissions a
+      left join profiles p on p.id = auth.uid()
+      where a.student_id = auth.uid()
+         or (p.email is not null and lower(a.email) = lower(p.email))
+    )
+    or exists (
+      select 1 from admissions a
+      left join profiles p on p.id = auth.uid()
+      where (a.student_id = auth.uid() or (p.email is not null and lower(a.email) = lower(p.email)))
+        and a.status = 'approved'
+        and a.deposit_paid = true
+        and not exists (
+          select 1 from admissions newer
+          where (newer.student_id = auth.uid() or (p.email is not null and lower(newer.email) = lower(p.email)))
+            and (newer.submitted_at, newer.id) > (a.submitted_at, a.id)
+        )
+    ));
+$$;
+
 -- courses
-create policy "courses_read" on courses for select using (auth.role() = 'authenticated');
+create policy "courses_read" on courses for select using (is_staff() or student_portal_unlocked());
 create policy "courses_write" on courses for insert with check (is_staff());
 create policy "courses_update" on courses for update using (is_staff());
 create policy "courses_delete" on courses for delete using (is_staff());
@@ -410,21 +441,21 @@ create policy "roster_read" on roster for select using (is_staff());
 create policy "roster_write" on roster for all using (is_staff()) with check (is_staff());
 
 -- announcements
-create policy "announcements_read" on announcements for select using (auth.role() = 'authenticated');
+create policy "announcements_read" on announcements for select using (is_staff() or student_portal_unlocked());
 create policy "announcements_write" on announcements for insert with check (is_staff());
 create policy "announcements_update" on announcements for update using (is_staff());
 create policy "announcements_delete" on announcements for delete using (is_staff());
 
 -- assignments
-create policy "assignments_read" on assignments for select using (auth.role() = 'authenticated');
+create policy "assignments_read" on assignments for select using (is_staff() or student_portal_unlocked());
 create policy "assignments_write" on assignments for all using (is_staff()) with check (is_staff());
 
 -- submissions (teacher/admin manage; students can view)
-create policy "submissions_read" on submissions for select using (auth.role() = 'authenticated');
+create policy "submissions_read" on submissions for select using (is_staff() or student_portal_unlocked());
 create policy "submissions_write" on submissions for all using (is_staff()) with check (is_staff());
 
 -- grades
-create policy "grades_read" on grades for select using (auth.role() = 'authenticated');
+create policy "grades_read" on grades for select using (is_staff() or student_portal_unlocked());
 create policy "grades_write" on grades for all using (is_staff()) with check (is_staff());
 
 -- gradebook
@@ -432,10 +463,10 @@ create policy "gradebook_read" on gradebook for select using (is_staff());
 create policy "gradebook_write" on gradebook for all using (is_staff()) with check (is_staff());
 
 -- lesson_plans / quizzes / question_bank
-create policy "lesson_plans_read" on lesson_plans for select using (auth.role() = 'authenticated');
+create policy "lesson_plans_read" on lesson_plans for select using (is_staff() or student_portal_unlocked());
 create policy "lesson_plans_write" on lesson_plans for all using (is_staff()) with check (is_staff());
 
-create policy "quizzes_read" on quizzes for select using (auth.role() = 'authenticated');
+create policy "quizzes_read" on quizzes for select using (is_staff() or student_portal_unlocked());
 create policy "quizzes_write" on quizzes for all using (is_staff()) with check (is_staff());
 
 create policy "question_bank_read" on question_bank for select using (is_staff());
@@ -445,7 +476,7 @@ create policy "question_bank_write" on question_bank for all using (is_staff()) 
 create policy "attendance_log_read" on attendance_log for select using (is_staff());
 create policy "attendance_log_write" on attendance_log for all using (is_staff()) with check (is_staff());
 
-create policy "attendance_read" on attendance for select using (auth.role() = 'authenticated');
+create policy "attendance_read" on attendance for select using (is_staff() or student_portal_unlocked());
 create policy "attendance_write" on attendance for all using (is_staff()) with check (is_staff());
 
 -- programmes / cert_courses - public marketing data
@@ -469,14 +500,14 @@ create policy "teacher_apps_select_own" on teacher_applications
   for select using (is_admin() or email = auth.jwt() ->> 'email');
 
 -- fees
-create policy "fees_read" on fees for select using (auth.role() = 'authenticated');
+create policy "fees_read" on fees for select using (is_staff() or student_portal_unlocked());
 create policy "fees_write" on fees for all using (is_admin()) with check (is_admin());
 
 -- academic_calendar / timetable
-create policy "calendar_read" on academic_calendar for select using (auth.role() = 'authenticated');
+create policy "calendar_read" on academic_calendar for select using (is_staff() or student_portal_unlocked());
 create policy "calendar_write" on academic_calendar for all using (is_admin()) with check (is_admin());
 
-create policy "timetable_read" on timetable for select using (auth.role() = 'authenticated');
+create policy "timetable_read" on timetable for select using (is_staff() or student_portal_unlocked());
 create policy "timetable_write" on timetable for all using (is_admin()) with check (is_admin());
 
 -- =====================================================================
@@ -536,12 +567,11 @@ create index idx_timetable_course        on timetable (course);
 -- Seed data (mirrors the sample data hard-coded in js/db.js).
 -- Comment this whole block out for a clean production install.
 -- =====================================================================
-insert into courses (name, room) values
-  ('Additional Mathematics', 'Room 4'),
-  ('English Language', 'Room 2'),
-  ('Combined Science', 'Lab 1');
+-- Placeholder seed rows (sample courses and a fake 94% attendance row) were
+-- removed: new students were seeing them as if they were real. See
+-- migration_5_remove_dummy_data.sql for cleaning an existing database.
 
-insert into attendance (percentage, absences, term) values (94, 3, 'This term');
+-- insert into programmes below is real catalogue data and stays.
 
 insert into programmes (name, curriculum, level, vacancies, status, summary, description, how_to_apply, required_documents) values
   ('Cambridge Primary', 'Cambridge International', 'Key Stage 1-2 - Years 1 to 6', 15, 'open',

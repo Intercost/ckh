@@ -114,22 +114,32 @@
 
     <div class="card" style="margin-bottom:20px;">
       <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 24px 0;">Profile Information</h2>
-      <div class="profile-field">
-        <label>Full Name</label>
-        <div class="profile-value" id="profileName">--</div>
-      </div>
-      <div class="profile-field">
-        <label>Email</label>
-        <div class="profile-value" id="profileEmail">--</div>
-      </div>
-      <div class="profile-field">
-        <label>Role</label>
-        <div class="profile-value" id="profileRole">--</div>
-      </div>
-      <div class="profile-field" id="gradeField">
-        <label>Grade</label>
-        <div class="profile-value" id="profileGrade">--</div>
-      </div>
+      <form id="profileForm" onsubmit="saveProfile(event)" novalidate>
+        <div class="profile-field">
+          <label for="profileNameInput">Full Name</label>
+          <input type="text" id="profileNameInput" maxlength="100" autocomplete="name" required style="width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;">
+        </div>
+        <div class="profile-field">
+          <label for="profilePhoneInput">Phone Number</label>
+          <input type="tel" id="profilePhoneInput" maxlength="30" autocomplete="tel" placeholder="e.g. +254 7XX XXX XXX" style="width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;">
+        </div>
+        <div class="profile-field">
+          <label>Email <span style="font-weight:400;color:var(--ink-soft);">(your sign-in address, contact the school to change it)</span></label>
+          <div class="profile-value" id="profileEmail">--</div>
+        </div>
+        <div class="profile-field">
+          <label>Role</label>
+          <div class="profile-value" id="profileRole">--</div>
+        </div>
+        <div class="profile-field" id="gradeField">
+          <label>Grade <span style="font-weight:400;color:var(--ink-soft);">(set by the school)</span></label>
+          <div class="profile-value" id="profileGrade">--</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:8px;">
+          <button type="submit" class="btn btn-gold" id="saveProfileBtn">Save changes</button>
+          <span id="profileMsg" style="font-size:13.5px;"></span>
+        </div>
+      </form>
     </div>
 
     <div class="card">
@@ -156,6 +166,44 @@
     window.location.href = '../index.html';
   }
 
+  function initialsOf(name) {
+    const parts = name.trim().split(/\s+/);
+    return parts.length >= 2
+      ? parts[0][0].toUpperCase() + parts[1][0].toUpperCase()
+      : parts[0][0].toUpperCase();
+  }
+
+  async function saveProfile(e) {
+    e.preventDefault();
+    const msg = document.getElementById('profileMsg');
+    const btn = document.getElementById('saveProfileBtn');
+    const name  = document.getElementById('profileNameInput').value.trim();
+    const phone = document.getElementById('profilePhoneInput').value.trim();
+
+    msg.style.color = '#b42318';
+    if (!name) { msg.textContent = 'Please enter your full name.'; return; }
+    if (phone && !/^[+()\d\s-]{6,30}$/.test(phone)) { msg.textContent = 'Please enter a valid phone number.'; return; }
+
+    btn.disabled = true;
+    msg.style.color = 'var(--ink-soft)';
+    msg.textContent = 'Saving…';
+
+    // Only name and phone are sent. Role (and email/grade) are never part of
+    // this update; the database also blocks students from changing their role.
+    const updated = await updateMyProfile({ name, phone: phone || null });
+    btn.disabled = false;
+    if (!updated) {
+      msg.style.color = '#b42318';
+      msg.textContent = 'Could not save your changes. Please try again.';
+      return;
+    }
+    document.getElementById('profileNameInput').value = updated.name || name;
+    document.getElementById('userName').textContent = updated.name || name;
+    document.getElementById('userAvatar').textContent = initialsOf(updated.name || name);
+    msg.style.color = '#1a7f45';
+    msg.textContent = '✓ Profile updated';
+  }
+
   window.onload = async function() {
     const user = await getCurrentUser();
     if (!user) {
@@ -177,7 +225,8 @@
     document.getElementById('userRole').textContent = user.role;
 
     // Set profile fields
-    document.getElementById('profileName').textContent = user.name;
+    document.getElementById('profileNameInput').value = user.name || '';
+    document.getElementById('profilePhoneInput').value = user.phone || '';
     document.getElementById('profileEmail').textContent = user.email;
     document.getElementById('profileRole').textContent = user.role.charAt(0).toUpperCase() + user.role.slice(1);
     if (user.grade) {

@@ -181,6 +181,14 @@
             <select id="subjectTeacher"></select>
           </div>
           <div class="field">
+            <label for="subjectCurriculum">Curriculum</label>
+            <input id="subjectCurriculum" type="text" placeholder="e.g. CBC, Cambridge, IB" required>
+          </div>
+          <div class="field">
+            <label for="subjectGrade">Grade / year</label>
+            <input id="subjectGrade" type="text" placeholder="e.g. Year 3" required>
+          </div>
+          <div class="field">
             <label for="subjectRoom">Online link / Notes</label>
             <input id="subjectRoom" type="text" placeholder="e.g. https://meet.google.com/xyz or Zoom link">
           </div>
@@ -339,6 +347,8 @@
         document.getElementById('subjectEditId').value = editId;
         document.getElementById('subjectName').value = course.name || '';
         document.getElementById('subjectTeacher').value = course.teacher || '';
+        document.getElementById('subjectCurriculum').value = course.curriculum || '';
+        document.getElementById('subjectGrade').value = course.grade || '';
         document.getElementById('subjectRoom').value = course.room || '';
       }
     } else {
@@ -355,10 +365,12 @@
     const name = document.getElementById('subjectName').value.trim();
     const teacher = document.getElementById('subjectTeacher').value;
     const room = document.getElementById('subjectRoom').value.trim();
+    const curriculum = document.getElementById('subjectCurriculum').value.trim();
+    const grade = document.getElementById('subjectGrade').value.trim();
     if (editId) {
-      await updateInList(DB_KEYS.COURSES, c => c.id === editId, { name, teacher, room });
+      await updateInList(DB_KEYS.COURSES, c => c.id === editId, { name, teacher, room, curriculum, grade });
     } else {
-      await addToList(DB_KEYS.COURSES, { id: 'course_' + Date.now(), name, teacher, room, materials: [] });
+      await addToList(DB_KEYS.COURSES, { id: 'course_' + Date.now(), name, teacher, room, curriculum, grade, materials: [] });
     }
     closeSubjectModal();
     e.target.reset();

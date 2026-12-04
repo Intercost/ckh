@@ -49,8 +49,11 @@ if (document.readyState === 'loading') {
  * @param {string} opts.refNumber        - Application reference  e.g. "ADM-1234"
  * @param {string} opts.applicationType  - "Student Application" | "Teacher Application"
  * @param {string} [opts.extraDetails]   - Optional extra line shown in both emails
+ * @param {boolean} [opts.notifyStaff]   - Send the staff notice to the admissions team (default true).
+ *                                         Pass false for extra copies (e.g. to a parent) so the team
+ *                                         gets only one notice per application.
  */
-async function sendApplicationEmails({ toName, toEmail, refNumber, applicationType, extraDetails = '' }) {
+async function sendApplicationEmails({ toName, toEmail, refNumber, applicationType, extraDetails = '', notifyStaff = true }) {
     if (typeof emailjs === 'undefined') {
         console.warn('[EmailJS] SDK not available — skipping email send.');
         return;
@@ -75,9 +78,10 @@ async function sendApplicationEmails({ toName, toEmail, refNumber, applicationTy
         console.error('[EmailJS] Failed to send applicant confirmation:', err);
     }
 
-    // ── 2. Admin notification ──────────────────────────────────────────────────
+    // ── 2. Admissions team notification ────────────────────────────────────────
+    if (!notifyStaff) return;
     const adminParams = {
-        to_name:          'Admissions Team',
+        to_name:          'CKH Admission Team',
         to_email:         ADMIN_EMAIL,
         ref_number:       refNumber,
         application_type: applicationType,
@@ -88,9 +92,9 @@ async function sendApplicationEmails({ toName, toEmail, refNumber, applicationTy
 
     try {
         await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, adminParams, { publicKey: EMAILJS_PUBLIC_KEY });
-        console.log(`[EmailJS] Admin notification sent to: ${ADMIN_EMAIL}`);
+        console.log(`[EmailJS] Admissions team notification sent to: ${ADMIN_EMAIL}`);
     } catch (err) {
-        console.error('[EmailJS] Failed to send admin notification:', err);
+        console.error('[EmailJS] Failed to send admissions team notification:', err);
     }
 }
 

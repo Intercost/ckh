@@ -1042,7 +1042,7 @@
         <p>Our admissions team will review your application and contact you within 3 working days.</p>
         <p>Questions? <a href="https://wa.me/254791197950?text=Hello%20CKH%20support%2C%20I%20have%20a%20question%20about%20my%20application." target="_blank" rel="noopener">WhatsApp us on +254 791 197 950</a></p>
         <br>
-        <button onclick="window.location.href='index.html'" class="btn-prev">Return to school website</button>
+        <button onclick="proceedToPortal()" class="btn-submit" id="proceed-portal-btn">Proceed to portal</button>
     </div>
 
     <script>
@@ -1226,7 +1226,8 @@
                         toEmail:         easyData.parentEmail,
                         refNumber:       ref,
                         applicationType: `Student Application (${typeLabel})`,
-                        extraDetails:    `Grade: ${easyData.grade} | Curriculum: ${easyData.curriculum}`
+                        extraDetails:    `Grade: ${easyData.grade} | Curriculum: ${easyData.curriculum}`,
+                        notifyStaff:     false   // the team already got one notice for this application
                     }).catch(e => console.warn(`[EmailJS] ${typeLabel} parent email error:`, e));
                 }
 
@@ -1249,6 +1250,18 @@
             checkExistingSession();
             attachPasswordStrength('easy-password');
         });
+
+        /* Success screen -> student portal. If for any reason there is no
+           signed-in session (e.g. email confirmation is switched on), fall
+           back to the school site so the student is never stuck. */
+        async function proceedToPortal() {
+            try {
+                const user = await getCurrentUser();
+                window.location.href = user ? 'student/dashboard.html' : 'index.html';
+            } catch (e) {
+                window.location.href = 'index.html';
+            }
+        }
 
         function showSuccess(ref) {
             const easyContainer = document.getElementById('easy-container');
