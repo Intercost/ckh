@@ -175,57 +175,6 @@ async function getAllStudents() {
   return data.map(rowToCamel);
 }
 
-// ---------------------------------------------------------------------
-// A prospective STUDENT creates their own portal account (their own
-// password - unlike teachers, admins never generate a password for
-// students) at the same time as submitting their admission application,
-// so they can sign back in any time to follow up on its status.
-// ---------------------------------------------------------------------
-async function studentSignUpAndApply({ name, email, phone, password, programmeId, level, notes }) {
-  const { data: signUpData, error: signUpError } = await sb.auth.signUp({
-    email,
-    password,
-    options: { data: { role: 'student', name, phone } }
-  });
-  if (signUpError) {
-    return { success: false, message: signUpError.message };
-  }
-
-  const programmes = await getOpenProgrammes();
-  const programme = programmes.find(p => p.id === programmeId);
-  const reference = generateAdmissionRef();
-
-  const application = {
-    id: reference,
-    name,
-    email,
-    phone,
-    programmeId: programmeId || null,
-    programmeName: programme ? programme.name : 'Not specified',
-    curriculum: programme ? programme.curriculum : '',
-    level: level || (programme ? programme.level : ''),
-    notes: notes || '',
-    status: 'pending',
-    studentId: signUpData.user ? signUpData.user.id : null
-  };
-
-  const { data, error } = await sb.from('admissions').insert(rowToSnake(application)).select().single();
-  if (error) {
-    return { success: false, message: error.message };
-  }
-
-  // If your Supabase project requires email confirmation, there's no
-  // session yet at this point. Try a normal sign-in so "sign in to follow
-  // up on your application" works immediately after applying. If email
-  // confirmation is required this quietly fails and they'll confirm their
-  // email first - that's fine, it's a normal Supabase Auth flow.
-  if (!signUpData.session) {
-    await sb.auth.signInWithPassword({ email, password }).catch(() => {});
-  }
-
-  return { success: true, application: rowToCamel(data) };
-}
-
 // =====================================================================
 // Small pure helpers (unchanged from the original)
 // =====================================================================

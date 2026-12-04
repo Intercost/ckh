@@ -1499,48 +1499,6 @@
   </div>
 </section>
 
-<!-- Teacher job application modal -->
-<div class="modal-overlay" id="teacherApplyModal">
-  <div class="modal-box">
-    <div class="modal-close"><button onclick="closeTeacherApplyModal()">✕</button></div>
-    <h2>Apply to teach at CKH</h2>
-    <p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 16px;">Choose the certificate course you teach, tell us a little about your experience, and submit. Our school team will review your application and contact you with additional details.</p>
-    <form onsubmit="submitTeacherApp(event)">
-      <div class="field">
-        <label for="teacherAppName">Full name</label>
-        <input id="teacherAppName" type="text" placeholder="e.g. Jane Wambui" required>
-      </div>
-      <div class="field">
-        <label for="teacherAppEmail">Email address</label>
-        <input id="teacherAppEmail" type="email" placeholder="e.g. jane.wambui@example.com" required>
-      </div>
-      <div class="field">
-        <label for="teacherAppPhone">Phone / WhatsApp number</label>
-        <input id="teacherAppPhone" type="tel" placeholder="e.g. +254712345678" required>
-      </div>
-      <div class="field">
-        <label for="teacherAppCourse">Certificate course you teach</label>
-        <select id="teacherAppCourse" required></select>
-      </div>
-      <div class="field">
-        <label for="teacherAppQualifications">Qualifications / experience</label>
-        <textarea id="teacherAppQualifications" placeholder="e.g. B.Ed in Mathematics, 5 years teaching Cambridge IGCSE" required></textarea>
-      </div>
-      <div class="field">
-        <label for="teacherAppNotes">Anything else the school team should know?</label>
-        <textarea id="teacherAppNotes" placeholder="Optional"></textarea>
-      </div>
-      <button type="submit" class="btn btn-gold full-btn">Submit application</button>
-      <div id="teacherAppErrorMessage" class="error-message"></div>
-    </form>
-    <div id="teacherAppSuccess" style="display:none;text-align:center;padding:8px 0;">
-      <p style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">Application received!</p>
-      <p style="font-size:13.5px;color:var(--ink-soft);">Your reference is <strong id="teacherAppRefText"></strong>. The school team will contact you with additional details.</p>
-      <button class="btn btn-outline btn-sm" style="margin-top:12px;" onclick="closeTeacherApplyModal()">Done</button>
-    </div>
-  </div>
-</div>
-
 <section class="portal" id="portal">
   <div class="wrap">
     <div class="portal-copy">
@@ -1601,7 +1559,7 @@
         <form onsubmit="enterPortal(event)">
           <div class="field" id="loginEmailField">
             <label for="loginId">School email or admission number</label>
-            <input id="loginId" type="text" placeholder="e.g. amara.k@ckhschool.ac.ke" required>
+            <input id="loginId" type="text" placeholder="e.g. amara.k@ckhinternationalschool.com" required>
           </div>
           <!-- Shown only for admin login -->
           <div id="adminLoginHint" style="display:none; margin-bottom:14px; padding:10px 14px; background:var(--ivory,#f8f4ea); border-radius:8px; border-left:3px solid var(--gold-500,#c9a13a);">
@@ -1632,7 +1590,7 @@
             <form onsubmit="submitForgotPassword(event)">
               <div class="field">
                 <label for="forgotEmail">Email address</label>
-                <input id="forgotEmail" type="email" placeholder="e.g. amara.k@ckhschool.ac.ke" required>
+                <input id="forgotEmail" type="email" placeholder="e.g. amara.k@ckhinternationalschool.com" required>
               </div>
               <div style="display:flex;gap:10px;flex-wrap:wrap;">
                 <button type="submit" class="btn btn-gold" style="flex:1;">Send reset link</button>
@@ -1643,59 +1601,13 @@
           </div>
         </div>
 
+        <div style="margin-top:14px;font-size:12.5px;color:var(--ink-soft);text-align:center;">Trouble signing in? <a href="https://wa.me/254791197950?text=Hello%20CKH%20support%2C%20I%20need%20help%20signing%20in." target="_blank" rel="noopener" style="font-weight:700;color:var(--navy-900);">Message the help line on WhatsApp (+254 791 197 950)</a></div>
+
         <div class="switch-form" id="switchToRegister">
           New student? <a href="apply-student.html">Apply for admission</a>
         </div>
       </div>
 
-      <div id="registerForm" style="display:none;">
-        <p style="font-size:12.5px;color:var(--ink-soft);margin-bottom:16px;">Joining CKH for the first time is called <strong>admission</strong>. Fill in the form below to apply and set up your portal login in the same step - our admissions team then reviews your application and confirms there's a vacant slot on your chosen programme. You can sign in any time with the password you choose here to follow up on your application's status.</p>
-        <form onsubmit="submitApplication(event)">
-          <div class="field">
-            <label for="registerName">Learner's full name</label>
-            <input id="registerName" type="text" placeholder="e.g. John Doe" required>
-          </div>
-          <div class="field">
-            <label for="registerEmail">Email address</label>
-            <input id="registerEmail" type="email" placeholder="e.g. john.doe@example.com" required>
-          </div>
-          <div class="field">
-            <label for="registerPhone">Phone / WhatsApp number</label>
-            <input id="registerPhone" type="tel" placeholder="e.g. +254712345678" required>
-          </div>
-          <div class="field">
-            <label for="registerPassword">Choose a portal password</label>
-            <input id="registerPassword" type="password" placeholder="At least 8 characters" minlength="8" required>
-          </div>
-          <div class="field">
-            <label for="registerConfirmPassword">Confirm password</label>
-            <input id="registerConfirmPassword" type="password" placeholder="••••••••" minlength="8" required>
-          </div>
-          <div class="field">
-            <label for="registerProgramme">Programme you're applying to</label>
-            <select id="registerProgramme" onchange="onApplyProgrammeChange()" required></select>
-          </div>
-          <div class="field">
-            <label for="registerGrade">Grade / year applying for</label>
-            <input id="registerGrade" type="text" placeholder="e.g. Year 11">
-          </div>
-          <div class="field">
-            <label for="registerNotes">Anything else admissions should know?</label>
-            <textarea id="registerNotes" placeholder="e.g. transferring from another school, documents you're attaching by email/WhatsApp, etc."></textarea>
-          </div>
-
-          <button type="submit" class="btn btn-gold full-btn">Submit application</button>
-          <div id="registerErrorMessage" class="error-message"></div>
-        </form>
-        <div id="applicationSuccess" style="display:none;text-align:center;padding:8px 0;">
-          <p style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">Application received!</p>
-          <p style="font-size:13.5px;color:var(--ink-soft);">Your reference is <strong id="applicationRefText"></strong>. Our admissions team will reach out via WhatsApp or email once it's been reviewed.</p>
-          <button class="btn btn-outline btn-sm" style="margin-top:12px;" onclick="backToPortalChoice()">Done</button>
-        </div>
-        <div class="switch-form">
-          Already have an account? <a onclick="showLoginForm()">Sign in</a>
-        </div>
-      </div>
     </div>
   </div>
 </section>
@@ -1792,7 +1704,7 @@
 
       <h3 style="font-family:'Fraunces',serif;font-size:16px;margin-top:20px;">12. Contact Information</h3>
       <p>For questions about these Terms & Conditions, please contact us at:</p>
-      <p>Email: info@ckhschool.ac.ke<br>Phone: +254 791 197 950</p>
+      <p>Email: admissions@ckhinternationalschool.com<br>Phone: +254 791 197 950</p>
 
       <p style="margin-top:20px;color:var(--ink-soft);font-size:12.5px;">Last updated: August 2026</p>
     </div>
@@ -1830,7 +1742,7 @@
         <div class="foot-col">
           <h4>School</h4>
           <a href="#admissions" onclick="openAdmissionsModal();return false;">Admissions</a>
-          <a href="#careers" onclick="openTeacherApplyModal();return false;">Careers</a>
+          <a href="#careers">Careers</a>
           <a href="#curricula">Academic calendar</a>
           <a href="#contact">Contact us</a>
           <a href="tel:+254791197950">+254 791 197 950</a>
@@ -1923,19 +1835,19 @@
     student: {
       title: 'Student Portal',
       sub: "Sign in to see today's classes and progress.",
-      placeholder: 'e.g. amara.k@ckhschool.ac.ke',
+      placeholder: 'e.g. amara.k@ckhinternationalschool.com',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 9l10 6 10-6-10-6Z"/><path d="M6 12v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/><path d="M22 9v7"/></svg>'
     },
     teacher: {
       title: 'Teacher Portal',
       sub: 'Sign in to manage your classes and gradebook.',
-      placeholder: 'e.g. j.otieno@ckhschool.ac.ke',
+      placeholder: 'e.g. j.otieno@ckhinternationalschool.com',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/><path d="M7 10l3-3 2 2 4-4"/></svg>'
     },
     admin: {
       title: 'Administrator Portal',
       sub: 'Sign in to run enrolment, timetables and finance.',
-      placeholder: 'e.g. admin@ckhschool.ac.ke',
+      placeholder: 'e.g. admin@ckhinternationalschool.com',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg>'
     }
   };
@@ -1944,7 +1856,6 @@
     currentRole = role;
     const meta = ROLE_META[role];
     document.getElementById('portalChoice').style.display = 'none';
-    document.getElementById('registerForm').style.display = 'none';
     document.getElementById('loginForm').style.display = 'block';
     document.getElementById('loginRoleTitle').textContent = meta.title;
     document.getElementById('loginRoleSub').textContent = meta.sub;
@@ -1973,7 +1884,6 @@
 
   function backToPortalChoice() {
     document.getElementById('loginForm').style.display = 'none';
-    document.getElementById('registerForm').style.display = 'none';
     document.getElementById('portalChoice').style.display = 'block';
     hideForgotPassword();
   }
@@ -2039,20 +1949,8 @@
     }
   }
 
-  function showRegisterForm(preselectProgrammeId) {
-    document.getElementById('portalChoice').style.display = 'none';
-    document.getElementById('loginForm').style.display = 'none';
-    document.getElementById('registerForm').style.display = 'block';
-    populateProgrammeSelect(preselectProgrammeId);
-    document.querySelector('#registerForm form').style.display = 'block';
-    document.getElementById('applicationSuccess').style.display = 'none';
-    document.getElementById('registerErrorMessage').textContent = '';
-    document.getElementById('registerName').focus();
-  }
-
   function showLoginForm() {
     document.getElementById('portalChoice').style.display = 'none';
-    document.getElementById('registerForm').style.display = 'none';
     document.getElementById('loginForm').style.display = 'block';
     document.getElementById('loginId').focus();
   }
@@ -2075,134 +1973,6 @@
         ? 'Incorrect password. Please try again.'
         : 'Invalid email or password. Please try again.';
     }
-
-    return false;
-  }
-
-  // Populate the "programme you're applying to" dropdown from admin-managed
-  // programmes. Optionally preselect one (e.g. from the admissions modal).
-  async function populateProgrammeSelect(preselectProgrammeId) {
-    const programmes = await getOpenProgrammes();
-    const select = document.getElementById('registerProgramme');
-    select.innerHTML = programmes.map(p => {
-      const vacancyLabel = typeof p.vacancies === 'number'
-        ? (p.vacancies > 0 ? `${p.vacancies} slot(s) open` : 'currently full - waitlist')
-        : '';
-      return `<option value="${p.id}" data-level="${p.level || ''}">${p.name}${vacancyLabel ? ' - ' + vacancyLabel : ''}</option>`;
-    }).join('');
-    if (preselectProgrammeId) {
-      select.value = preselectProgrammeId;
-    }
-    onApplyProgrammeChange();
-  }
-
-  // Auto-fill the grade field with the programme's typical level when the
-  // applicant changes their programme selection.
-  function onApplyProgrammeChange() {
-    const select = document.getElementById('registerProgramme');
-    const gradeField = document.getElementById('registerGrade');
-    const selected = select.selectedOptions[0];
-    if (selected && !gradeField.value) {
-      gradeField.value = selected.getAttribute('data-level') || '';
-    }
-  }
-
-  // A prospective student creates their own portal login (their own
-  // password, unlike teachers) at the same time as applying, so they can
-  // sign back in any time to follow up on their application's status.
-  async function submitApplication(e) {
-    e.preventDefault();
-    const errorElement = document.getElementById('registerErrorMessage');
-    errorElement.textContent = '';
-
-    const name = document.getElementById('registerName').value.trim();
-    const email = document.getElementById('registerEmail').value.trim();
-    const phone = document.getElementById('registerPhone').value.trim();
-    const password = document.getElementById('registerPassword').value;
-    const confirmPassword = document.getElementById('registerConfirmPassword').value;
-    const programmeId = document.getElementById('registerProgramme').value;
-    const level = document.getElementById('registerGrade').value.trim();
-    const notes = document.getElementById('registerNotes').value.trim();
-
-    if (!programmeId) {
-      errorElement.textContent = 'Please choose the programme you are applying to.';
-      return false;
-    }
-    if (password.length < 8) {
-      errorElement.textContent = 'Your password must be at least 8 characters.';
-      return false;
-    }
-    if (password !== confirmPassword) {
-      errorElement.textContent = 'Passwords do not match.';
-      return false;
-    }
-
-    const submitBtn = e.target.querySelector('button[type="submit"]');
-    submitBtn.disabled = true;
-
-    const result = await studentSignUpAndApply({ name, email, phone, password, programmeId, level, notes });
-
-    submitBtn.disabled = false;
-
-    if (!result.success) {
-      errorElement.textContent = result.message || 'Could not submit your application. Please try again.';
-      return false;
-    }
-
-    document.querySelector('#registerForm form').style.display = 'none';
-    document.getElementById('applicationRefText').textContent = result.application.id;
-    document.getElementById('applicationSuccess').style.display = 'block';
-    e.target.reset();
-
-    return false;
-  }
-
-  // --- Teach with us: teacher job applications --------------------------
-
-  function openTeacherApplyModal() {
-    const form = document.querySelector('#teacherApplyModal form');
-    form.reset();
-    form.style.display = 'block';
-    document.getElementById('teacherAppSuccess').style.display = 'none';
-    document.getElementById('teacherAppErrorMessage').textContent = '';
-    populateCertCourseSelect();
-    document.getElementById('teacherApplyModal').classList.add('open');
-  }
-
-  function closeTeacherApplyModal() {
-    document.getElementById('teacherApplyModal').classList.remove('open');
-  }
-
-  async function populateCertCourseSelect() {
-    const courses = await getOpenCertCourses();
-    const select = document.getElementById('teacherAppCourse');
-    select.innerHTML = courses.map(c => `<option value="${c.id}">${c.name}${c.curriculum ? ' - ' + c.curriculum : ''}</option>`).join('')
-      || '<option value="">No courses currently open - contact the school directly</option>';
-  }
-
-  async function submitTeacherApp(e) {
-    e.preventDefault();
-    const errorElement = document.getElementById('teacherAppErrorMessage');
-    errorElement.textContent = '';
-
-    const name = document.getElementById('teacherAppName').value.trim();
-    const email = document.getElementById('teacherAppEmail').value.trim();
-    const phone = document.getElementById('teacherAppPhone').value.trim();
-    const certCourseId = document.getElementById('teacherAppCourse').value;
-    const qualifications = document.getElementById('teacherAppQualifications').value.trim();
-    const notes = document.getElementById('teacherAppNotes').value.trim();
-
-    if (!certCourseId) {
-      errorElement.textContent = 'Please choose the certificate course you teach.';
-      return false;
-    }
-
-    const application = await submitTeacherApplication({ name, email, phone, certCourseId, qualifications, notes });
-
-    document.querySelector('#teacherApplyModal form').style.display = 'none';
-    document.getElementById('teacherAppRefText').textContent = application.id;
-    document.getElementById('teacherAppSuccess').style.display = 'block';
-    e.target.reset();
 
     return false;
   }
@@ -2374,7 +2144,6 @@
   // If a Supabase session already exists (from a previous visit), skip
   // the splash and straight to the right portal.
   window.onload = async function() {
-    attachPasswordStrength('registerPassword');
     const user = await getCurrentUser();
     if (user) {
       document.getElementById('splashLoader').style.display = 'none';

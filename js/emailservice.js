@@ -15,7 +15,10 @@
 const EMAILJS_PUBLIC_KEY  = 'qgK5ln7VTxefX0Ciw';
 const EMAILJS_SERVICE_ID  = 'service_viyd67t';
 const EMAILJS_TEMPLATE_ID = 'template_7reiyko';
-const ADMIN_EMAIL         = 'admin@ckhinternationalschool.com';
+// Separate template for admission decisions (approved / rejected): its subject is {{subject}}
+const EMAILJS_DECISION_TEMPLATE_ID = 'template_r7d8tvu';
+// Application notices go to the admissions team mailbox; also the reply-to on outgoing emails
+const ADMIN_EMAIL         = 'admissions@ckhinternationalschool.com';
 
 /** Initialise EmailJS (v4 syntax). Called on DOMContentLoaded. */
 function initEmailJS() {
@@ -90,3 +93,85 @@ async function sendApplicationEmails({ toName, toEmail, refNumber, applicationTy
         console.error('[EmailJS] Failed to send admin notification:', err);
     }
 }
+
+/**
+ * Emails the applicant (and the parent/guardian, if one was given) about the
+ * decision on their admission application. Uses the same EmailJS service and
+ * template as the "application received" emails; the decision-specific text
+ * travels in {{message}}, {{extra_details}} and {{subject}}.
+ *
+ * Never throws. Returns { attempted, sentTo: [emails], failed: [emails] }.
+ *
+ * @param {object} opts
+ * @param {'approved'|'rejected'} opts.decision
+ * @param {string} opts.toName
+ * @param {string} opts.toEmail
+ * @param {string} [opts.parentEmail]
+ * @param {string} opts.refNumber
+ * @param {string} [opts.programmeName]
+ * @param {string} [opts.reason]    - shown to the applicant on rejection (optional)
+ * @param {string} [opts.portalUrl] - where to sign in (approval email)
+ */
+async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '', refNumber, programmeName = '', reason = '', portalUrl = '' }) {
+    const result = { attempted: false, sentTo: [], failed: [] };
+
+    const recipients = [];
+    if (toEmail) recipients.push({ email: toEmail, isParent: false });
+    if (parentEmail && parentEmail.toLowerCase() !== String(toEmail || '').toLowerCase()) {
+        recipients.push({ email: parentEmail, isParent: true });
+    }
+    if (recipients.length === 0) return result;
+    result.attempted = true;
+
+    if (typeof emailjs === 'undefined') {
+        console.warn('[EmailJS] SDK not available - skipping decision email.');
+        recipients.forEach(r => result.failed.push(r.email));
+        return result;
+    }
+
+    const forProgramme = programmeName ? ` to ${programmeName}` : '';
+    let subject, applicationType, body;
+
+    if (decision === 'approved') {
+        subject = `Your CKH admission has been approved (${refNumber})`;
+        applicationType = 'Admission Decision: Approved';
+        body =
+            `Congratulations, ${toName}! We are delighted to let you know that your application${forProgramme} at CKH International School has been approved.\n\n` +
+            `You can now sign in to the student portal with the email address and password you chose when you applied` +
+            (portalUrl ? `: ${portalUrl}` : '.') + `\n\n` +
+            `Once you are signed in, your dashboard will show the deposit needed to secure your place and how to pay it.\n\n` +
+            `Welcome to the CKH family!`;
+    } else {
+        subject = `Update on your CKH admission application (${refNumber})`;
+        applicationType = 'Admission Decision: Unsuccessful';
+        body =
+            `Dear ${toName},\n\n` +
+            `Thank you for your interest in CKH International School and for the time you put into your application${forProgramme}. ` +
+            `After careful review, we are unable to offer a place at this time.` +
+            (reason ? `\n\nNote from our admissions team: ${reason}` : '') + `\n\n` +
+            `If you have any questions, or would like to apply again in future, please reply to this email and our admissions team will be happy to help.`;
+    }
+
+    for (const r of recipients) {
+        const params = {
+            to_name:          toName,
+            to_email:         r.email,
+            ref_number:       refNumber,
+            application_type: applicationType,
+            subject:          subject,
+            message:          r.isParent ? `This is a copy of the message sent to ${toName}.\n\n${body}` : body,
+            extra_details:    `Reference: ${refNumber}` + (programmeName ? ` | Programme: ${programmeName}` : ''),
+            reply_to:         ADMIN_EMAIL
+        };
+        try {
+            await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
+            result.sentTo.push(r.email);
+            console.log(`[EmailJS] Decision (${decision}) email sent to: ${r.email}`);
+        } catch (err) {
+            console.error(`[EmailJS] Failed to send decision email to ${r.email}:`, err);
+            result.failed.push(r.email);
+        }
+    }
+    return result;
+}
+

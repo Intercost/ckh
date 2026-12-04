@@ -11,6 +11,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+  <script src="../js/emailservice.js"></script>
   <style>
     .doc-tag-list {
       display: flex;
@@ -309,8 +311,9 @@
           <label>Login email</label>
           <div class="profile-value" id="credEmail"></div>
         </div>
-        <p style="color:var(--ink-soft);font-size:13px;margin:14px 0;">They already set their own portal password when they applied, so there's nothing more to send - they can sign in any time. Tap below to let them know on WhatsApp.</p>
-        <button class="btn btn-gold full-btn" onclick="sendCredentialsWhatsApp()">Notify on WhatsApp</button>
+        <div id="credEmailStatus" style="font-size:13px;font-weight:600;color:var(--navy-900);margin:14px 0 6px;"></div>
+  <p style="color:var(--ink-soft);font-size:13px;margin:0 0 14px;">They already set their own portal password when they applied, so there is nothing more to send. WhatsApp is optional if you also want to message them.</p>
+        <button class="btn btn-gold full-btn" onclick="sendCredentialsWhatsApp()">Also notify on WhatsApp</button>
       </div>
     </div>
     </div>
@@ -472,26 +475,66 @@
     activeApplicationId = null;
   }
 
+  // The parent's email (if one was given on the application form) is stored in the notes.
+  function extractParentEmail(application) {
+  const m = (application.notes || '').match(/Parent email:\s*([^\s,;]+@[^\s,;]+)/i);
+  return m ? m[1] : '';
+  }
+
+  function describeEmailResult(res, noun) {
+  if (!res.attempted) return 'No email address on file for this applicant, so no email was sent.';
+  if (res.sentTo.length && !res.failed.length) return noun + ' email sent to ' + res.sentTo.join(' and ') + '.';
+  if (res.sentTo.length) return noun + ' email sent to ' + res.sentTo.join(', ') + ', but it could not be sent to ' + res.failed.join(', ') + '.';
+  return 'The ' + noun.toLowerCase() + ' email could not be sent automatically - please let the applicant know another way.';
+  }
+
   async function handleApprove() {
-    if (!activeApplicationId) return;
-    if (!confirm('Approve this application?')) return;
-    const result = await approveAdmissionApplication(activeApplicationId);
-    if (!result.success) {
-      alert(result.message || 'Could not approve this application.');
-      return;
-    }
-    closeApplicationModal();
-    await renderApplications();
-    await renderProgrammes();
-    showCredentials(result.application);
+  if (!activeApplicationId) return;
+  if (!confirm('Approve this application? The applicant will be emailed automatically.')) return;
+  const result = await approveAdmissionApplication(activeApplicationId);
+  if (!result.success) {
+  alert(result.message || 'Could not approve this application.');
+  return;
+  }
+  const app = result.application;
+  const emailRes = await sendDecisionEmails({
+  decision: 'approved',
+  toName: app.name,
+  toEmail: app.email,
+  parentEmail: extractParentEmail(app),
+  refNumber: app.id,
+  programmeName: app.programmeName,
+  portalUrl: window.location.origin + '/#portal'
+  });
+  closeApplicationModal();
+  await renderApplications();
+  await renderProgrammes();
+  showCredentials(app, describeEmailResult(emailRes, 'Approval'));
   }
 
   async function handleReject() {
-    if (!activeApplicationId) return;
-    const reason = prompt('Add a short reason for rejecting this application (optional):') || '';
-    await rejectAdmissionApplication(activeApplicationId, reason);
-    closeApplicationModal();
-    await renderApplications();
+  if (!activeApplicationId) return;
+  const input = prompt('Add a short reason for rejecting this application (optional). The applicant will be emailed. Press Cancel to leave the application as it is.');
+  if (input === null) return;
+  const reason = input.trim();
+  const result = await rejectAdmissionApplication(activeApplicationId, reason);
+  if (!result.success) {
+  alert(result.message || 'Could not reject this application.');
+  return;
+  }
+  const app = result.application;
+  const emailRes = await sendDecisionEmails({
+  decision: 'rejected',
+  toName: app.name,
+  toEmail: app.email,
+  parentEmail: extractParentEmail(app),
+  refNumber: app.id,
+  programmeName: app.programmeName,
+  reason: reason
+  });
+  closeApplicationModal();
+  await renderApplications();
+  alert('Application rejected. ' + describeEmailResult(emailRes, 'Rejection'));
   }
 
   async function handleRequestDocs() {
@@ -503,9 +546,10 @@
     await renderApplications();
   }
 
-  function showCredentials(application) {
+  function showCredentials(application, emailStatus) {
     document.getElementById('credName').textContent = application.name;
     document.getElementById('credEmail').textContent = application.email || '-';
+  document.getElementById('credEmailStatus').textContent = emailStatus || '';
     pendingWhatsAppLink = application.phone
       ? `https://wa.me/${application.phone.replace(/[^\d]/g, '')}?text=${encodeURIComponent(`Hello ${application.name}, great news - your CKH admission application (${application.id}) has been approved! You can sign in to the school portal any time with the login you created when you applied.`)}`
       : null;
