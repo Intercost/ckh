@@ -189,7 +189,7 @@
     const gradebook = await getDB(DB_KEYS.GRADEBOOK) || [];
     const log = await getDB(DB_KEYS.ATTENDANCE_LOG) || [];
     const roster = await getDB(DB_KEYS.ROSTER) || [];
-    const fees = await getDB('fees') || [];
+    const [fees, semesterPayments, tuitionPackages] = await Promise.all([getDB('fees'), getDB('semester_fee_payments'), getDB('tuition_lesson_packages')]);
 
     // Academic performance by subject
     const perf = document.getElementById('academicPerformance');
@@ -209,8 +209,18 @@
     }
 
     // Fee collection ring
-    const totalBilled = fees.reduce((a, f) => a + Number(f.amount || 0), 0);
-    const totalPaid = fees.filter(f => f.status === 'paid').reduce((a, f) => a + Number(f.amount || 0), 0);
+    const paidSemesterPayments = semesterPayments.filter(payment => payment.status === 'paid');
+    const additionalSemesterPaid = paidSemesterPayments.filter(payment => {
+      const student = students.find(item => item.id === payment.studentId);
+      const termName = getSemesterLabel(payment.academicYearStart, payment.semester).toLowerCase();
+      return !fees.some(invoice => invoice.status === 'paid'
+        && String(invoice.student || '').trim().toLowerCase() === String(student && student.name || '').trim().toLowerCase()
+        && Number(invoice.amount || 0) === Number(payment.amount || 0)
+        && String(invoice.term || '').trim().toLowerCase() === termName);
+    }).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const tuitionPaid = tuitionPackages.filter(item => item.status === 'paid').reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const totalBilled = fees.reduce((a, f) => a + Number(f.amount || 0), 0) + additionalSemesterPaid + tuitionPaid;
+    const totalPaid = fees.filter(f => f.status === 'paid').reduce((a, f) => a + Number(f.amount || 0), 0) + additionalSemesterPaid + tuitionPaid;
     const pct = totalBilled > 0 ? Math.round((totalPaid / totalBilled) * 100) : 0;
     document.getElementById('reportsFeePct').textContent = totalBilled > 0 ? pct + '%' : '-';
     document.getElementById('reportsFeeInfo').textContent = totalBilled > 0

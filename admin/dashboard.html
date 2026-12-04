@@ -108,6 +108,10 @@
     </div>
 
     <div class="grid-cards">
+      <div class="card span2" id="urgentStudentCard" style="border:1px solid #e6a3a3;background:#fff7f7;">
+        <h3 style="color:#9c2525;">⚠ Urgent: students without a teacher</h3>
+        <div id="urgentStudentList"><div class="empty-state">Checking student assignments…</div></div>
+      </div>
       <div class="card span2">
         <h3>School overview</h3>
         <div id="overviewList"></div>
@@ -287,8 +291,9 @@
     const teachers = await getAllTeachers();
     const students = await getAllStudents();
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    const fees = await getDB('fees') || [];
-    const announcements = await getDB(DB_KEYS.ANNOUNCEMENTS) || [];
+    const [fees, semesterPayments, tuitionPackages, announcements] = await Promise.all([
+      getDB('fees'), getDB('semester_fee_payments'), getDB('tuition_lesson_packages'), getDB(DB_KEYS.ANNOUNCEMENTS)
+    ]);
 
     document.getElementById('teacherCountPill').textContent = teachers.length + ' teacher' + (teachers.length === 1 ? '' : 's');
     document.getElementById('studentCountPill').textContent = students.length + ' student' + (students.length === 1 ? '' : 's');
@@ -298,6 +303,28 @@
     dashStudents = students;
     dashAdmissions = await getDB(DB_KEYS.ADMISSIONS) || [];
     dashAnnouncements = announcements.slice().sort((a, b) => announcementTime(b) - announcementTime(a));
+    const [enrollmentResult] = await Promise.all([getDBResult('course_enrollments')]);
+    const enrollmentRows = enrollmentResult.success ? enrollmentResult.data : [];
+    const currentEnrollments = new Map();
+    enrollmentRows.forEach(row => {
+      if (!currentEnrollments.has(row.studentId)) currentEnrollments.set(row.studentId, []);
+      currentEnrollments.get(row.studentId).push(row.courseId);
+    });
+    const courseById = new Map(courses.map(course => [course.id, course]));
+    const studentsWithoutTeacher = students.filter(student => {
+      const admission = latestAdmissionFor(student);
+      if (!admission || admission.status !== 'approved' || String(admission.learningType || student.learningType || '').toLowerCase() !== 'full-time') return false;
+      const assignedCourseIds = currentEnrollments.get(student.id) || [];
+      return !assignedCourseIds.some(courseId => { const course = courseById.get(courseId); return course && course.teacherId; });
+    });
+    const urgentList = document.getElementById('urgentStudentList');
+    const urgentCard = document.getElementById('urgentStudentCard');
+    urgentCard.style.display = studentsWithoutTeacher.length ? '' : 'none';
+    urgentList.innerHTML = studentsWithoutTeacher.length
+      ? `<p style="margin:0 0 10px;color:#7f1d1d;">${studentsWithoutTeacher.length} approved full-time student${studentsWithoutTeacher.length === 1 ? ' has' : 's have'} no teacher-linked class. They may not be able to see lessons or submit work to the right teacher.</p>` +
+        studentsWithoutTeacher.slice(0, 8).map(student => `<button type="button" class="list-row list-row-link" onclick="window.location.href='academics.html'"><div><div class="t">${esc(student.name)}</div><div class="d">${esc(student.grade || 'Year not set')} · ${esc(student.curriculum || 'Curriculum not set')}</div></div><span class="tag-soft bad">Assign class</span></button>`).join('') +
+        (studentsWithoutTeacher.length > 8 ? `<div style="font-size:12px;color:#7f1d1d;margin-top:8px;">and ${studentsWithoutTeacher.length - 8} more</div>` : '')
+      : '';
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const announcementsThisWeek = dashAnnouncements.filter(a => announcementTime(a) >= weekAgo).length;
 
@@ -311,8 +338,18 @@
     `;
 
     // Fee collection ring (visual is decorative; percentage text is accurate)
-    const totalBilled = fees.reduce((a, f) => a + Number(f.amount || 0), 0);
-    const totalPaid = fees.filter(f => f.status === 'paid').reduce((a, f) => a + Number(f.amount || 0), 0);
+    const paidSemesterPayments = semesterPayments.filter(payment => payment.status === 'paid');
+    const additionalSemesterPaid = paidSemesterPayments.filter(payment => {
+      const student = students.find(item => item.id === payment.studentId);
+      const termName = getSemesterLabel(payment.academicYearStart, payment.semester).toLowerCase();
+      return !fees.some(invoice => invoice.status === 'paid'
+        && String(invoice.student || '').trim().toLowerCase() === String(student && student.name || '').trim().toLowerCase()
+        && Number(invoice.amount || 0) === Number(payment.amount || 0)
+        && String(invoice.term || '').trim().toLowerCase() === termName);
+    }).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const tuitionPaid = tuitionPackages.filter(item => item.status === 'paid').reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const totalBilled = fees.reduce((a, f) => a + Number(f.amount || 0), 0) + additionalSemesterPaid + tuitionPaid;
+    const totalPaid = fees.filter(f => f.status === 'paid').reduce((a, f) => a + Number(f.amount || 0), 0) + additionalSemesterPaid + tuitionPaid;
     const pct = totalBilled > 0 ? Math.round((totalPaid / totalBilled) * 100) : 0;
     document.getElementById('feeCollectedPct').textContent = totalBilled > 0 ? pct + '%' : '-';
     document.getElementById('feeInfo').textContent = totalBilled > 0

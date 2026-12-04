@@ -158,6 +158,7 @@
         <div class="modal-close"><button onclick="closeGradeModal()">✕</button></div>
         <h2>Enter a mark</h2>
         <form onsubmit="submitGrade(event)">
+          <div id="gradeError" class="error-message" role="alert"></div>
           <div class="field">
             <label for="gradeCourse">Course</label>
             <select id="gradeCourse" onchange="populateRosterForGrade()" required></select>
@@ -218,18 +219,21 @@
 
 
   let currentUser = null;
+  let reportStudents = [];
 
   async function myCourses() {
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    const subjects = currentUser.subjects && currentUser.subjects.length ? currentUser.subjects : [];
-    let mine = courses.filter(c => subjects.includes(c.name));
-    if (mine.length === 0) mine = courses;
-    return mine;
+    return getTeacherCourses(courses, currentUser);
   }
 
   async function renderGradebook() {
-    const courseNames = (await myCourses()).map(c => c.name);
-    const gradebook = (await getDB(DB_KEYS.GRADEBOOK) || []).filter(g => courseNames.includes(g.course));
+    const allCourses = await getDB(DB_KEYS.COURSES) || [];
+    const courses = getTeacherCourses(allCourses, currentUser);
+    const courseIds = new Set(courses.map(c => c.id));
+    const legacyCourseNames = getTeacherLegacyCourseNames(allCourses, courses, currentUser.id);
+    const gradebook = (await getDB(DB_KEYS.GRADEBOOK) || []).filter(g =>
+      g.courseId ? courseIds.has(g.courseId) : legacyCourseNames.has(g.course)
+    );
     const rows = document.getElementById('gradeRows');
     const empty = document.getElementById('gradeEmpty');
     rows.innerHTML = '';
@@ -246,8 +250,11 @@
 
     const perf = document.getElementById('performanceList');
     perf.innerHTML = '';
-    (await myCourses()).forEach(c => {
-      const scores = gradebook.filter(g => g.course === c.name).map(g => g.score);
+    courses.forEach(c => {
+      const sameNameCount = courses.filter(course => course.name === c.name).length;
+      const scores = gradebook.filter(g =>
+        g.courseId ? g.courseId === c.id : legacyCourseNames.has(c.name) && sameNameCount === 1 && g.course === c.name
+      ).map(g => g.score);
       const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
       const wrap = document.createElement('div');
       wrap.innerHTML = `
@@ -258,13 +265,21 @@
   }
 
   async function populateRosterForGrade() {
-    const course = document.getElementById('gradeCourse').value;
-    const roster = (await getDB(DB_KEYS.ROSTER) || []).filter(r => r.course === course);
-    document.getElementById('gradeStudent').innerHTML = roster.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+    const rosterResult = await getCourseRoster(document.getElementById('gradeCourse').value);
+    if (!rosterResult.success) {
+      document.getElementById('gradeError').textContent = rosterResult.message;
+      document.getElementById('gradeStudent').innerHTML = `<option value="">${escapeHtml(rosterResult.message)}</option>`;
+      return;
+    }
+    document.getElementById('gradeError').textContent = '';
+    document.getElementById('gradeStudent').innerHTML = rosterResult.students
+      .map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
   }
 
   async function openGradeModal() {
-    document.getElementById('gradeCourse').innerHTML = (await myCourses()).map(c => `<option>${c.name}</option>`).join('');
+    document.getElementById('gradeError').textContent = '';
+    document.getElementById('gradeCourse').innerHTML = (await myCourses())
+      .map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
     await populateRosterForGrade();
     document.getElementById('gradeModal').classList.add('open');
   }
@@ -274,19 +289,30 @@
 
   async function submitGrade(e) {
     e.preventDefault();
-    const course = document.getElementById('gradeCourse').value;
+    const courseId = document.getElementById('gradeCourse').value;
+    const course = (await myCourses()).find(item => item.id === courseId);
     const studentId = document.getElementById('gradeStudent').value;
     const score = Number(document.getElementById('gradeScore').value);
-    const roster = await getDB(DB_KEYS.ROSTER) || [];
-    const student = roster.find(s => s.id === studentId);
-    if (!student) return false;
+    if (!course) return false;
+    const rosterResult = await getCourseRoster(courseId);
+    if (!rosterResult.success) {
+      document.getElementById('gradeError').textContent = rosterResult.message;
+      return false;
+    }
+    const student = rosterResult.students.find(s => s.id === studentId);
+    if (!student) {
+      document.getElementById('gradeError').textContent = 'Select a student enrolled in this course.';
+      return false;
+    }
 
     const gradebook = await getDB(DB_KEYS.GRADEBOOK) || [];
-    const existing = gradebook.find(g => g.studentId === studentId && g.course === course);
-    if (existing) {
-      await updateInList(DB_KEYS.GRADEBOOK, g => g.studentId === studentId && g.course === course, { score });
-    } else {
-      await addToList(DB_KEYS.GRADEBOOK, { studentId, name: student.name, course, score });
+    const existing = gradebook.find(g => g.studentId === studentId && g.courseId === courseId);
+    const saved = existing
+      ? await updateInList(DB_KEYS.GRADEBOOK, g => g.studentId === studentId && g.courseId === courseId, { score })
+      : await addToList(DB_KEYS.GRADEBOOK, { studentId, name: student.name, course: course.name, courseId, score });
+    if (!saved) {
+      document.getElementById('gradeError').textContent = 'Could not save this mark. Please try again.';
+      return false;
     }
     closeGradeModal();
     e.target.reset();
@@ -296,15 +322,37 @@
   }
 
   async function populateReportStudents() {
-    const courseNames = (await myCourses()).map(c => c.name);
-    const roster = (await getDB(DB_KEYS.ROSTER) || []).filter(r => courseNames.includes(r.course));
-    const names = [...new Set(roster.map(r => r.name))];
-    document.getElementById('reportStudent').innerHTML = names.map(n => `<option>${n}</option>`).join('');
+    const courses = await myCourses();
+    const rosterResults = await Promise.all(courses.map(course => getCourseRoster(course.id)));
+    const failedResult = rosterResults.find(result => !result.success);
+    if (failedResult) {
+      reportStudents = [];
+      document.getElementById('reportStudent').innerHTML =
+        `<option value="">${escapeHtml(failedResult.message)}</option>`;
+      return;
+    }
+    const students = new Map();
+    rosterResults.forEach(result =>
+      result.students.forEach(student => students.set(student.id, student))
+    );
+    reportStudents = [...students.values()];
+    document.getElementById('reportStudent').innerHTML = [...students.values()]
+      .map(student => `<option value="${escapeHtml(student.id)}">${escapeHtml(student.name)}</option>`).join('');
   }
 
   async function generateReportCard() {
-    const student = document.getElementById('reportStudent').value;
-    const gradebook = (await getDB(DB_KEYS.GRADEBOOK) || []).filter(g => g.name === student);
+    const studentId = document.getElementById('reportStudent').value;
+    const student = reportStudents.find(item => item.id === studentId);
+    const allCourses = await getDB(DB_KEYS.COURSES) || [];
+    const courses = getTeacherCourses(allCourses, currentUser);
+    const legacyCourseNames = getTeacherLegacyCourseNames(allCourses, courses, currentUser.id);
+    const gradebook = (await getDB(DB_KEYS.GRADEBOOK) || []).filter(g =>
+      g.studentId === studentId && (
+        g.courseId
+          ? courses.some(course => course.id === g.courseId)
+          : legacyCourseNames.has(g.course) && courses.filter(course => course.name === g.course).length === 1
+      )
+    );
     const output = document.getElementById('reportCardOutput');
     if (gradebook.length === 0) {
       output.innerHTML = '<div class="empty-state">No marks recorded for this student yet.</div>';
@@ -313,7 +361,7 @@
     const avg = Math.round(gradebook.reduce((a, g) => a + g.score, 0) / gradebook.length);
     output.innerHTML = `
       <div class="card">
-        <h3>${student} - Report card</h3>
+        <h3>${escapeHtml(student ? student.name : 'Student')} - Report card</h3>
         ${gradebook.map(g => `<div class="list-row"><div><div class="t">${g.course}</div></div><span class="tag-soft">${g.score}%</span></div>`).join('')}
         <div class="list-row"><div><div class="t">Overall average</div></div><span class="tag-soft warn">${avg}%</span></div>
       </div>`;

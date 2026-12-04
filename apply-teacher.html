@@ -615,10 +615,15 @@
                 <div class="form-card" id="step-3">
                     <h2>Teaching Position</h2>
                     <div class="form-group">
-                        <label>Certificate course applying for*</label>
-                        <select id="certCourseId" required>
+                        <label for="certCourseIds">Subjects and curricula you can teach*</label>
+                        <select id="certCourseIds" multiple required size="6" aria-describedby="courseSelectionHelp">
                             <option value="">Loading courses...</option>
                         </select>
+                        <p id="courseSelectionHelp" class="help-text">Select every subject and curriculum you are qualified to teach. Use Ctrl (Windows) or Command (Mac) to select more than one.</p>
+                        <div class="form-group" style="margin-top:16px;">
+                            <label for="tscNumber">TSC Number (if registered)</label>
+                            <input type="text" id="tscNumber" placeholder="e.g. TSC/123456">
+                        </div>
                     </div>
                     <div class="form-group">
                         <label for="availStart">Available start date (optional)</label>
@@ -872,7 +877,7 @@
                 const values = {};
                 applicationForm.querySelectorAll('input[id], select[id], textarea[id]').forEach(field => {
                     if (field.type === 'file' || field.type === 'checkbox') return;
-                    values[field.id] = field.value;
+                    values[field.id] = field.multiple ? Array.from(field.selectedOptions).map(option => option.value) : field.value;
                 });
                 return values;
             }
@@ -908,7 +913,10 @@
                     isRestoringDraft = true;
                     Object.entries(draft.values || {}).forEach(([id, value]) => {
                         const field = document.getElementById(id);
-                        if (field && field.type !== 'file' && field.type !== 'checkbox') field.value = value;
+                        if (field && field.type !== 'file' && field.type !== 'checkbox') {
+                            if (field.multiple && Array.isArray(value)) Array.from(field.options).forEach(option => { option.selected = value.includes(option.value); });
+                            else field.value = value;
+                        }
                     });
                     formData.docs = draft.docs || {};
                     const fileDisplays = { cv: 'name-cv', certificate: 'name-cert', idPassport: 'name-id' };
@@ -953,12 +961,12 @@
             });
 
             // Load currently open certificate courses for applicants.
-            const courseSelect = document.getElementById('certCourseId');
+            const courseSelect = document.getElementById('certCourseIds');
             try {
                 if (!window.sb) throw new Error('Supabase client did not initialize');
                 const { data, error } = await sb.from('cert_courses').select('id,name,curriculum').eq('status', 'open').order('name');
                 if (error) throw error;
-                courseSelect.innerHTML = '<option value="">Select a course...</option>';
+                courseSelect.innerHTML = '';
                 if (data && data.length) {
                     data.forEach(c => {
                         const opt = document.createElement('option');
@@ -967,12 +975,12 @@
                         courseSelect.appendChild(opt);
                     });
                 } else {
-                    courseSelect.innerHTML = '<option value="">No courses are open for applications right now</option>';
+                    courseSelect.innerHTML = '<option value="" disabled>No courses are open for applications right now</option>'; 
                     courseSelect.disabled = true;
                 }
             } catch (e) {
                 console.error('Error loading certificate courses:', e);
-                courseSelect.innerHTML = '<option value="">Courses could not load. Please refresh or contact the school.</option>';
+                courseSelect.innerHTML = '<option value="" disabled>Courses could not load. Please refresh or contact the school.</option>'; 
                 courseSelect.disabled = true;
             }
 
@@ -1109,7 +1117,7 @@
                 const mappings = [
                     { pattern: /available_start|availstart|available start|invalid input syntax for type date/, step: 3, field: 'availStart', label: 'Available start date' },
                     { pattern: /\bdob\b|date of birth/, step: 1, field: 'dob', label: 'Date of birth' },
-                    { pattern: /cert_course|course applying|certificate course/, step: 3, field: 'certCourseId', label: 'Teaching position' },
+                    { pattern: /cert_course|course applying|certificate course|tsc_number/, step: 3, field: 'certCourseIds', label: 'Teaching position / TSC number' },
                     { pattern: /highest_qualification|institution|field_of_study|years_experience|qualifications/, step: 2, field: 'highestQual', label: 'Qualifications' },
                     { pattern: /cover_letter|personal statement/, step: 4, field: 'coverLetter', label: 'Personal statement' },
                     { pattern: /documents|storage|upload/, step: 5, field: 'fileCv', label: 'Documents' },
@@ -1211,9 +1219,10 @@
                 formData.yearsExperience = getVal('yearsExp');
                 formData.qualifications = getVal('prevSubjects'); // notes
 
-                const courseSel = document.getElementById('certCourseId');
-                formData.certCourseId = courseSel.value;
-                formData.courseNameText = courseSel.options[courseSel.selectedIndex].text;
+                const courseSel = document.getElementById('certCourseIds');
+                formData.certCourseIds = Array.from(courseSel.selectedOptions).map(option => option.value);
+                formData.tscNumber = getVal('tscNumber').trim();
+                formData.courseNameText = Array.from(courseSel.selectedOptions).map(option => option.textContent).join(', ');
                 
                 formData.availableStart = getVal('availStart');
                 formData.teachingApproach = getVal('teachingPhilosophy');
@@ -1253,7 +1262,8 @@
                     </div>
                     <div class="summary-block">
                         <h4>Position</h4>
-                        <div class="summary-row"><div class="summary-label">Course:</div><div class="summary-value">${formData.courseNameText}</div></div>
+                        <div class="summary-row"><div class="summary-label">Subjects / curricula:</div><div class="summary-value">${formData.courseNameText}</div></div>
+                        <div class="summary-row"><div class="summary-label">TSC Number:</div><div class="summary-value">${formData.tscNumber || 'Not provided'}</div></div>
                         <div class="summary-row"><div class="summary-label">Start Date:</div><div class="summary-value">${formData.availableStart || 'Not specified'}</div></div>
                     </div>
                     <div class="summary-block">
@@ -1303,20 +1313,24 @@
                     }
                     uploadProgressMessage.textContent = 'Files uploaded. Saving your application…';
 
-                    let course = null;
-                    if (formData.certCourseId) {
-                        const courseResult = await sb.from('cert_courses').select('name,curriculum').eq('id', formData.certCourseId).single();
-                        course = courseResult.data;
-                    }
+                    const selectedCourseIds = formData.certCourseIds || [];
+                    if (!selectedCourseIds.length) throw new Error('Select at least one subject and curriculum.');
+                    const courseResult = await sb.from('cert_courses').select('id,name,curriculum').in('id', selectedCourseIds);
+                    if (courseResult.error || !courseResult.data || courseResult.data.length !== selectedCourseIds.length) throw new Error('One or more selected vacancies are no longer available. Please review your selections.');
+                    const selectedCourses = courseResult.data;
+                    const courseNames = selectedCourses.map(item => item.name + (item.curriculum ? ` (${item.curriculum})` : ''));
+                    const courseLabel = courseNames.join(', ');
 
                     const { error } = await sb.from('teacher_applications').insert({
                         id: ref,
                         name: formData.name,
                         email: formData.email,
                         phone: formData.phone,
-                        cert_course_id: formData.certCourseId || null,
-                        cert_course_name: course ? course.name : 'Not specified',
-                        curriculum: course ? course.curriculum : '',
+                        cert_course_id: selectedCourses[0].id,
+                        cert_course_ids: selectedCourses.map(item => item.id),
+                        cert_course_name: courseNames.join(', '),
+                        curriculum: [...new Set(selectedCourses.map(item => item.curriculum).filter(Boolean))].join(', '),
+                        tsc_number: formData.tscNumber || null,
                         qualifications: formData.qualifications || '',
                         notes: formData.teachingApproach || '',
                         status: 'pending',
@@ -1338,13 +1352,12 @@
                     if (error) { throw error; }
 
                     // Send confirmation email to teacher + admin notification
-                    const courseLabel = course ? course.name : 'Not specified';
                     await sendApplicationEmails({
                         toName:          formData.name,
                         toEmail:         formData.email,
                         refNumber:       ref,
                         applicationType: 'Teacher Application',
-                        extraDetails:    `Position: ${courseLabel} | Experience: ${formData.yearsExperience || 'N/A'} years`
+                        extraDetails:    `Positions: ${courseLabel} | Experience: ${formData.yearsExperience || 'N/A'} years`
                     }).catch(e => console.warn('[EmailJS] Teacher email error:', e));
 
                     hideUploadProgress();

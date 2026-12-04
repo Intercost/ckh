@@ -136,6 +136,7 @@
         <div class="modal-close"><button onclick="closeLessonModal()">✕</button></div>
         <h2>New lesson plan</h2>
         <form onsubmit="submitLesson(event)">
+          <div id="lessonError" class="error-message" role="alert"></div>
           <div class="form-row">
             <div class="field">
               <label for="lessonWeek">Week</label>
@@ -205,14 +206,17 @@
 
   async function myCourses() {
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    const subjects = currentUser.subjects && currentUser.subjects.length ? currentUser.subjects : [];
-    let mine = courses.filter(c => subjects.includes(c.name));
-    if (mine.length === 0) mine = courses;
-    return mine;
+    return getTeacherCourses(courses, currentUser);
   }
 
   async function renderLessons() {
-    const plans = (await getDB(DB_KEYS.LESSON_PLANS) || []).filter(p => p.teacher === currentUser.name);
+    const allCourses = await getDB(DB_KEYS.COURSES) || [];
+    const courses = getTeacherCourses(allCourses, currentUser);
+    const courseIds = new Set(courses.map(course => course.id));
+    const legacyCourseNames = getTeacherLegacyCourseNames(allCourses, courses, currentUser.id);
+    const plans = (await getDB(DB_KEYS.LESSON_PLANS) || []).filter(p =>
+      p.courseId ? courseIds.has(p.courseId) : p.teacher === currentUser.name && legacyCourseNames.has(p.course)
+    );
     const rows = document.getElementById('lessonRows');
     const empty = document.getElementById('lessonEmpty');
     rows.innerHTML = '';
@@ -230,7 +234,9 @@
 
   async function openLessonModal() {
     const select = document.getElementById('lessonCourse');
-    select.innerHTML = (await myCourses()).map(c => `<option>${c.name}</option>`).join('');
+    select.innerHTML = (await myCourses())
+      .map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+    document.getElementById('lessonError').textContent = '';
     document.getElementById('lessonModal').classList.add('open');
   }
   function closeLessonModal() {
@@ -240,14 +246,20 @@
   async function submitLesson(e) {
     e.preventDefault();
     const week = document.getElementById('lessonWeek').value;
-    const course = document.getElementById('lessonCourse').value;
+    const courseId = document.getElementById('lessonCourse').value;
+    const course = (await myCourses()).find(item => item.id === courseId);
+    if (!course) return false;
     const topic = document.getElementById('lessonTopic').value;
     const objectives = document.getElementById('lessonObjectives').value;
-    await addToList(DB_KEYS.LESSON_PLANS, {
+    const saved = await addToList(DB_KEYS.LESSON_PLANS, {
       id: 'lp_' + Date.now(),
-      course, week, topic, objectives,
+      course: course.name, courseId, week, topic, objectives,
       teacher: currentUser.name
     });
+    if (!saved) {
+      document.getElementById('lessonError').textContent = 'Could not save this lesson plan. Please try again.';
+      return false;
+    }
     closeLessonModal();
     e.target.reset();
     await renderLessons();

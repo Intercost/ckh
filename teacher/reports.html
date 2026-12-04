@@ -191,10 +191,7 @@
 
   async function myCourses() {
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    const subjects = currentUser.subjects && currentUser.subjects.length ? currentUser.subjects : [];
-    let mine = courses.filter(c => subjects.includes(c.name));
-    if (mine.length === 0) mine = courses;
-    return mine;
+    return getTeacherCourses(courses, currentUser);
   }
 
   function standing(score) {
@@ -207,16 +204,31 @@
     currentUser = await requireTeacher();
     if (!currentUser) return;
 
-    const courseNames = (await myCourses()).map(c => c.name);
-    const gradebook = (await getDB(DB_KEYS.GRADEBOOK) || []).filter(g => courseNames.includes(g.course));
-    const log = (await getDB(DB_KEYS.ATTENDANCE_LOG) || []).filter(l => courseNames.includes(l.course));
-    const quizzes = (await getDB(DB_KEYS.QUIZZES) || []).filter(q => courseNames.includes(q.course));
-    const questionBank = (await getDB(DB_KEYS.QUESTION_BANK) || []).filter(q => courseNames.includes(q.course));
+    const courses = await myCourses();
+    const courseNames = courses.map(c => c.name);
+    const courseIds = new Set(courses.map(c => c.id));
+    const allCourses = await getDB(DB_KEYS.COURSES) || [];
+    const legacyCourseNames = getTeacherLegacyCourseNames(allCourses, courses, currentUser.id);
+    const gradebook = (await getDB(DB_KEYS.GRADEBOOK) || []).filter(g =>
+      g.courseId ? courseIds.has(g.courseId) : legacyCourseNames.has(g.course)
+    );
+    const log = (await getDB(DB_KEYS.ATTENDANCE_LOG) || []).filter(l =>
+      l.courseId ? courseIds.has(l.courseId) : legacyCourseNames.has(l.course)
+    );
+    const quizzes = (await getDB(DB_KEYS.QUIZZES) || []).filter(q =>
+      q.courseId ? courseIds.has(q.courseId) : legacyCourseNames.has(q.course)
+    );
+    const questionBank = (await getDB(DB_KEYS.QUESTION_BANK) || []).filter(q =>
+      q.courseId ? courseIds.has(q.courseId) : legacyCourseNames.has(q.course)
+    );
 
     // Class performance
     const perf = document.getElementById('classPerformance');
-    (await myCourses()).forEach(c => {
-      const scores = gradebook.filter(g => g.course === c.name).map(g => g.score);
+    courses.forEach(c => {
+      const sameNameCount = courses.filter(course => course.name === c.name).length;
+      const scores = gradebook.filter(g =>
+        g.courseId ? g.courseId === c.id : legacyCourseNames.has(c.name) && sameNameCount === 1 && g.course === c.name
+      ).map(g => g.score);
       const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
       const wrap = document.createElement('div');
       wrap.innerHTML = `
@@ -224,7 +236,7 @@
         <div class="perf-bar"><div style="width:${avg}%;"></div></div>`;
       perf.appendChild(wrap);
     });
-    if (await myCourses().length === 0) perf.innerHTML = '<div class="empty-state">No classes assigned.</div>';
+    if (courses.length === 0) perf.innerHTML = '<div class="empty-state">No classes assigned.</div>';
 
     // Assessment analysis
     const assessDiv = document.getElementById('assessmentAnalysis');

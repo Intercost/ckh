@@ -39,15 +39,18 @@ function camelToSnake(s) {
   return s.replace(/[A-Z]/g, m => '_' + m.toLowerCase());
 }
 
-async function getSemesterFeeQuote(application, semester) {
+async function getSemesterFeeQuote(application, semester, studentId) {
   const quote = await getDepositQuote(application);
   const firstSemesterAmount = quote.depositAmount;
-  return {
-    ...quote,
-    semesterAmount: semester === 'fall'
-      ? firstSemesterAmount
-      : Math.max(0, quote.annualFee - firstSemesterAmount)
-  };
+  const baseSemesterAmount = quote.termFee != null ? Number(quote.termFee)
+    : semester === 'fall' ? firstSemesterAmount : Math.max(0, quote.annualFee - firstSemesterAmount);
+  let registrationFee = 0;
+  if (studentId && String(application.learningType || '').toLowerCase() !== 'tuition') {
+    const { data: priorRegistration } = await sb.from('semester_fee_payments').select('id')
+      .eq('student_id', studentId).eq('status', 'paid').eq('includes_registration_fee', true).limit(1);
+    if (!priorRegistration || priorRegistration.length === 0) registrationFee = 10000;
+  }
+  return { ...quote, registrationFee, semesterAmount: baseSemesterAmount + registrationFee };
 }
 function snakeToCamel(s) {
   return s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
@@ -57,6 +60,46 @@ function rowToCamel(row) {
   const out = {};
   for (const k in row) out[snakeToCamel(k)] = row[k];
   return out;
+}
+
+function getTeacherCourses(courses, teacher) {
+  const assigned = (courses || []).filter(course => course.teacherId === teacher.id);
+  if (assigned.length) return assigned;
+  const subjects = Array.isArray(teacher.subjects) ? teacher.subjects : [];
+  return (courses || []).filter(course => !course.teacherId && subjects.includes(course.name));
+}
+
+function getTeacherLegacyCourseNames(allCourses, teacherCourses, teacherId) {
+  const otherTeacherNames = new Set((allCourses || [])
+    .filter(course => course.teacherId && course.teacherId !== teacherId)
+    .map(course => course.name));
+  return new Set((teacherCourses || [])
+    .filter(course => !otherTeacherNames.has(course.name))
+    .map(course => course.name));
+}
+
+async function getCourseRoster(courseId) {
+  if (!courseId) return { success: true, students: [] };
+  const { data: enrollments, error: enrollmentError } = await sb.from('course_enrollments')
+    .select('student_id')
+    .eq('course_id', courseId);
+  if (enrollmentError) {
+    console.error('getCourseRoster enrollment error:', enrollmentError.message);
+    return { success: false, message: enrollmentError.message, students: [] };
+  }
+
+  const studentIds = [...new Set((enrollments || []).map(enrollment => enrollment.student_id))];
+  if (!studentIds.length) return { success: true, students: [] };
+
+  const { data: profiles, error: profileError } = await sb.from('profiles')
+    .select('id, name, grade, email, learning_type')
+    .in('id', studentIds)
+    .order('name');
+  if (profileError) {
+    console.error('getCourseRoster profiles error:', profileError.message);
+    return { success: false, message: profileError.message, students: [] };
+  }
+  return { success: true, students: (profiles || []).map(rowToCamel) };
 }
 function rowToSnake(obj) {
   const out = {};
@@ -144,7 +187,88 @@ async function getCurrentUser() {
   if (!session) return null;
   const { data: profile, error } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
   if (error || !profile) return null;
-  return rowToCamel(profile);
+  const user = rowToCamel(profile);
+  if (document.querySelector('.dash-topbar')) {
+    setTimeout(() => initPortalNotificationBell(user), 0);
+  }
+  return user;
+}
+
+const PORTAL_NOTIFICATION_SEEN_KEY = 'ckh-portal-notifications-seen';
+
+async function getPortalNotificationItems(user) {
+  const items = [];
+  const add = (id, title, detail, href) => items.push({ id: String(id), title, detail, href });
+  if (user.role === 'admin') {
+    const [admissions, jobs] = await Promise.all([getDB(DB_KEYS.ADMISSIONS), getDB(DB_KEYS.TEACHER_APPLICATIONS)]);
+    const pendingAdmissions = admissions.filter(item => item.status === 'pending').length;
+    const pendingJobs = jobs.filter(item => item.status === 'pending').length;
+    if (pendingAdmissions) add(`admissions-pending-${pendingAdmissions}`, `${pendingAdmissions} admission application${pendingAdmissions === 1 ? '' : 's'} need review`, 'Review student applications.', 'admissions.html');
+    if (pendingJobs) add(`teacher-apps-pending-${pendingJobs}`, `${pendingJobs} teacher application${pendingJobs === 1 ? '' : 's'} need review`, 'Review applicants and their selected subjects.', 'teachers.html');
+    const [students, courses, enrollments] = await Promise.all([getAllStudents(), getDB(DB_KEYS.COURSES), getDB('course_enrollments')]);
+    const courseById = new Map(courses.map(course => [course.id, course]));
+    const assigned = new Set(enrollments.filter(enrollment => { const course = courseById.get(enrollment.courseId); return course && course.teacherId; }).map(enrollment => enrollment.studentId));
+    const approvedIds = new Set(admissions.filter(app => app.status === 'approved' && app.studentId && String(app.learningType || '').toLowerCase() === 'full-time').map(app => app.studentId));
+    const missing = students.filter(student => approvedIds.has(student.id) && !assigned.has(student.id)).length;
+    if (missing) add(`students-no-teacher-${missing}`, `${missing} approved student${missing === 1 ? '' : 's'} have no teacher-linked class`, 'Open Academics and assign their classes.', 'academics.html');
+  } else if (user.role === 'teacher') {
+    const [courses, submissions] = await Promise.all([getDB(DB_KEYS.COURSES), getDB(DB_KEYS.SUBMISSIONS)]);
+    const names = new Set(getTeacherCourses(courses, user).map(course => course.name));
+    const pending = submissions.filter(item => names.has(item.course) && item.status === 'pending').length;
+    if (pending) add(`submissions-pending-${pending}`, `${pending} student submission${pending === 1 ? '' : 's'} need review`, 'Review and give feedback.', 'assignments.html');
+  } else if (user.role === 'student') {
+    const access = await getMyAdmissionAccess(user);
+    if (access.approved && !access.unlocked) {
+      add('payment-needed', access.tuition ? 'Five prepaid lessons are needed to continue' : `${access.semester.label} payment needs school confirmation`, 'View your payment instructions.', 'dashboard.html');
+    } else if (access.tuition && access.lessonCreditsRemaining > 0) {
+      add('tuition-credit', `${access.lessonCreditsRemaining} prepaid lesson${access.lessonCreditsRemaining === 1 ? '' : 's'} remain`, 'Book a tuition lesson from your timetable.', 'timetable.html');
+    }
+    const announcements = await getDB(DB_KEYS.ANNOUNCEMENTS);
+    const recent = announcements.filter(item => { const date = new Date(item.date || item.createdAt || 0).getTime(); return date && Date.now() - date < 7 * 86400000; });
+    if (recent.length) add('announcements-recent', `${recent.length} recent school announcement${recent.length === 1 ? '' : 's'}`, 'Open your communication page.', 'communication.html');
+  }
+  return items;
+}
+
+async function initPortalNotificationBell(user) {
+  const topbar = document.querySelector('.dash-topbar');
+  if (!topbar || !user || topbar.querySelector('.portal-notification-wrap')) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'portal-notification-wrap';
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'portal-notification-bell';
+  button.setAttribute('aria-label', 'Notifications');
+  button.setAttribute('aria-expanded', 'false');
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="portal-notification-count" hidden></span>';
+  const panel = document.createElement('div'); panel.className = 'portal-notification-panel'; panel.hidden = true;
+  panel.innerHTML = '<div class="portal-notification-heading">Notifications</div><div class="portal-notification-items"></div>';
+  wrap.append(button, panel);
+  const exitLink = topbar.querySelector('.exit-link');
+  if (exitLink) exitLink.before(wrap); else topbar.append(wrap);
+  const seenKey = `${PORTAL_NOTIFICATION_SEEN_KEY}:${user.id}`;
+  const render = async (markSeen = false) => {
+    const items = await getPortalNotificationItems(user);
+    let seen = []; try { seen = JSON.parse(localStorage.getItem(seenKey) || '[]'); } catch (_) {}
+    const count = markSeen ? 0 : items.filter(item => !seen.includes(item.id)).length;
+    const badge = button.querySelector('.portal-notification-count');
+    badge.hidden = count === 0; badge.textContent = count > 9 ? '9+' : String(count);
+    const list = panel.querySelector('.portal-notification-items'); list.innerHTML = '';
+    if (!items.length) { const empty = document.createElement('div'); empty.className = 'portal-notification-empty'; empty.textContent = 'You are all caught up.'; list.appendChild(empty); }
+    items.forEach(item => {
+      const link = document.createElement('a'); link.className = 'portal-notification-item'; link.href = item.href;
+      const title = document.createElement('strong'); title.textContent = item.title;
+      const detail = document.createElement('span'); detail.textContent = item.detail;
+      link.append(title, detail); list.appendChild(link);
+    });
+    if (markSeen) { localStorage.setItem(seenKey, JSON.stringify(items.map(item => item.id))); }
+  };
+  button.addEventListener('click', async () => {
+    const open = panel.hidden; panel.hidden = !open; button.setAttribute('aria-expanded', String(open));
+    if (open) await render(true);
+  });
+  document.addEventListener('click', event => { if (!wrap.contains(event.target)) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); } });
+  await render(false);
+  setInterval(() => render(false), 60000);
 }
 
 // Signs in with email + password and returns the profile on success, or
@@ -574,75 +698,54 @@ async function approveTeacherApplication(applicationId) {
   const { data: application, error: fetchErr } = await sb.from('teacher_applications').select('*').eq('id', applicationId).single();
   if (fetchErr || !application) return { success: false, message: 'Application not found' };
   if (application.status === 'approved') return { success: false, message: 'This application has already been approved' };
-  if (!application.cert_course_id) {
-    return { success: false, message: 'This application is not linked to an Open Vacancy. Link it to a vacancy before approving.' };
-  }
 
+  const vacancyIds = [...new Set((application.cert_course_ids || []).filter(Boolean))];
+  if (!vacancyIds.length && application.cert_course_id) vacancyIds.push(application.cert_course_id);
+  if (!vacancyIds.length) return { success: false, message: 'This application is not linked to any Open Vacancies.' };
+
+  const { data: vacancies, error: vacancyError } = await sb.from('cert_courses').select('id,name,curriculum').in('id', vacancyIds);
+  if (vacancyError || !vacancies || vacancies.length !== vacancyIds.length) {
+    return { success: false, message: 'One or more selected vacancies could not be found. Review the application before approving.' };
+  }
+  const subjectNames = [...new Set(vacancies.map(v => v.name))];
   const { data: existingTeacher, error: teacherLookupError } = await sb.from('profiles')
-    .select('*')
-    .eq('email', String(application.email || '').trim().toLowerCase())
-    .eq('role', 'teacher')
-    .maybeSingle();
+    .select('*').eq('email', String(application.email || '').trim().toLowerCase()).eq('role', 'teacher').maybeSingle();
   if (teacherLookupError) return { success: false, message: teacherLookupError.message };
 
   let teacher = existingTeacher ? rowToCamel(existingTeacher) : null;
   let accountResult = null;
   const accountCreated = !teacher;
   if (accountCreated) {
-    accountResult = await createTeacherAccount({
-      name: application.name,
-      email: application.email,
-      phone: application.phone,
-      subjects: application.cert_course_name ? [application.cert_course_name] : []
-    });
+    accountResult = await createTeacherAccount({ name: application.name, email: application.email, phone: application.phone, subjects: subjectNames });
     if (!accountResult.success) return accountResult;
     teacher = accountResult.user;
   }
-  if (!teacher || !teacher.id) {
-    return { success: false, message: 'The teacher account was created but its profile could not be found. Contact support before retrying.' };
-  }
+  if (!teacher || !teacher.id) return { success: false, message: 'The teacher account could not be loaded.' };
 
-  const { data: allocation, error: allocationError } = await sb.rpc('allocate_teacher_vacancy', {
-    p_teacher_id: teacher.id,
-    p_vacancy_id: application.cert_course_id
-  });
-  if (allocationError) {
-    return {
+  const mergedSubjects = [...new Set([...(teacher.subjects || []), ...subjectNames])];
+  const { error: subjectUpdateError } = await sb.from('profiles').update({ subjects: mergedSubjects }).eq('id', teacher.id);
+  if (subjectUpdateError) return { success: false, message: `Teacher account is ready, but subjects could not be saved: ${subjectUpdateError.message}`, user: teacher, accountCreated };
+
+  const allocations = [];
+  for (const vacancyId of vacancyIds) {
+    const { data: allocation, error: allocationError } = await sb.rpc('allocate_teacher_vacancy', { p_teacher_id: teacher.id, p_vacancy_id: vacancyId });
+    if (allocationError) return {
       success: false,
-      message: `Teacher account is ready, but automatic timetable allocation failed: ${allocationError.message}`,
-      user: teacher,
-      accountCreated,
-      tempPassword: accountResult && accountResult.tempPassword,
-      whatsappLink: accountResult && accountResult.whatsappLink
+      message: `Teacher account is ready, but scheduling ${vacancies.find(v => v.id === vacancyId)?.name || 'a selected subject'} failed: ${allocationError.message}`,
+      user: teacher, accountCreated, tempPassword: accountResult && accountResult.tempPassword, allocations
     };
+    allocations.push(allocation);
   }
 
   const { data: updatedApplication, error: updateError } = await sb.from('teacher_applications')
-    .update({ status: 'approved', reviewed_at: new Date().toISOString() })
-    .eq('id', applicationId)
-    .select()
-    .single();
-  if (updateError) {
-    return {
-      success: false,
-      message: `The teacher was scheduled, but the application status could not be updated: ${updateError.message}`,
-      user: teacher,
-      accountCreated,
-      tempPassword: accountResult && accountResult.tempPassword,
-      whatsappLink: accountResult && accountResult.whatsappLink,
-      allocation
-    };
-  }
-
-  return {
-    success: true,
-    user: teacher,
-    accountCreated,
-    tempPassword: accountResult && accountResult.tempPassword,
-    whatsappLink: accountResult && accountResult.whatsappLink,
-    allocation,
-    application: rowToCamel(updatedApplication)
+    .update({ status: 'approved', reviewed_at: new Date().toISOString() }).eq('id', applicationId).select().single();
+  if (updateError) return {
+    success: false, message: `The teacher was scheduled, but the application status could not be updated: ${updateError.message}`,
+    user: teacher, accountCreated, tempPassword: accountResult && accountResult.tempPassword, allocations
   };
+
+  return { success: true, user: teacher, accountCreated, tempPassword: accountResult && accountResult.tempPassword,
+    whatsappLink: accountResult && accountResult.whatsappLink, allocations, application: rowToCamel(updatedApplication) };
 }
 
 async function rejectTeacherApplication(applicationId, reason) {
@@ -718,6 +821,57 @@ async function saveProgrammeFee(programmeId, annualFee, depositPercent) {
   return { success: true };
 }
 
+async function getCurriculumTermFees() {
+  const { data, error } = await sb.from('curriculum_term_fees').select('*');
+  if (error) { console.error('getCurriculumTermFees error:', error.message); return []; }
+  return (data || []).map(rowToCamel);
+}
+
+async function saveCurriculumTermFee(curriculumKey, keyStage, termFeeKes, depositPercent, lessonsPerTerm) {
+  const { error } = await sb.from('curriculum_term_fees').upsert({
+    curriculum_key: curriculumKey, key_stage: keyStage, term_fee_kes: Number(termFeeKes) || 0,
+    deposit_percent: Number(depositPercent), lessons_per_term: lessonsPerTerm == null || lessonsPerTerm === '' ? null : Number(lessonsPerTerm),
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'curriculum_key,key_stage' });
+  return error ? { success: false, message: error.message } : { success: true };
+}
+
+function curriculumFeeKey(application) {
+  const label = `${application && application.curriculum || ''} ${application && application.programmeName || ''}`.toLowerCase();
+  if (/\bcbc\b|\bcbe\b|competency/.test(label)) return 'cbc';
+  if (/international baccalaureate|\bib\b/.test(label)) return 'ib';
+  if (/american|\bus curriculum\b|\busd\b/.test(label)) return 'american';
+  if (/pearson|edexcel/.test(label)) return 'pearson';
+  if (/cambridge|igcse/.test(label)) return 'cambridge';
+  return null;
+}
+
+function keyStageForApplication(application) {
+  const label = `${application && application.level || ''} ${application && application.programmeName || ''}`;
+  const explicit = label.match(/\bKS\s*([1-5])\b/i);
+  if (explicit) return `KS${explicit[1]}`;
+  const yearMatch = label.match(/\b(?:year|grade|class)\s*(\d{1,2})\b/i) || label.match(/\b(1[0-3]|[1-9])\b/);
+  const year = yearMatch ? Number(yearMatch[1]) : null;
+  if (!year || year < 1 || year > 13) return null;
+  return year <= 2 ? 'KS1' : year <= 6 ? 'KS2' : year <= 9 ? 'KS3' : year <= 11 ? 'KS4' : 'KS5';
+}
+
+async function getCurriculumTermFeeForApplication(application) {
+  const curriculumKey = curriculumFeeKey(application);
+  const keyStage = keyStageForApplication(application);
+  if (!curriculumKey || !keyStage) return null;
+  const fees = await getCurriculumTermFees();
+  return fees.find(fee => fee.curriculumKey === curriculumKey && fee.keyStage === keyStage) || null;
+}
+
+async function getTuitionPrepaymentQuote(application) {
+  const rate = await getCurriculumTermFeeForApplication(application);
+  if (!rate) return { hasFee: false, message: 'The school has not set a fee for this curriculum and year yet.' };
+  if (!rate.lessonsPerTerm) return { hasFee: true, needsLessonCount: true, termFee: Number(rate.termFeeKes), lessonsPerTerm: null };
+  return { hasFee: true, termFee: Number(rate.termFeeKes), lessonsPerTerm: Number(rate.lessonsPerTerm),
+    fiveLessonAmount: Math.round(Number(rate.termFeeKes) * 5 / Number(rate.lessonsPerTerm)), rate };
+}
+
 // Deposit due = annual fee x deposit %, rounded to a whole shilling.
 function calcDeposit(annualFee, depositPercent) {
   return Math.round((Number(annualFee) || 0) * (Number(depositPercent) || 0) / 100);
@@ -761,18 +915,20 @@ function matchProgrammeForApplication(application, programmes) {
 // What deposit does this application owe? Uses the fee structure the admin
 // saved on the Finance page (annual fee x deposit %).
 async function getDepositQuote(application) {
-  const [programmes, fees] = await Promise.all([getProgrammes(), getProgrammeFees()]);
+  const [programmes, fees, rate] = await Promise.all([getProgrammes(), getProgrammeFees(), getCurriculumTermFeeForApplication(application)]);
   const programme = matchProgrammeForApplication(application, programmes);
+  if (rate) {
+    const termFee = Number(rate.termFeeKes) || 0;
+    const annualFee = termFee * 2;
+    const depositPercent = Number(rate.depositPercent);
+    return { programme, rate, termFee, hasFee: termFee > 0, annualFee, depositPercent,
+      depositAmount: calcDeposit(annualFee, depositPercent) };
+  }
   const fee = programme ? fees.find(f => f.programmeId === programme.id) : null;
   const annualFee = fee ? Number(fee.annualFee) || 0 : 0;
   const depositPercent = fee ? Number(fee.depositPercent) : 50;
-  return {
-    programme,
-    hasFee: annualFee > 0,
-    annualFee,
-    depositPercent,
-    depositAmount: annualFee > 0 ? calcDeposit(annualFee, depositPercent) : 0
-  };
+  return { programme, hasFee: annualFee > 0, annualFee, depositPercent,
+    depositAmount: annualFee > 0 ? calcDeposit(annualFee, depositPercent) : 0 };
 }
 
 function getCurrentSchoolSemester(date) {
@@ -818,13 +974,14 @@ async function getSemesterFeePayment(studentId, academicYearStart, semester) {
   return data ? rowToCamel(data) : null;
 }
 
-async function setSemesterFeePayment(studentId, academicYearStart, semester, amount, paid) {
+async function setSemesterFeePayment(studentId, academicYearStart, semester, amount, paid, includesRegistrationFee = false) {
   const { data, error } = await sb.from('semester_fee_payments').upsert({
     student_id: studentId,
     academic_year_start: Number(academicYearStart),
     semester,
     amount: Number(amount) || 0,
     status: paid ? 'paid' : 'pending',
+    includes_registration_fee: paid && !!includesRegistrationFee,
     paid_at: paid ? new Date().toISOString() : null,
     updated_at: new Date().toISOString()
   }, { onConflict: 'student_id,academic_year_start,semester' }).select().single();
@@ -889,21 +1046,41 @@ async function cancelTuitionBooking(bookingId) {
   return { success: true };
 }
 
+async function getTuitionLessonPackages(studentId, academicYearStart, semester) {
+  let query = sb.from('tuition_lesson_packages').select('*').eq('status', 'paid');
+  if (studentId) query = query.eq('student_id', studentId);
+  if (academicYearStart != null) query = query.eq('academic_year_start', Number(academicYearStart));
+  if (semester) query = query.eq('semester', semester);
+  const { data, error } = await query.order('created_at');
+  if (error) { console.error('getTuitionLessonPackages error:', error.message); return []; }
+  return (data || []).map(rowToCamel);
+}
+
+async function addTuitionLessonPackage(studentId, academicYearStart, semester, amount) {
+  const { data, error } = await sb.from('tuition_lesson_packages').insert({
+    student_id: studentId, academic_year_start: Number(academicYearStart), semester, amount: Number(amount),
+    lessons_purchased: 5, lessons_remaining: 5, status: 'paid'
+  }).select().single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, package: rowToCamel(data) };
+}
+
 async function getMyAdmissionAccess(user) {
   const apps = await getMyAdmissionApplications(user.email);
   const latest = apps.sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''))[0] || null;
   const semester = getCurrentSchoolSemester();
   const approved = !!latest && latest.status === 'approved';
-  const payment = approved
+  const tuition = String(latest && latest.learningType || user.learningType || '').toLowerCase() === 'tuition';
+  const payment = approved && !tuition
     ? await getSemesterFeePayment(user.id, semester.academicYearStart, semester.feeSemester)
     : null;
-  const semesterPaymentPaid = approved && !!payment && payment.status === 'paid';
+  const tuitionPackages = approved && tuition
+    ? await getTuitionLessonPackages(user.id, semester.academicYearStart, semester.feeSemester)
+    : [];
+  const lessonCreditsRemaining = tuitionPackages.reduce((sum, item) => sum + Number(item.lessonsRemaining || 0), 0);
+  const semesterPaymentPaid = approved && (tuition ? lessonCreditsRemaining > 0 : !!payment && payment.status === 'paid');
   return {
-    latest,
-    approved,
-    semester,
-    payment,
-    semesterPaymentPaid,
+    latest, approved, semester, payment, tuition, tuitionPackages, lessonCreditsRemaining, semesterPaymentPaid,
     unlocked: approved && semesterPaymentPaid
   };
 }

@@ -122,6 +122,7 @@
         <h2>Send an announcement</h2>
       </div>
       <form onsubmit="submitAnnouncement(event)">
+        <div id="announcementError" class="error-message" role="alert"></div>
         <div class="form-row">
           <div class="field">
             <label for="annAudience">Send to</label>
@@ -198,10 +199,7 @@
 
   async function myCourses() {
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    const subjects = currentUser.subjects && currentUser.subjects.length ? currentUser.subjects : [];
-    let mine = courses.filter(c => subjects.includes(c.name));
-    if (mine.length === 0) mine = courses;
-    return mine;
+    return getTeacherCourses(courses, currentUser);
   }
 
   async function renderSent() {
@@ -227,16 +225,28 @@
   async function submitAnnouncement(e) {
     e.preventDefault();
     const audience = document.getElementById('annAudience').value;
-    const course = document.getElementById('annCourse').value;
+    const courseId = document.getElementById('annCourse').value || null;
+    const selectedCourse = courseId && (await myCourses()).find(item => item.id === courseId);
+    if (courseId && !selectedCourse) {
+      document.getElementById('announcementError').textContent = 'Choose one of your assigned courses.';
+      return false;
+    }
+    const course = selectedCourse ? selectedCourse.name : null;
     const title = document.getElementById('annTitle').value;
-    await addToList(DB_KEYS.ANNOUNCEMENTS, {
+    const saved = await addToList(DB_KEYS.ANNOUNCEMENTS, {
       id: 'ann_' + Date.now(),
       title,
       author: currentUser.name,
       audience,
       course: course || null,
+      courseId,
       date: new Date().toISOString().slice(0, 10)
     });
+    if (!saved) {
+      document.getElementById('announcementError').textContent = 'Could not send this announcement. Please try again.';
+      return false;
+    }
+    document.getElementById('announcementError').textContent = '';
     document.getElementById('annSentMsg').style.display = 'block';
     setTimeout(() => { document.getElementById('annSentMsg').style.display = 'none'; }, 2500);
     e.target.reset();
@@ -247,7 +257,9 @@
   window.onload = async function() {
     currentUser = await requireTeacher();
     if (!currentUser) return;
-    document.getElementById('annCourse').innerHTML += (await myCourses()).map(c => `<option>${c.name}</option>`).join('');
+    document.getElementById('announcementError').textContent = '';
+    document.getElementById('annCourse').innerHTML += (await myCourses())
+      .map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
     await renderSent();
   };
 

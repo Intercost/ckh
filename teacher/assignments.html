@@ -243,10 +243,7 @@
 
   async function myCourses() {
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    const assigned = courses.filter(course => course.teacherId === currentUser.id);
-    if (assigned.length) return assigned;
-    const subjects = currentUser.subjects || [];
-    return courses.filter(course => !course.teacherId && subjects.includes(course.name));
+    return getTeacherCourses(courses, currentUser);
   }
 
   function statusPillClass(status) {

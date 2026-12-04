@@ -104,12 +104,12 @@
       <div class="card">
         <h3>Total billed</h3>
         <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalBilled">KES 0</p>
-        <div style="font-size:12.5px;color:var(--ink-soft);">This term, all invoices</div>
+        <div style="font-size:12.5px;color:var(--ink-soft);">Invoices plus confirmed semester payments</div>
       </div>
       <div class="card">
         <h3>Total collected</h3>
         <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalCollected">KES 0</p>
-        <div style="font-size:12.5px;color:var(--ink-soft);">Marked as paid</div>
+        <div style="font-size:12.5px;color:var(--ink-soft);">Includes confirmed semester payments</div>
       </div>
       <div class="card">
         <h3>Outstanding balance</h3>
@@ -144,17 +144,17 @@
     </div>
 
     <div class="section-head">
-      <h2>Programme fee structure</h2>
+      <h2>Curriculum and Key Stage fees</h2>
     </div>
     <div class="card">
-      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Set the annual fee and the percentage due in Fall. The remaining balance is due in Spring. Amounts in KES; current figures are placeholders until confirmed.</p>
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Term fees are seeded from the agreed schedule. Cambridge and Pearson use the base rates; IB and American add KES 20,000; CBC subtracts KES 30,000. Enter lessons per term to calculate the five-lesson tuition prepayment.</p>
       <div style="overflow-x:auto;">
         <table class="data-table">
-          <thead><tr><th>Programme</th><th>Annual fee (KES)</th><th>Fall share (%)</th><th>Fall fee due</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Curriculum</th><th>Key Stage</th><th>Fee per term (KES)</th><th>Deposit (%)</th><th>Lessons per term</th><th>Price for 5 lessons</th><th>Actions</th></tr></thead>
           <tbody id="feeStructureRows"></tbody>
         </table>
       </div>
-      <div id="feeStructureEmpty" class="empty-state" style="display:none;">No programmes added yet.</div>
+      <div id="feeStructureEmpty" class="empty-state" style="display:none;">No curriculum fee rates found. Run migration_14_curriculum_term_fees.sql.</div>
     </div>
 
     <div class="section-head">
@@ -268,10 +268,25 @@
   }
 
   async function renderFinance() {
-    const fees = await getDB(FEES_KEY) || [];
-    const totalBilled = fees.reduce((a, f) => a + Number(f.amount || 0), 0);
-    const totalPaid = fees.filter(f => f.status === 'paid').reduce((a, f) => a + Number(f.amount || 0), 0);
-    const totalOutstanding = totalBilled - totalPaid;
+    const [fees, semesterPayments, students, tuitionPackages] = await Promise.all([
+      getDB(FEES_KEY), getDB('semester_fee_payments'), getAllStudents(), getDB('tuition_lesson_packages')
+    ]);
+    const profilesById = new Map(students.map(student => [student.id, student]));
+    const paidSemesterPayments = (semesterPayments || []).filter(payment => payment.status === 'paid');
+    const isDuplicateInvoice = payment => {
+      const student = profilesById.get(payment.studentId);
+      const name = String(student && student.name || '').trim().toLowerCase();
+      const semesterLabel = getSemesterLabel(payment.academicYearStart, payment.semester).toLowerCase();
+      return fees.some(invoice => invoice.status === 'paid'
+        && String(invoice.student || '').trim().toLowerCase() === name
+        && Number(invoice.amount || 0) === Number(payment.amount || 0)
+        && String(invoice.term || '').trim().toLowerCase() === semesterLabel);
+    };
+    const additionalPaid = paidSemesterPayments.filter(payment => !isDuplicateInvoice(payment)).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const tuitionPaid = (tuitionPackages || []).filter(item => item.status === 'paid').reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const totalBilled = fees.reduce((a, f) => a + Number(f.amount || 0), 0) + additionalPaid + tuitionPaid;
+    const totalPaid = fees.filter(f => f.status === 'paid').reduce((a, f) => a + Number(f.amount || 0), 0) + additionalPaid + tuitionPaid;
+    const totalOutstanding = fees.filter(f => f.status !== 'paid').reduce((a, f) => a + Number(f.amount || 0), 0);
     const pendingStudents = new Set(fees.filter(f => f.status !== 'paid').map(f => f.student)).size;
 
     document.getElementById('totalBilled').textContent = 'KES ' + totalBilled.toLocaleString();
@@ -374,50 +389,62 @@
     return false;
   }
 
-  function refreshDepositCell(programmeId) {
-    const fee = document.getElementById('fee_' + programmeId).value;
-    const pct = document.getElementById('pct_' + programmeId).value;
-    document.getElementById('due_' + programmeId).textContent = 'KES ' + calcDeposit(fee, pct).toLocaleString();
+  const FEE_CURRICULA = { cambridge: 'Cambridge International', pearson: 'Pearson Edexcel', ib: 'International Baccalaureate', american: 'American Curriculum', cbc: 'CBC' };
+  const FEE_STAGES = ['KS1','KS2','KS3','KS4','KS5'];
+  function feeRowId(key, stage) { return `${key}_${stage}`; }
+
+  function refreshTermFeeCell(key, stage) {
+    const id = feeRowId(key, stage);
+    const termFee = Number(document.getElementById(`termFee_${id}`).value) || 0;
+    const lessonCount = Number(document.getElementById(`lessons_${id}`).value) || 0;
+    document.getElementById(`fiveLessons_${id}`).textContent = lessonCount >= 5
+      ? 'KES ' + Math.round(termFee * 5 / lessonCount).toLocaleString()
+      : 'Enter term lessons';
   }
 
   async function renderFeeStructure() {
-    const [programmes, fees] = await Promise.all([getProgrammes(), getProgrammeFees()]);
-    const feeBy = {};
-    fees.forEach(f => { feeBy[f.programmeId] = f; });
+    const fees = await getCurriculumTermFees();
+    const feeBy = new Map(fees.map(fee => [`${fee.curriculumKey}:${fee.keyStage}`, fee]));
     const rows = document.getElementById('feeStructureRows');
     const empty = document.getElementById('feeStructureEmpty');
     rows.innerHTML = '';
-    if (!programmes.length) { empty.style.display = 'block'; return; }
+    if (!fees.length) { empty.style.display = 'block'; return; }
     empty.style.display = 'none';
-    programmes.sort((a, b) => (a.curriculum || '').localeCompare(b.curriculum || '') || (a.name || '').localeCompare(b.name || ''));
-    programmes.forEach(p => {
-      const f = feeBy[p.id];
-      const annual = f ? Number(f.annualFee) : 0;
-      const pct = f ? Number(f.depositPercent) : 50;
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td data-label="Programme"><strong>${feeEsc(p.name)}</strong><div style="font-size:12px;color:var(--ink-soft);">${feeEsc(p.curriculum || '')}</div></td>
-        <td data-label="Annual fee (KES)"><input type="number" min="0" step="1000" id="fee_${p.id}" value="${annual}" oninput="refreshDepositCell('${p.id}')" style="width:130px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
-        <td data-label="Fall share (%)"><input type="number" min="0" max="100" id="pct_${p.id}" value="${pct}" oninput="refreshDepositCell('${p.id}')" style="width:80px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
-        <td data-label="Fall fee due" id="due_${p.id}"></td>
-        <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="saveFeeRow('${p.id}', this)">Save</button></td>`;
-      rows.appendChild(tr);
-      refreshDepositCell(p.id);
-    });
+    Object.entries(FEE_CURRICULA).forEach(([key, curriculum]) => FEE_STAGES.forEach(stage => {
+      const fee = feeBy.get(`${key}:${stage}`);
+      if (!fee) return;
+      const id = feeRowId(key, stage);
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td data-label="Curriculum">${feeEsc(curriculum)}</td>
+        <td data-label="Key Stage"><strong>${stage}</strong></td>
+        <td data-label="Fee per term"><input type="number" min="0" step="1000" id="termFee_${id}" value="${Number(fee.termFeeKes)}" oninput="refreshTermFeeCell('${key}','${stage}')" style="width:140px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
+        <td data-label="Deposit (%)"><input type="number" min="0" max="100" id="pct_${id}" value="${Number(fee.depositPercent)}" style="width:80px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
+        <td data-label="Lessons per term"><input type="number" min="5" step="1" id="lessons_${id}" value="${fee.lessonsPerTerm || ''}" placeholder="Set count" oninput="refreshTermFeeCell('${key}','${stage}')" style="width:120px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
+        <td data-label="Five lessons" id="fiveLessons_${id}"></td>
+        <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="saveFeeRow('${key}','${stage}',this)">Save</button></td>`;
+      rows.appendChild(row);
+      refreshTermFeeCell(key, stage);
+    }));
   }
 
-  async function saveFeeRow(programmeId, btn) {
-    const fee = Number(document.getElementById('fee_' + programmeId).value);
-    const pct = Number(document.getElementById('pct_' + programmeId).value);
-    if (!(fee >= 0) || !(pct >= 0 && pct <= 100)) { alert('Enter a fee of 0 or more and a deposit percentage between 0 and 100.'); return; }
+  async function saveFeeRow(curriculumKey, keyStage, btn) {
+    const id = feeRowId(curriculumKey, keyStage);
+    const termFee = Number(document.getElementById(`termFee_${id}`).value);
+    const pct = Number(document.getElementById(`pct_${id}`).value);
+    const lessonText = document.getElementById(`lessons_${id}`).value.trim();
+    const lessons = lessonText === '' ? null : Number(lessonText);
+    if (!(termFee >= 0) || !(pct >= 0 && pct <= 100) || (lessons != null && (!Number.isInteger(lessons) || lessons < 5))) {
+      alert('Enter a non-negative term fee, a deposit percentage from 0 to 100, and either no lesson count or at least 5 lessons per term.'); return;
+    }
     const original = btn.textContent;
     btn.disabled = true;
-    const res = await saveProgrammeFee(programmeId, fee, pct);
+    const res = await saveCurriculumTermFee(curriculumKey, keyStage, termFee, pct, lessons);
     btn.disabled = false;
     if (!res.success) { alert('Could not save: ' + (res.message || 'unknown error')); return; }
-    btn.textContent = 'Saved \u2713';
+    btn.textContent = 'Saved ✓';
     setTimeout(() => { btn.textContent = original; }, 1500);
-    await renderDeposits();
+    await renderSemesterPayments();
   }
 
     function populateSemesterPaymentTerms() {
@@ -444,13 +471,10 @@
       const rows = document.getElementById('semesterPaymentRows');
       const empty = document.getElementById('semesterPaymentEmpty');
       rows.innerHTML = '';
-      const [apps, fees, payments] = await Promise.all([
-        getAdmissionApplications(),
-        getProgrammeFees(),
-        getDB('semester_fee_payments')
+      const [apps, payments, students, tuitionPackages] = await Promise.all([
+        getAdmissionApplications(), getDB('semester_fee_payments'), getAllStudents(), getDB('tuition_lesson_packages')
       ]);
-      const feeByProgramme = {};
-      fees.forEach(fee => { feeByProgramme[fee.programmeId] = fee; });
+      const studentById = new Map(students.map(student => [student.id, student]));
       const paymentByStudent = {};
       payments.forEach(payment => {
         if (payment.academicYearStart === year && payment.semester === semester) {
@@ -467,33 +491,46 @@
       const approved = [...approvedByStudent.values()].sort((a, b) => a.name.localeCompare(b.name));
       if (!approved.length) { empty.style.display = 'block'; return; }
       empty.style.display = 'none';
-      approved.forEach(app => {
-        const fee = feeByProgramme[app.programmeId];
-        const annual = fee ? Number(fee.annualFee) || 0 : 0;
-        const fallAmount = annual > 0 ? calcDeposit(annual, fee.depositPercent) : 0;
-        const due = semester === 'fall' ? fallAmount : Math.max(0, annual - fallAmount);
+      for (const app of approved) {
+        const studentProfile = studentById.get(app.studentId);
+        const learningType = String(app.learningType || (studentProfile && studentProfile.learningType) || 'Full-Time').toLowerCase();
+        const tuition = learningType === 'tuition';
+        const quote = tuition ? await getTuitionPrepaymentQuote(app) : await getSemesterFeeQuote(app, semester, app.studentId);
+        const annual = quote.annualFee || Number(quote.termFee || 0) * 2;
+        const registrationDue = quote.registrationFee || 0;
+        const due = tuition ? Number(quote.fiveLessonAmount || 0) : Number(quote.semesterAmount || 0);
         const payment = paymentByStudent[app.studentId];
-        const paid = payment && payment.status === 'paid';
-        const amount = payment ? Number(payment.amount) : due;
+        const studentPackages = tuition ? tuitionPackages.filter(item => item.studentId === app.studentId && item.academicYearStart === year && item.semester === semester && item.status === 'paid') : [];
+        const lessonsRemaining = studentPackages.reduce((sum, item) => sum + Number(item.lessonsRemaining || 0), 0);
+        const paid = tuition ? lessonsRemaining > 0 : payment && payment.status === 'paid';
+        const amount = tuition ? due : payment ? Number(payment.amount) : due;
+        const canMarkPaid = annual > 0 && (!tuition || (!quote.needsLessonCount && quote.fiveLessonAmount > 0));
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td data-label="Student">${feeEsc(app.name)}</td>
           <td data-label="Programme">${feeEsc(app.programmeName || '')}</td>
-          <td data-label="Fee due">${annual > 0 ? 'KES ' + amount.toLocaleString() : 'Fee not set'}</td>
-          <td data-label="Status"><span class="status-pill ${paid ? 'good' : 'warn'}">${paid ? 'Paid' : 'Awaiting payment'}</span></td>
+          <td data-label="Fee due">${annual > 0 ? (paid ? 'KES ' + amount.toLocaleString() : tuition ? (canMarkPaid ? 'KES ' + amount.toLocaleString() + '<div style="font-size:12px;color:var(--ink-soft);">5 lessons in advance</div>' : '<span title="Set lessons per term in the fee table">Set lessons per term</span>') : 'KES ' + amount.toLocaleString() + (registrationDue ? '<div style="font-size:12px;color:var(--ink-soft);">includes KES 10,000 registration</div>' : '')) : 'Fee not set'}</td>
+          <td data-label="Status"><span class="status-pill ${paid ? 'good' : 'warn'}">${tuition ? `${lessonsRemaining} lesson${lessonsRemaining === 1 ? '' : 's'} remaining · ${studentPackages.length} package${studentPackages.length === 1 ? '' : 's'}` : paid ? 'Paid' : 'Awaiting payment'}</span></td>
           <td class="table-actions" data-label="Actions">
-            <button class="btn btn-outline btn-sm" ${annual <= 0 ? 'disabled title="Set the programme fee first"' : ''}
-              onclick="toggleSemesterPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', ${due}, ${paid ? 'true' : 'false'})">
-              ${paid ? 'Undo payment' : 'Mark paid'}
-            </button>
+            ${tuition
+              ? `<button class="btn btn-outline btn-sm" ${!canMarkPaid ? 'disabled title="Set lessons per term first"' : ''} onclick="confirmTuitionPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', ${due})">Confirm 5-lesson payment</button>`
+              : `<button class="btn btn-outline btn-sm" ${!canMarkPaid ? 'disabled title="Set the fee first"' : ''} onclick="toggleSemesterPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', ${due}, ${paid ? 'true' : 'false'}, ${registrationDue > 0 && !paid ? 'true' : 'false'})">${paid ? 'Undo payment' : 'Mark paid'}</button>`}
           </td>`;
         rows.appendChild(tr);
-      });
+      }
     }
 
-    async function toggleSemesterPayment(studentId, year, semester, amount, paid) {
+    async function confirmTuitionPayment(studentId, year, semester, amount) {
+      if (!(amount > 0)) return;
+      if (!confirm(`Confirm payment of KES ${Number(amount).toLocaleString()} for five tuition lessons?`)) return;
+      const result = await addTuitionLessonPackage(studentId, year, semester, amount);
+      if (!result.success) { alert('Could not record tuition payment: ' + result.message); return; }
+      await Promise.all([renderSemesterPayments(), renderFinance()]);
+    }
+
+    async function toggleSemesterPayment(studentId, year, semester, amount, paid, includesRegistrationFee) {
       if (!paid && !confirm(`Confirm ${getSemesterLabel(year, semester)} payment?`)) return;
-      const result = await setSemesterFeePayment(studentId, year, semester, amount, !paid);
+      const result = await setSemesterFeePayment(studentId, year, semester, amount, !paid, includesRegistrationFee);
       if (!result.success) { alert('Could not update semester payment: ' + result.message); return; }
       await renderSemesterPayments();
     }

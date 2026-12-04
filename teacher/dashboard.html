@@ -205,6 +205,9 @@
 
     let courses = await getDB(DB_KEYS.COURSES) || [];
     let myCourses = courses.filter(c => c.teacherId === user.id);
+    const legacyCourseNames = getTeacherLegacyCourseNames(courses, myCourses, user.id);
+    const myCourseIds = new Set(myCourses.map(course => course.id));
+    const myCourseNames = myCourses.map(course => course.name);
     document.getElementById('classesPill').textContent = myCourses.length + ' class' + (myCourses.length === 1 ? '' : 'es');
 
     const term = getCurrentSchoolSemester();
@@ -240,19 +243,24 @@
 
     // Classes assigned list
     const classesList = document.getElementById('classesList');
-    const roster = await getDB(DB_KEYS.ROSTER) || [];
-    myCourses.forEach(c => {
-      const count = roster.filter(r => r.course === c.name).length;
+    const rosters = await Promise.all(myCourses.map(course => getCourseRoster(course.id)));
+    myCourses.forEach((c, index) => {
+      const roster = rosters[index];
+      const countLabel = roster.success
+        ? `${roster.students.length} student${roster.students.length === 1 ? '' : 's'}`
+        : 'Roster unavailable';
       const row = document.createElement('div');
       row.className = 'list-row';
-      row.innerHTML = `<div><div class="t">${c.name}</div><div class="d">${count} student${count === 1 ? '' : 's'}</div></div>`;
+      row.innerHTML = `<div><div class="t">${c.name}</div><div class="d">${countLabel}</div></div>`;
       classesList.appendChild(row);
     });
     if (myCourses.length === 0) classesList.innerHTML = '<div class="empty-state">No classes yet.</div>';
 
     // Lessons attended vs missed (derived from attendance log entries logged by this teacher's courses)
     const log = await getDB(DB_KEYS.ATTENDANCE_LOG) || [];
-    const myLog = log.filter(l => myCourses.some(c => c.name === l.course));
+    const myLog = log.filter(l =>
+      l.courseId ? myCourseIds.has(l.courseId) : legacyCourseNames.has(l.course)
+    );
     const attended = myLog.length;
     const missed = user.lessonsMissed || 0;
     const total = attended + missed;

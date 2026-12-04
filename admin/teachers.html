@@ -130,11 +130,11 @@
     <div class="section-head" style="margin-top:32px;">
       <h2>Teaching job applications <span class="more" id="jobPendingCountTag"></span></h2>
     </div>
-    <p style="color:var(--ink-soft);font-size:13.5px;margin:-10px 0 16px;">Applications submitted from the "Teach with us" section on the school website. Approving one creates a teacher portal account for that certificate course.</p>
+    <p style="color:var(--ink-soft);font-size:13.5px;margin:-10px 0 16px;">Applications submitted from the "Teach with us" section on the school website. Approving creates or reuses a teacher account and schedules each selected subject/curriculum.</p>
     <div class="card" style="margin-bottom:24px;">
       <div style="overflow-x:auto;">
         <table class="data-table">
-          <thead><tr><th>Reference</th><th>Applicant</th><th>Course applied for</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Reference</th><th>Applicant</th><th>Subjects / curricula applied for</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody id="jobApplicationRows"></tbody>
         </table>
       </div>
@@ -209,8 +209,12 @@
           <div class="profile-value" id="jobModalPhone"></div>
         </div>
         <div class="profile-field">
-          <label>Certificate course applied for</label>
+          <label>Subjects / curricula applied for</label>
           <div class="profile-value" id="jobModalCourse"></div>
+        </div>
+        <div class="profile-field">
+          <label>TSC Number</label>
+          <div class="profile-value" id="jobModalTsc"></div>
         </div>
         <div class="profile-field">
           <label>Qualifications / experience</label>
@@ -750,7 +754,8 @@
     document.getElementById('jobModalName').textContent = application.name;
     document.getElementById('jobModalEmail').textContent = application.email || '-';
     document.getElementById('jobModalPhone').textContent = application.phone || '-';
-    document.getElementById('jobModalCourse').textContent = application.certCourseName + (application.curriculum ? ` (${application.curriculum})` : '');
+    document.getElementById('jobModalCourse').textContent = application.certCourseName || '-';
+    document.getElementById('jobModalTsc').textContent = application.tscNumber || 'Not provided';
     document.getElementById('jobModalQualifications').textContent = application.qualifications || 'None provided';
     document.getElementById('jobModalNotes').textContent = application.notes || 'None provided';
 
@@ -853,7 +858,7 @@
 
   async function handleJobApprove() {
     if (!activeJobApplicationId) return;
-    if (!confirm('Approve this application? The system will create/reuse the teacher account and automatically schedule one weekly class for the vacancy.')) return;
+    if (!confirm('Approve this application? The system will create/reuse the teacher account and schedule a weekly class for every selected subject/curriculum.')) return;
     const result = await approveTeacherApplication(activeJobApplicationId);
     if (!result.success) {
       alert(result.message || 'Could not approve this application.');
@@ -871,7 +876,7 @@
     if (result.accountCreated) {
       showCredentials('Teacher account created', result.user, result.tempPassword, result.whatsappLink);
     } else {
-      alert('Application approved and a weekly class was scheduled using the existing teacher account.');
+      alert(`Application approved and ${result.allocations?.length || 1} weekly class${(result.allocations?.length || 1) === 1 ? '' : 'es'} scheduled using the existing teacher account.`);
     }
   }
 

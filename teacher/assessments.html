@@ -150,6 +150,7 @@
         <div class="modal-close"><button onclick="closeQuizModal()">✕</button></div>
         <h2>Create quiz or exam</h2>
         <form onsubmit="submitQuiz(event)">
+          <div id="quizError" class="error-message" role="alert"></div>
           <div class="field">
             <label for="quizTitle">Title</label>
             <input id="quizTitle" type="text" placeholder="e.g. End of term exam" required>
@@ -187,6 +188,7 @@
         <div class="modal-close"><button onclick="closeQuestionModal()">✕</button></div>
         <h2>Add question to bank</h2>
         <form onsubmit="submitQuestion(event)">
+          <div id="questionError" class="error-message" role="alert"></div>
           <div class="field">
             <label for="qCourse">Course</label>
             <select id="qCourse" required></select>
@@ -264,20 +266,23 @@
 
   async function myCourses() {
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    const subjects = currentUser.subjects && currentUser.subjects.length ? currentUser.subjects : [];
-    let mine = courses.filter(c => subjects.includes(c.name));
-    if (mine.length === 0) mine = courses;
-    return mine;
+    return getTeacherCourses(courses, currentUser);
   }
 
   async function courseOptions(id) {
-    document.getElementById(id).innerHTML = (await myCourses()).map(c => `<option>${c.name}</option>`).join('');
+    document.getElementById(id).innerHTML = (await myCourses())
+      .map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
   }
 
   async function renderAssessments() {
-    const courseNames = (await myCourses()).map(c => c.name);
+    const allCourses = await getDB(DB_KEYS.COURSES) || [];
+    const courses = getTeacherCourses(allCourses, currentUser);
+    const courseIds = new Set(courses.map(course => course.id));
+    const legacyCourseNames = getTeacherLegacyCourseNames(allCourses, courses, currentUser.id);
 
-    const quizzes = (await getDB(DB_KEYS.QUIZZES) || []).filter(q => courseNames.includes(q.course));
+    const quizzes = (await getDB(DB_KEYS.QUIZZES) || []).filter(q =>
+      q.courseId ? courseIds.has(q.courseId) : legacyCourseNames.has(q.course)
+    );
     const quizRows = document.getElementById('quizRows');
     const quizEmpty = document.getElementById('quizEmpty');
     quizRows.innerHTML = '';
@@ -292,7 +297,9 @@
       });
     }
 
-    const questions = (await getDB(DB_KEYS.QUESTION_BANK) || []).filter(q => courseNames.includes(q.course));
+    const questions = (await getDB(DB_KEYS.QUESTION_BANK) || []).filter(q =>
+      q.courseId ? courseIds.has(q.courseId) : legacyCourseNames.has(q.course)
+    );
     const qRows = document.getElementById('questionRows');
     const qEmpty = document.getElementById('questionEmpty');
     qRows.innerHTML = '';
@@ -310,6 +317,7 @@
 
   async function openQuizModal() {
     await courseOptions('quizCourse');
+    document.getElementById('quizError').textContent = '';
     document.getElementById('quizModal').classList.add('open');
   }
   function closeQuizModal() {
@@ -318,15 +326,23 @@
 
   async function submitQuiz(e) {
     e.preventDefault();
-    await addToList(DB_KEYS.QUIZZES, {
+    const courseId = document.getElementById('quizCourse').value;
+    const course = (await myCourses()).find(item => item.id === courseId);
+    if (!course) return false;
+    const saved = await addToList(DB_KEYS.QUIZZES, {
       id: 'quiz_' + Date.now(),
       title: document.getElementById('quizTitle').value,
-      course: document.getElementById('quizCourse').value,
+      course: course.name,
+      courseId,
       date: document.getElementById('quizDate').value,
       questionCount: Number(document.getElementById('quizCount').value),
       duration: Number(document.getElementById('quizDuration').value),
       autoMark: document.getElementById('quizAutoMark').checked
     });
+    if (!saved) {
+      document.getElementById('quizError').textContent = 'Could not save this assessment. Please try again.';
+      return false;
+    }
     closeQuizModal();
     e.target.reset();
     await renderAssessments();
@@ -335,6 +351,7 @@
 
   async function openQuestionModal() {
     await courseOptions('qCourse');
+    document.getElementById('questionError').textContent = '';
     document.getElementById('questionModal').classList.add('open');
   }
   function closeQuestionModal() {
@@ -343,13 +360,21 @@
 
   async function submitQuestion(e) {
     e.preventDefault();
-    await addToList(DB_KEYS.QUESTION_BANK, {
+    const courseId = document.getElementById('qCourse').value;
+    const course = (await myCourses()).find(item => item.id === courseId);
+    if (!course) return false;
+    const saved = await addToList(DB_KEYS.QUESTION_BANK, {
       id: 'q_' + Date.now(),
-      course: document.getElementById('qCourse').value,
+      course: course.name,
+      courseId,
       question: document.getElementById('qText').value,
       type: document.getElementById('qType').value,
       difficulty: document.getElementById('qDifficulty').value
     });
+    if (!saved) {
+      document.getElementById('questionError').textContent = 'Could not save this question. Please try again.';
+      return false;
+    }
     closeQuestionModal();
     e.target.reset();
     await renderAssessments();

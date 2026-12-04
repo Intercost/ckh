@@ -128,12 +128,13 @@
         </div>
         <div class="field">
           <label for="attendanceDate">Date</label>
-          <input id="attendanceDate" type="date">
+          <input id="attendanceDate" type="date" onchange="loadRosterForAttendance()">
         </div>
       </div>
       <div id="rosterList"></div>
       <button class="btn btn-gold" onclick="saveAttendance()" style="margin-top:8px;">Save attendance</button>
       <div id="attendanceSavedMsg" class="success-message" style="display:none;">Attendance saved.</div>
+      <div id="attendanceSaveError" class="error-message" role="alert"></div>
     </div>
 
     <div class="section-head">
@@ -202,17 +203,23 @@
 
   async function myCourses() {
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    const subjects = currentUser.subjects && currentUser.subjects.length ? currentUser.subjects : [];
-    let mine = courses.filter(c => subjects.includes(c.name));
-    if (mine.length === 0) mine = courses;
-    return mine;
+    return getTeacherCourses(courses, currentUser);
   }
 
   async function loadRosterForAttendance() {
-    const course = document.getElementById('attendanceCourse').value;
-    const roster = (await getDB(DB_KEYS.ROSTER) || []).filter(r => r.course === course);
+    const courseId = document.getElementById('attendanceCourse').value;
+    const rosterResult = await getCourseRoster(courseId);
     const list = document.getElementById('rosterList');
     list.innerHTML = '';
+    if (!rosterResult.success) {
+      list.innerHTML = `<div class="empty-state">${escapeHtml(rosterResult.message)}</div>`;
+      return;
+    }
+    const roster = rosterResult.students;
+    const date = document.getElementById('attendanceDate').value;
+    const savedLogs = await getDB(DB_KEYS.ATTENDANCE_LOG) || [];
+    const savedLog = savedLogs.filter(log => log.courseId === courseId && log.date === date).sort((a,b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+    const savedStatusByStudent = new Map((savedLog && savedLog.records || []).map(record => [record.studentId, record.status]));
     if (roster.length === 0) {
       list.innerHTML = '<div class="empty-state">No students enrolled in this course yet.</div>';
       return;
@@ -222,13 +229,15 @@
       row.className = 'attendance-roster-row';
       row.dataset.studentId = s.id;
       row.dataset.studentName = s.name;
+      row.dataset.learningType = s.learningType || '';
+      const savedStatus = savedStatusByStudent.get(s.id) || 'present';
       row.innerHTML = `
-        <span>${s.name}</span>
+        <span>${escapeHtml(s.name)}${String(s.learningType || '').toLowerCase() === 'tuition' ? ' <small style="color:var(--ink-soft);">(tuition)</small>' : ''}</span>
         <div class="attendance-toggle">
-          <button type="button" class="present active" onclick="setAttendanceStatus(this, 'present')">Present</button>
-          <button type="button" class="absent" onclick="setAttendanceStatus(this, 'absent')">Absent</button>
+          <button type="button" class="present ${savedStatus === 'present' ? 'active' : ''}" onclick="setAttendanceStatus(this, 'present')">Present</button>
+          <button type="button" class="absent ${savedStatus === 'absent' ? 'active' : ''}" onclick="setAttendanceStatus(this, 'absent')">Absent</button>
         </div>`;
-      row.dataset.status = 'present';
+      row.dataset.status = savedStatus;
       list.appendChild(row);
     });
   }
@@ -241,7 +250,8 @@
   }
 
   async function saveAttendance() {
-    const course = document.getElementById('attendanceCourse').value;
+    const courseId = document.getElementById('attendanceCourse').value;
+    const course = (await myCourses()).find(item => item.id === courseId);
     const date = document.getElementById('attendanceDate').value || new Date().toISOString().slice(0, 10);
     if (!course) return;
     const rows = document.querySelectorAll('#rosterList .attendance-roster-row');
@@ -251,15 +261,44 @@
       status: r.dataset.status
     }));
     if (records.length === 0) return;
-    await addToList(DB_KEYS.ATTENDANCE_LOG, { date, course, records });
+    const existing = (await getDB(DB_KEYS.ATTENDANCE_LOG) || []).filter(log => log.courseId === courseId && log.date === date)
+      .sort((a,b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+    let saved = null;
+    if (existing) {
+      const { data, error } = await sb.from('attendance_log').update({ records }).eq('id', existing.id).select().single();
+      if (!error && data) saved = rowToCamel(data);
+    } else {
+      saved = await addToList(DB_KEYS.ATTENDANCE_LOG, { date, course: course.name, courseId, records });
+    }
+    if (!saved) {
+      document.getElementById('attendanceSaveError').textContent = 'Could not save attendance. Please try again.';
+      return;
+    }
+    const noCreditStudents = [];
+    for (const row of rows) {
+      if (String(row.dataset.learningType || '').toLowerCase() !== 'tuition') continue;
+      const status = row.dataset.status;
+      const { data: creditApplied, error: creditError } = await sb.rpc('apply_tuition_lesson_attendance', {
+        p_attendance_log_id: saved.id, p_student_id: row.dataset.studentId, p_present: status === 'present'
+      });
+      if (creditError) console.error('Tuition lesson credit update failed:', creditError.message);
+      else if (status === 'present' && creditApplied === false) noCreditStudents.push(row.dataset.studentName);
+    }
+    document.getElementById('attendanceSaveError').textContent = noCreditStudents.length
+      ? `${noCreditStudents.join(', ')} attended but have no prepaid lesson credits remaining.` : '';
     document.getElementById('attendanceSavedMsg').style.display = 'block';
     setTimeout(() => { document.getElementById('attendanceSavedMsg').style.display = 'none'; }, 2500);
     await renderReports();
   }
 
   async function renderReports() {
-    const courseNames = (await myCourses()).map(c => c.name);
-    const log = (await getDB(DB_KEYS.ATTENDANCE_LOG) || []).filter(l => courseNames.includes(l.course));
+    const allCourses = await getDB(DB_KEYS.COURSES) || [];
+    const courses = getTeacherCourses(allCourses, currentUser);
+    const courseIds = new Set(courses.map(c => c.id));
+    const legacyCourseNames = getTeacherLegacyCourseNames(allCourses, courses, currentUser.id);
+    const log = (await getDB(DB_KEYS.ATTENDANCE_LOG) || []).filter(l =>
+      l.courseId ? courseIds.has(l.courseId) : legacyCourseNames.has(l.course)
+    );
     const rows = document.getElementById('reportRows');
     const empty = document.getElementById('reportEmpty');
     rows.innerHTML = '';
@@ -280,8 +319,10 @@
     // Participation by course
     const participation = document.getElementById('participationList');
     participation.innerHTML = '';
-    (await myCourses()).forEach(c => {
-      const entries = log.filter(l => l.course === c.name);
+    courses.forEach(c => {
+      const entries = log.filter(l =>
+        l.courseId ? l.courseId === c.id : legacyCourseNames.has(c.name) && l.course === c.name
+      );
       let totalPresent = 0, totalRecords = 0;
       entries.forEach(l => {
         totalPresent += l.records.filter(r => r.status === 'present').length;
@@ -300,7 +341,7 @@
     currentUser = await requireTeacher();
     if (!currentUser) return;
     const select = document.getElementById('attendanceCourse');
-    select.innerHTML = (await myCourses()).map(c => `<option>${c.name}</option>`).join('');
+    select.innerHTML = (await myCourses()).map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
     document.getElementById('attendanceDate').value = new Date().toISOString().slice(0, 10);
     await loadRosterForAttendance();
     await renderReports();

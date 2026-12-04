@@ -8,6 +8,7 @@ alter table public.assignments
   add column if not exists attachment_name text;
 
 drop policy if exists "assignments_write" on public.assignments;
+drop policy if exists "assignments_teacher_manage_own_courses" on public.assignments;
 create policy "assignments_teacher_manage_own_courses" on public.assignments
   for all using (
     public.is_admin()
@@ -37,10 +38,10 @@ create policy "teacher_uploads_teacher_insert" on storage.objects
   for insert to authenticated
   with check (
     bucket_id = 'teacher-uploads'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (storage.foldername(objects.name))[1] = auth.uid()::text
     and exists (
       select 1 from public.courses c
-      where c.id::text = (storage.foldername(name))[2]
+      where c.id::text = (storage.foldername(objects.name))[2]
         and c.teacher_id = auth.uid()
     )
   );
@@ -54,9 +55,9 @@ create policy "teacher_uploads_read" on storage.objects
       public.is_admin()
       or exists (
         select 1 from public.courses c
-        where c.id::text = (storage.foldername(name))[2]
+        where c.id::text = (storage.foldername(objects.name))[2]
           and c.teacher_id = auth.uid()
-          and (storage.foldername(name))[1] = auth.uid()::text
+          and (storage.foldername(objects.name))[1] = auth.uid()::text
       )
       or (
         public.student_portal_unlocked()
@@ -64,8 +65,8 @@ create policy "teacher_uploads_read" on storage.objects
           select 1
           from public.courses c
           join public.profiles p on p.id = auth.uid() and p.role = 'student'
-          where c.id::text = (storage.foldername(name))[2]
-            and c.teacher_id::text = (storage.foldername(name))[1]
+          where c.id::text = (storage.foldername(objects.name))[2]
+            and c.teacher_id::text = (storage.foldername(objects.name))[1]
             and (
               exists (
                 select 1 from public.course_enrollments e
@@ -91,9 +92,9 @@ create policy "teacher_uploads_teacher_delete" on storage.objects
       public.is_admin()
       or exists (
         select 1 from public.courses c
-        where c.id::text = (storage.foldername(name))[2]
+        where c.id::text = (storage.foldername(objects.name))[2]
           and c.teacher_id = auth.uid()
-          and (storage.foldername(name))[1] = auth.uid()::text
+          and (storage.foldername(objects.name))[1] = auth.uid()::text
       )
     )
   );
