@@ -202,21 +202,45 @@ function generateTempPassword() {
   return `Ckh-${num}`;
 }
 
-// Normalize a phone number for wa.me links (digits only, keep leading country code)
+// Country code assumed when a number is saved in local format (e.g. 0712 345 678).
+// The school is Kenyan (M-Pesa / Nairobi time), so default to 254.
+const DEFAULT_WHATSAPP_COUNTRY_CODE = '254';
+
+// Normalize a phone number for wa.me links: digits only, always including the
+// country code. wa.me silently fails to open the chat if the number has a
+// leading 0, a 00 prefix, a "(0)" or no country code.
 function normalizePhoneForWhatsApp(phone) {
-  return (phone || '').replace(/[^\d]/g, '');
+  let raw = String(phone || '').trim().replace(/\(0\)/g, '');
+  const hadPlus = raw.startsWith('+');
+  let digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  if (!hadPlus) {
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    else if (digits.startsWith('0')) digits = DEFAULT_WHATSAPP_COUNTRY_CODE + digits.slice(1);
+    else if (digits.length <= 9) digits = DEFAULT_WHATSAPP_COUNTRY_CODE + digits;
+  }
+  // e.g. "+254 0712..." -> "254712..."
+  if (digits.startsWith(DEFAULT_WHATSAPP_COUNTRY_CODE + '0')) {
+    digits = DEFAULT_WHATSAPP_COUNTRY_CODE + digits.slice(DEFAULT_WHATSAPP_COUNTRY_CODE.length + 1);
+  }
+  return digits;
+}
+
+// Build a WhatsApp link that opens the chat with the number and pre-types the message.
+function buildWhatsAppLink(phone, message) {
+  const digits = normalizePhoneForWhatsApp(phone);
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
 // Build a wa.me link pre-filled with the teacher's login credentials
 function buildWhatsAppCredentialsLink(teacher, password) {
-  const phoneDigits = normalizePhoneForWhatsApp(teacher.phone);
   const message =
     `Hello ${teacher.name}, welcome to CKH International School.\n\n` +
     `Your Teacher Portal account has been created.\n` +
     `Login email: ${teacher.email}\n` +
     `Temporary password: ${password}\n\n` +
     `Please sign in at the school portal and change your password after your first login.`;
-  return `https://wa.me/${phoneDigits}?text=${encodeURIComponent(message)}`;
+  return buildWhatsAppLink(teacher.phone, message);
 }
 
 // Generate a short, human-friendly admission reference, e.g. "ADM-4821"
@@ -277,7 +301,6 @@ async function resetUserPassword(userId) {
   if (error) return { success: false, message: error.message || 'Could not reset the password.' };
   if (!data || !data.success) return { success: false, message: (data && data.message) || 'Could not reset the password.' };
   const user = data.user;
-  const phoneDigits = normalizePhoneForWhatsApp(user.phone);
   const roleLabel = user.role === 'teacher' ? 'Teacher' : 'Student';
   const message =
     `Hello ${user.name}, this is CKH International School.\n\n` +
@@ -285,7 +308,7 @@ async function resetUserPassword(userId) {
     `Email: ${user.email}\n` +
     `New password: ${data.tempPassword}\n\n` +
     `Please sign in at the school portal and update your password afterwards.`;
-  const whatsappLink = `https://wa.me/${phoneDigits}?text=${encodeURIComponent(message)}`;
+  const whatsappLink = buildWhatsAppLink(user.phone, message);
   return { success: true, user, tempPassword: data.tempPassword, whatsappLink };
 }
 

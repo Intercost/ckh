@@ -450,9 +450,14 @@
   }
 
   function sendCredentialsWhatsApp() {
-    if (pendingWhatsAppLink) {
-      window.open(pendingWhatsAppLink, '_blank');
+    if (!pendingWhatsAppLink) return;
+    if (!/wa\.me\/\d+/.test(pendingWhatsAppLink)) {
+      alert('This teacher has no valid WhatsApp number saved, so WhatsApp cannot open their chat. Add the number with country code (e.g. +254712345678) and try again.');
+      return;
     }
+    const win = window.open(pendingWhatsAppLink, '_blank');
+    // Popup blocked? Open in this tab instead so the click is never lost.
+    if (!win) window.location.href = pendingWhatsAppLink;
   }
 
   // Note: Supabase Auth never exposes a stored password back to us, so
