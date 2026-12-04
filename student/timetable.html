@@ -81,11 +81,7 @@
   }
   function dayTimeKey(day, time) { return `${day}|${String(time).slice(0, 5)}`; }
   function labelsMatch(left, right) {
-    const normalize = value => String(value || '').toLowerCase()
-      .replace(/\b(year|grade|class|level)\b/g, ' ')
-      .replace(/[^a-z0-9]/g, '');
-    const a = normalize(left), b = normalize(right);
-    return !!a && !!b && (a === b || (!/\d/.test(a) && !/\d/.test(b) && (a.includes(b) || b.includes(a))));
+    return learningLabelsMatch(left, right);
   }
   function safeMeetingLink(raw) {
     try {
@@ -209,9 +205,16 @@
     const allTimetable = timetableResult.data;
     const allAvailability = availabilityResult.data;
     const allBookings = bookingsResult.data;
+    // Full-time: the classes the student is enrolled in (automatic or added by
+    // the admin). Tuition: every subject matching their curriculum and grade.
+    const enrolment = await getMyEnrolledCourseIds(student.id);
+    const enrolledIds = new Set(enrolment.ids);
+    const isTuition = String(student.learningType || '').toLowerCase() === 'tuition';
     courses = allCourses.filter(course =>
-      labelsMatch(course.curriculum, student.curriculum)
-        && (!String(course.grade || '').trim() || labelsMatch(course.grade, student.grade))
+      enrolledIds.has(course.id)
+      || (isTuition
+        && labelsMatch(course.curriculum, student.curriculum)
+        && (!String(course.grade || '').trim() || labelsMatch(course.grade, student.grade)))
     );
     timetable = allTimetable.filter(slot =>
       slot.academicYearStart === term.academicYearStart && slot.semester === term.semester

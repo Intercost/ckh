@@ -291,6 +291,37 @@
       </div>
     </div>
 
+    <!-- Edit teacher modal -->
+    <div class="modal-overlay" id="editTeacherModal">
+      <div class="modal-box">
+        <div class="modal-close"><button onclick="closeEditTeacherModal()">✕</button></div>
+        <h2>Edit teacher</h2>
+        <p style="color:var(--ink-soft);font-size:13.5px;margin:-6px 0 12px;" id="editTeacherEmail"></p>
+        <form onsubmit="submitEditTeacher(event)">
+          <input type="hidden" id="editTeacherId">
+          <div class="field">
+            <label for="editTeacherName">Full name</label>
+            <input id="editTeacherName" type="text" required>
+          </div>
+          <div class="field">
+            <label for="editTeacherPhone">WhatsApp number (with country code)</label>
+            <input id="editTeacherPhone" type="tel">
+          </div>
+          <div class="field">
+            <label>Subjects taught</label>
+            <div id="editSubjectPickerList" class="subject-picker"></div>
+          </div>
+          <div class="field">
+            <label>Classes this teacher takes</label>
+            <div id="editTeacherClasses" style="font-size:13.5px;color:var(--ink-soft);"></div>
+            <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;">To change which teacher takes a class, or its weekly time, use <a href="academics.html">Academics → Classes &amp; enrolments</a>.</p>
+          </div>
+          <button type="submit" class="btn btn-gold full-btn">Save changes</button>
+          <div id="editTeacherError" class="error-message"></div>
+        </form>
+      </div>
+    </div>
+
     <!-- Credentials ready modal -->
     <div class="modal-overlay" id="credentialsModal">
       <div class="modal-box">
@@ -415,6 +446,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-outline btn-sm" onclick="resendCredentials('${t.id}')">Resend credentials</button>
             <button class="btn btn-outline btn-sm" onclick="resetAndResend('${t.id}')">Reset & resend</button>
+            <button class="btn btn-outline btn-sm" onclick="openEditTeacherModal('${t.id}')">Edit</button>
             <button class="btn btn-outline btn-sm icon-btn btn-danger-outline" onclick="removeTeacher('${t.id}')" title="Remove" aria-label="Remove"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button>
           </div>
         </td>`;
@@ -525,6 +557,70 @@
       return;
     }
     await renderTeachers();
+  }
+
+  // --- Manual teacher edit (on top of the automatic setup) ---------------
+
+  async function openEditTeacherModal(teacherId) {
+    const teachers = await getAllTeachers();
+    const teacher = teachers.find(t => t.id === teacherId);
+    if (!teacher) { alert('Could not find that teacher.'); return; }
+    document.getElementById('editTeacherError').textContent = '';
+    document.getElementById('editTeacherId').value = teacher.id;
+    document.getElementById('editTeacherEmail').textContent = 'Login email: ' + teacher.email + ' (the login email cannot be changed here)';
+    document.getElementById('editTeacherName').value = teacher.name || '';
+    document.getElementById('editTeacherPhone').value = teacher.phone || '';
+
+    const courses = await getCertCourses();
+    const current = teacher.subjects || [];
+    const names = courses.map(c => c.name);
+    current.forEach(subject => { if (!names.includes(subject)) names.push(subject); });
+    document.getElementById('editSubjectPickerList').innerHTML = names.length
+      ? names.map(name => `
+        <label class="subject-check-item">
+          <input type="checkbox" name="editSubjectPick" value="${escapeAttr(name)}" ${current.includes(name) ? 'checked' : ''}>
+          <span>${escapeAttr(name)}</span>
+        </label>`).join('')
+      : '<div class="subject-picker-loading">No subjects set up yet.</div>';
+
+    const assigned = (await getDB(DB_KEYS.COURSES)).filter(c => c.teacherId === teacher.id);
+    document.getElementById('editTeacherClasses').textContent = assigned.length
+      ? assigned.map(c => c.name + (c.curriculum ? ' (' + c.curriculum + ')' : '')).join(', ')
+      : 'Not assigned to any class yet.';
+
+    document.getElementById('editTeacherModal').classList.add('open');
+  }
+
+  function closeEditTeacherModal() {
+    document.getElementById('editTeacherModal').classList.remove('open');
+  }
+
+  function escapeAttr(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  async function submitEditTeacher(e) {
+    e.preventDefault();
+    const id = document.getElementById('editTeacherId').value;
+    const name = document.getElementById('editTeacherName').value.trim();
+    const phone = document.getElementById('editTeacherPhone').value.trim();
+    const subjects = Array.from(
+      document.querySelectorAll('#editSubjectPickerList input[type="checkbox"]:checked')
+    ).map(cb => cb.value);
+    const errEl = document.getElementById('editTeacherError');
+    errEl.textContent = '';
+    if (!name) { errEl.textContent = 'Name cannot be empty.'; return false; }
+
+    const result = await adminUpdateProfile(id, { name, phone: phone || null, subjects });
+    if (!result.success) {
+      errEl.textContent = result.message || 'Could not save the changes.';
+      return false;
+    }
+    // Keep the display name on this teacher's classes in step.
+    await sb.from('courses').update({ teacher: name }).eq('teacher_id', id);
+    closeEditTeacherModal();
+    await renderTeachers();
+    return false;
   }
 
   // --- Certificate courses open for teaching applications -----------------

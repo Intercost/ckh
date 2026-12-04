@@ -292,6 +292,91 @@ async function removeTeacherAccount(teacherId) {
   return data || { success: true };
 }
 
+// ---------------------------------------------------------------------
+// Curriculum / grade label matching (mirrors learning_labels_match() in SQL).
+// The application form saves "CBC", "IB", "Cambridge IGCSE" while courses use
+// "Competency-Based Education", "International Baccalaureate", "Cambridge
+// International" - these must be treated as the same curriculum.
+// ---------------------------------------------------------------------
+function canonicalLearningLabel(value) {
+  const v = String(value || '').toLowerCase()
+    .replace(/(^|[^a-z0-9])(year|grade|class|level)(?=[^a-z0-9]|$)/g, ' ')
+    .replace(/[^a-z0-9]/g, '');
+  if (!v || /\d/.test(v)) return v;
+  if (/competency/.test(v) || v === 'cbc' || v === 'cbe') return 'cbc';
+  if (/baccalaureate/.test(v) || v === 'ib') return 'ib';
+  if (/edexcel|pearson/.test(v)) return 'edexcel';
+  if (/cambridge|igcse/.test(v)) return 'cambridge';
+  return v;
+}
+
+function learningLabelsMatch(left, right) {
+  const a = canonicalLearningLabel(left), b = canonicalLearningLabel(right);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const canonical = ['cbc', 'ib', 'edexcel', 'cambridge'];
+  if (canonical.includes(a) || canonical.includes(b)) return false;
+  return !/\d/.test(a) && !/\d/.test(b) && (a.includes(b) || b.includes(a));
+}
+
+// ---------------------------------------------------------------------
+// Class enrolments. Students are enrolled automatically (source 'auto') when
+// their admission is approved, and an admin can add/remove them by hand
+// (source 'manual'). Manual rows are never touched by the automatic sync.
+// ---------------------------------------------------------------------
+
+// The signed-in student's own enrolled course ids (RLS limits this to them).
+async function getMyEnrolledCourseIds(studentId) {
+  let query = sb.from('course_enrollments').select('course_id');
+  if (studentId) query = query.eq('student_id', studentId);
+  const { data, error } = await query;
+  if (error) return { success: false, message: error.message, ids: [] };
+  return { success: true, ids: (data || []).map(row => row.course_id) };
+}
+
+async function enrollStudentInCourse(studentId, courseId) {
+  const { data, error } = await sb.from('course_enrollments')
+    .insert({ student_id: studentId, course_id: courseId, source: 'manual' })
+    .select().single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, enrollment: rowToCamel(data) };
+}
+
+async function unenrollStudent(enrollmentId) {
+  const { error } = await sb.from('course_enrollments').delete().eq('id', enrollmentId);
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
+// Admin: edit another user's profile (name, phone, grade, curriculum,
+// learningType, subjects). Role changes and logins are not touched here.
+async function adminUpdateProfile(userId, updates) {
+  const allowed = ['name', 'phone', 'grade', 'curriculum', 'learningType', 'subjects'];
+  const clean = {};
+  allowed.forEach(key => { if (updates[key] !== undefined) clean[key] = updates[key]; });
+  const { data, error } = await sb.from('profiles').update(rowToSnake(clean)).eq('id', userId).select().single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, profile: rowToCamel(data) };
+}
+
+// Admin: change which teacher takes a course. Keeps the display name and the
+// timetable's teacher in step (a DB trigger updates the timetable rows).
+async function adminAssignCourseTeacher(courseId, teacherId) {
+  const { data: teacher, error: teacherError } = await sb.from('profiles').select('id, name').eq('id', teacherId).eq('role', 'teacher').single();
+  if (teacherError || !teacher) return { success: false, message: 'Teacher not found.' };
+  const { data, error } = await sb.from('courses')
+    .update({ teacher_id: teacher.id, teacher: teacher.name })
+    .eq('id', courseId).select().single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, course: rowToCamel(data) };
+}
+
+async function adminDeleteTimetableSlot(slotId) {
+  const { error } = await sb.from('timetable').delete().eq('id', slotId);
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
 // Reset the password for ANY user (student or teacher) and return the new
 // temp password + user profile. Used by the admin "Password retrieval" tool.
 async function resetUserPassword(userId) {

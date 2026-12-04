@@ -31,6 +31,17 @@
     .vacancy-note{color:var(--ink-soft);font-size:13px;line-height:1.4;margin:6px 0 0}
     .dash-main{min-width:0}
     .timetable-empty{padding:16px;text-align:center;color:var(--ink-soft)}
+    .manage-h{font-family:'Fraunces',serif;font-size:16px;margin:20px 0 8px;color:var(--navy-900)}
+    .manage-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+    .manage-row select,.manage-row input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit;min-width:120px}
+    .manage-row select.grow{flex:1;min-width:200px}
+    .manage-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;font-size:13.5px}
+    .manage-item small{display:block;color:var(--ink-soft);font-size:12px}
+    .src-pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:#eff4fb;color:var(--ink-soft);margin-left:6px}
+    .src-pill.manual{background:#fdf3d7;color:#8a6a1f}
+    .manage-note{font-size:13px;margin:6px 0;padding:10px 12px;border-radius:8px;background:#fff8e6;border:1px solid #f0d78c;color:var(--navy-900)}
+    .manage-note.ok{background:#eaf6ef;border-color:#b7dfc6}
+    .manage-msg{font-size:13px;margin:8px 0;min-height:18px}
     @media(max-width:980px){.section-head.timetable-head{align-items:flex-start;flex-direction:column}}
   </style>
 </head>
@@ -143,6 +154,33 @@
     </div>
 
     <div class="section-head">
+      <div><h2>Classes &amp; enrolments</h2><p class="vacancy-note">Classes are created and filled automatically. Use <strong>Manage</strong> to override the teacher, the weekly time, or who is enrolled by hand.</p></div>
+    </div>
+    <div class="card" style="margin-bottom:24px;">
+      <div style="overflow-x:auto;">
+        <table class="data-table">
+          <thead><tr><th>Class</th><th>Curriculum</th><th>Teacher</th><th>Weekly time</th><th>Students</th><th>Actions</th></tr></thead>
+          <tbody id="classRows"></tbody>
+        </table>
+      </div>
+      <div id="classEmpty" class="empty-state" style="display:none;">No classes yet. A class is created when a teacher is approved for an Open Vacancy.</div>
+      <div id="classError" class="error-message"></div>
+    </div>
+
+    <div class="section-head">
+      <div><h2>Students</h2><p class="vacancy-note">Edit a student's details or place them in (or remove them from) classes by hand.</p></div>
+    </div>
+    <div class="card" style="margin-bottom:24px;">
+      <div style="overflow-x:auto;">
+        <table class="data-table">
+          <thead><tr><th>Name</th><th>Email</th><th>Curriculum</th><th>Grade</th><th>Learning type</th><th>Classes</th><th>Actions</th></tr></thead>
+          <tbody id="studentRows"></tbody>
+        </table>
+      </div>
+      <div id="studentEmpty" class="empty-state" style="display:none;">No student accounts yet.</div>
+    </div>
+
+    <div class="section-head">
       <div><h2>Subjects & open vacancies</h2><p class="vacancy-note">Teacher applications are matched to these vacancies automatically.</p></div>
       <a class="btn btn-gold btn-sm" href="teachers.html">Manage Open Vacancies</a>
     </div>
@@ -163,6 +201,65 @@
     <div class="card" style="margin-bottom:24px;">
       <div id="calendarList"></div>
       <div id="calendarEmpty" class="empty-state" style="display:none;">No calendar events yet.</div>
+    </div>
+
+    <!-- Manage class modal -->
+    <div class="modal-overlay" id="courseModal">
+      <div class="modal-box" style="max-width:660px;">
+        <div class="modal-close"><button onclick="closeCourseModal()">✕</button></div>
+        <h2 id="courseModalTitle">Manage class</h2>
+        <p class="vacancy-note" id="courseModalSub"></p>
+        <div id="courseModalMsg" class="manage-msg"></div>
+
+        <h3 class="manage-h">Teacher</h3>
+        <div class="manage-row">
+          <select id="courseTeacherSelect" class="grow"></select>
+          <button type="button" class="btn btn-gold btn-sm" onclick="saveCourseTeacher()">Save teacher</button>
+        </div>
+
+        <h3 class="manage-h">Weekly class time</h3>
+        <div id="courseSlotList"></div>
+        <div class="manage-row">
+          <select id="slotYear"></select>
+          <select id="slotSemester"><option value="fall">Fall</option><option value="spring">Spring</option><option value="summer">Summer</option></select>
+          <select id="slotDay"></select>
+          <select id="slotHour"></select>
+          <button type="button" class="btn btn-gold btn-sm" onclick="addCourseSlot()">Add time</button>
+        </div>
+
+        <h3 class="manage-h">Enrolled students</h3>
+        <div id="courseStudentList"></div>
+        <div class="manage-row">
+          <select id="courseAddStudent" class="grow"></select>
+          <button type="button" class="btn btn-gold btn-sm" onclick="addStudentToCourse()">Add student</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Edit student modal -->
+    <div class="modal-overlay" id="studentModal">
+      <div class="modal-box" style="max-width:660px;">
+        <div class="modal-close"><button onclick="closeStudentModal()">✕</button></div>
+        <h2>Edit student</h2>
+        <p class="vacancy-note" id="studentModalEmail"></p>
+        <div id="studentModalStatus"></div>
+        <div id="studentModalMsg" class="manage-msg"></div>
+
+        <div class="field"><label for="studentName">Full name</label><input id="studentName" type="text"></div>
+        <div class="field"><label for="studentPhone">Phone / WhatsApp</label><input id="studentPhone" type="tel"></div>
+        <div class="field"><label for="studentGrade">Grade / year</label><input id="studentGrade" type="text" placeholder="e.g. Year 8"></div>
+        <div class="field"><label for="studentCurriculum">Curriculum</label><select id="studentCurriculum"></select></div>
+        <div class="field"><label for="studentLearningType">Type of learning</label><select id="studentLearningType"><option value="Full-Time">Full-Time</option><option value="Tuition">Tuition</option></select></div>
+        <button type="button" class="btn btn-gold full-btn" onclick="saveStudentDetails()">Save details</button>
+        <p class="vacancy-note">Saving re-checks this student's <em>automatic</em> classes. Classes you add by hand are never removed automatically.</p>
+
+        <h3 class="manage-h">Classes</h3>
+        <div id="studentClassList"></div>
+        <div class="manage-row">
+          <select id="studentAddCourse" class="grow"></select>
+          <button type="button" class="btn btn-gold btn-sm" onclick="addCourseToStudent()">Add to class</button>
+        </div>
+      </div>
     </div>
 
     <!-- Event modal -->
@@ -368,11 +465,297 @@
     empty.style.display = slots.length ? 'none' : 'block';
   }
 
+  // ---------------------------------------------------------------------
+  // Manual overrides: classes, teachers, timetable slots and enrolments.
+  // Everything is still created automatically; these tools let the admin
+  // correct or add to it by hand.
+  // ---------------------------------------------------------------------
+  const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  const STUDENT_CURRICULA = ['Cambridge IGCSE', 'Pearson Edexcel', 'IB', 'CBC', 'Other'];
+  const adminData = { courses: [], timetable: [], enrollments: [], teachers: [], students: [], admissions: [] };
+  let activeCourseId = null;
+  let activeStudentId = null;
+
+  function setMsg(id, text, ok) {
+    const el = document.getElementById(id);
+    el.textContent = text || '';
+    el.style.color = ok ? '#15803d' : '#dc2626';
+  }
+
+  function slotText(slot) {
+    return `${String(slot.day || '').slice(0, 3)} ${String(slot.startTime || '').slice(0, 5)}`;
+  }
+
+  async function refreshAcademics() {
+    const [coursesRes, slotsRes, enrolRes, admissionsRes, teachers, students] = await Promise.all([
+      getDBResult(DB_KEYS.COURSES), getDBResult(TIMETABLE_KEY), getDBResult('course_enrollments'),
+      getDBResult('admissions'), getAllTeachers(), getAllStudents()
+    ]);
+    const failed = [coursesRes, slotsRes, enrolRes, admissionsRes].find(result => !result.success);
+    document.getElementById('classError').textContent = failed ? `Could not load classes: ${failed.message}` : '';
+    if (failed) return;
+    adminData.courses = coursesRes.data;
+    adminData.timetable = slotsRes.data;
+    adminData.enrollments = enrolRes.data;
+    adminData.admissions = admissionsRes.data;
+    adminData.teachers = teachers.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    adminData.students = students.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    renderClassRows();
+    renderStudentRows();
+    if (activeCourseId) renderCourseModal();
+    if (activeStudentId) renderStudentModal();
+  }
+
+  // Refresh everything on the page after a manual change.
+  async function refreshAll() {
+    await Promise.all([refreshAcademics(), renderTimetable(), renderSubjects()]);
+  }
+
+  function renderClassRows() {
+    const rows = document.getElementById('classRows');
+    const empty = document.getElementById('classEmpty');
+    const courses = adminData.courses.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    empty.style.display = courses.length ? 'none' : 'block';
+    rows.innerHTML = courses.map(course => {
+      const teacher = adminData.teachers.find(t => t.id === course.teacherId);
+      const slots = adminData.timetable.filter(slot => slot.courseId === course.id && slot.startTime);
+      const count = adminData.enrollments.filter(e => e.courseId === course.id).length;
+      return `<tr>
+        <td data-label="Class">${escapeHTML(course.name)}</td>
+        <td data-label="Curriculum">${escapeHTML(course.curriculum || '-')}${course.grade ? ' · ' + escapeHTML(course.grade) : ''}</td>
+        <td data-label="Teacher">${escapeHTML((teacher && teacher.name) || course.teacher || 'Unassigned')}</td>
+        <td data-label="Weekly time">${slots.length ? escapeHTML(slots.map(slotText).join(', ')) : '<span style="color:var(--ink-soft);">Not scheduled</span>'}</td>
+        <td data-label="Students">${count}</td>
+        <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="openCourseModal('${course.id}')">Manage</button></td>
+      </tr>`;
+    }).join('');
+  }
+
+  function renderStudentRows() {
+    const rows = document.getElementById('studentRows');
+    const empty = document.getElementById('studentEmpty');
+    empty.style.display = adminData.students.length ? 'none' : 'block';
+    rows.innerHTML = adminData.students.map(student => {
+      const count = adminData.enrollments.filter(e => e.studentId === student.id).length;
+      return `<tr>
+        <td data-label="Name">${escapeHTML(student.name)}</td>
+        <td data-label="Email">${escapeHTML(student.email)}</td>
+        <td data-label="Curriculum">${escapeHTML(student.curriculum || '-')}</td>
+        <td data-label="Grade">${escapeHTML(student.grade || '-')}</td>
+        <td data-label="Learning type">${escapeHTML(student.learningType || 'Full-Time')}</td>
+        <td data-label="Classes">${count}</td>
+        <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="openStudentModal('${student.id}')">Edit</button></td>
+      </tr>`;
+    }).join('');
+  }
+
+  // ---- Manage class ----------------------------------------------------
+  function openCourseModal(courseId) {
+    activeCourseId = courseId;
+    setMsg('courseModalMsg', '', true);
+    const yearSelect = document.getElementById('slotYear');
+    yearSelect.innerHTML = document.getElementById('gridYear').innerHTML;
+    yearSelect.value = document.getElementById('gridYear').value;
+    document.getElementById('slotSemester').value = document.getElementById('gridSemester').value;
+    document.getElementById('slotDay').innerHTML = WEEKDAYS.map(day => `<option value="${day}">${day}</option>`).join('');
+    document.getElementById('slotHour').innerHTML = Array.from({ length: 8 }, (_, index) => {
+      const hour = 9 + index;
+      const label = `${String(hour).padStart(2, '0')}:00–${String(hour + 1).padStart(2, '0')}:00`;
+      return `<option value="${hour}">${label}</option>`;
+    }).join('');
+    renderCourseModal();
+    document.getElementById('courseModal').classList.add('open');
+  }
+
+  function closeCourseModal() {
+    document.getElementById('courseModal').classList.remove('open');
+    activeCourseId = null;
+  }
+
+  function renderCourseModal() {
+    const course = adminData.courses.find(item => item.id === activeCourseId);
+    if (!course) { closeCourseModal(); return; }
+    document.getElementById('courseModalTitle').textContent = course.name;
+    document.getElementById('courseModalSub').textContent =
+      [course.curriculum, course.grade].filter(Boolean).join(' · ') || 'No curriculum set';
+
+    const select = document.getElementById('courseTeacherSelect');
+    select.innerHTML = (course.teacherId ? '' : '<option value="">Choose a teacher…</option>')
+      + adminData.teachers.map(t => `<option value="${t.id}">${escapeHTML(t.name)}</option>`).join('');
+    if (course.teacherId) select.value = course.teacherId;
+
+    const slots = adminData.timetable.filter(slot => slot.courseId === course.id && slot.startTime)
+      .sort((a, b) => WEEKDAYS.indexOf(a.day) - WEEKDAYS.indexOf(b.day) || String(a.startTime).localeCompare(String(b.startTime)));
+    document.getElementById('courseSlotList').innerHTML = slots.length ? slots.map(slot => `
+      <div class="manage-item">
+        <div>${escapeHTML(slot.day)} · ${escapeHTML(String(slot.startTime).slice(0, 5))}<small>${escapeHTML(getSemesterLabel(slot.academicYearStart, slot.semester))}</small></div>
+        <button type="button" class="btn btn-outline btn-sm btn-danger-outline" onclick="removeCourseSlot('${slot.id}')">Remove</button>
+      </div>`).join('')
+      : '<p class="vacancy-note">No weekly time yet.</p>';
+
+    const enrolled = adminData.enrollments.filter(e => e.courseId === course.id);
+    const enrolledIds = new Set(enrolled.map(e => e.studentId));
+    document.getElementById('courseStudentList').innerHTML = enrolled.length ? enrolled.map(enrolment => {
+      const student = adminData.students.find(s => s.id === enrolment.studentId);
+      const manual = enrolment.source === 'manual';
+      return `<div class="manage-item">
+        <div>${escapeHTML(student ? student.name : 'Unknown student')}<span class="src-pill ${manual ? 'manual' : ''}">${manual ? 'Added by admin' : 'Automatic'}</span><small>${escapeHTML(student ? [student.curriculum, student.grade].filter(Boolean).join(' · ') : '')}</small></div>
+        <button type="button" class="btn btn-outline btn-sm btn-danger-outline" onclick="removeEnrolment('${enrolment.id}')">Remove</button>
+      </div>`;
+    }).join('') : '<p class="vacancy-note">No students enrolled yet.</p>';
+
+    const addable = adminData.students.filter(s => !enrolledIds.has(s.id));
+    document.getElementById('courseAddStudent').innerHTML = addable.length
+      ? addable.map(s => `<option value="${s.id}">${escapeHTML(s.name)} — ${escapeHTML([s.curriculum, s.grade].filter(Boolean).join(' · ') || 'no curriculum')}</option>`).join('')
+      : '<option value="">Every student is already enrolled</option>';
+  }
+
+  async function saveCourseTeacher() {
+    const teacherId = document.getElementById('courseTeacherSelect').value;
+    if (!teacherId) { setMsg('courseModalMsg', 'Choose a teacher first.', false); return; }
+    const result = await adminAssignCourseTeacher(activeCourseId, teacherId);
+    if (!result.success) { setMsg('courseModalMsg', result.message, false); return; }
+    setMsg('courseModalMsg', 'Teacher updated.', true);
+    await refreshAll();
+  }
+
+  async function addCourseSlot() {
+    const course = adminData.courses.find(item => item.id === activeCourseId);
+    if (!course) return;
+    const hour = String(document.getElementById('slotHour').value).padStart(2, '0');
+    const result = await saveMasterTimetableSlot({
+      courseId: course.id,
+      course: course.name,
+      time: '',
+      academicYearStart: Number(document.getElementById('slotYear').value),
+      semester: document.getElementById('slotSemester').value,
+      day: document.getElementById('slotDay').value,
+      startTime: `${hour}:00:00`,
+      durationMinutes: 60
+    }, null);
+    if (!result.success) { setMsg('courseModalMsg', result.message, false); return; }
+    setMsg('courseModalMsg', 'Class time added.', true);
+    await refreshAll();
+  }
+
+  async function removeCourseSlot(slotId) {
+    if (!confirm('Remove this weekly class time?')) return;
+    const result = await adminDeleteTimetableSlot(slotId);
+    if (!result.success) { setMsg('courseModalMsg', result.message, false); return; }
+    setMsg('courseModalMsg', 'Class time removed.', true);
+    await refreshAll();
+  }
+
+  async function addStudentToCourse() {
+    const studentId = document.getElementById('courseAddStudent').value;
+    if (!studentId) return;
+    const result = await enrollStudentInCourse(studentId, activeCourseId);
+    if (!result.success) { setMsg('courseModalMsg', result.message, false); return; }
+    setMsg('courseModalMsg', 'Student added to this class.', true);
+    await refreshAll();
+  }
+
+  async function removeEnrolment(enrolmentId) {
+    if (!confirm('Remove this student from the class?')) return;
+    const result = await unenrollStudent(enrolmentId);
+    if (!result.success) { setMsg(activeCourseId ? 'courseModalMsg' : 'studentModalMsg', result.message, false); return; }
+    setMsg(activeCourseId ? 'courseModalMsg' : 'studentModalMsg', 'Student removed from the class.', true);
+    await refreshAll();
+  }
+
+  // ---- Edit student ------------------------------------------------------
+  function openStudentModal(studentId) {
+    const student = adminData.students.find(item => item.id === studentId);
+    if (!student) return;
+    activeStudentId = studentId;
+    setMsg('studentModalMsg', '', true);
+    document.getElementById('studentModalEmail').textContent = student.email;
+    document.getElementById('studentName').value = student.name || '';
+    document.getElementById('studentPhone').value = student.phone || '';
+    document.getElementById('studentGrade').value = student.grade || '';
+    const options = STUDENT_CURRICULA.slice();
+    if (student.curriculum && !options.includes(student.curriculum)) options.unshift(student.curriculum);
+    document.getElementById('studentCurriculum').innerHTML = options.map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join('');
+    document.getElementById('studentCurriculum').value = student.curriculum || 'Other';
+    document.getElementById('studentLearningType').value = String(student.learningType || '').toLowerCase() === 'tuition' ? 'Tuition' : 'Full-Time';
+    renderStudentModal();
+    document.getElementById('studentModal').classList.add('open');
+  }
+
+  function closeStudentModal() {
+    document.getElementById('studentModal').classList.remove('open');
+    activeStudentId = null;
+  }
+
+  async function renderStudentStatus(student) {
+    const box = document.getElementById('studentModalStatus');
+    const applications = adminData.admissions.filter(a => a.studentId === student.id)
+      .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')));
+    const latest = applications[0];
+    const term = getCurrentSchoolSemester();
+    const payment = await getSemesterFeePayment(student.id, term.academicYearStart, term.feeSemester);
+    if (activeStudentId !== student.id) return;
+    const paid = !!payment && payment.status === 'paid';
+    const admissionText = latest ? `Admission ${escapeHTML(latest.id)}: <strong>${escapeHTML(latest.status)}</strong>` : 'No admission application on file';
+    const feeText = paid
+      ? `${escapeHTML(getSemesterLabel(term.academicYearStart, term.feeSemester))} fee: <strong>confirmed</strong>`
+      : `${escapeHTML(getSemesterLabel(term.academicYearStart, term.feeSemester))} fee: <strong>not confirmed</strong> — this student cannot see any classes until it is marked paid under <a href="finance.html">Finance</a>.`;
+    const ready = latest && latest.status === 'approved' && paid;
+    box.innerHTML = `<div class="manage-note ${ready ? 'ok' : ''}">${admissionText}<br>${feeText}</div>`;
+  }
+
+  function renderStudentModal() {
+    const student = adminData.students.find(item => item.id === activeStudentId);
+    if (!student) { closeStudentModal(); return; }
+    renderStudentStatus(student);
+    const enrolled = adminData.enrollments.filter(e => e.studentId === student.id);
+    const enrolledIds = new Set(enrolled.map(e => e.courseId));
+    document.getElementById('studentClassList').innerHTML = enrolled.length ? enrolled.map(enrolment => {
+      const course = adminData.courses.find(c => c.id === enrolment.courseId);
+      const manual = enrolment.source === 'manual';
+      const slots = adminData.timetable.filter(slot => slot.courseId === enrolment.courseId && slot.startTime);
+      return `<div class="manage-item">
+        <div>${escapeHTML(course ? course.name : 'Unknown class')}<span class="src-pill ${manual ? 'manual' : ''}">${manual ? 'Added by admin' : 'Automatic'}</span><small>${escapeHTML((course && (course.teacher || '')) || '')}${slots.length ? ' · ' + escapeHTML(slots.map(slotText).join(', ')) : ''}</small></div>
+        <button type="button" class="btn btn-outline btn-sm btn-danger-outline" onclick="removeEnrolment('${enrolment.id}')">Remove</button>
+      </div>`;
+    }).join('') : '<p class="vacancy-note">Not in any class yet.</p>';
+
+    const addable = adminData.courses.filter(c => !enrolledIds.has(c.id))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    document.getElementById('studentAddCourse').innerHTML = addable.length
+      ? addable.map(c => `<option value="${c.id}">${escapeHTML(c.name)} — ${escapeHTML(c.curriculum || 'no curriculum')}</option>`).join('')
+      : '<option value="">Already in every class</option>';
+  }
+
+  async function saveStudentDetails() {
+    const name = document.getElementById('studentName').value.trim();
+    if (!name) { setMsg('studentModalMsg', 'Name cannot be empty.', false); return; }
+    const result = await adminUpdateProfile(activeStudentId, {
+      name,
+      phone: document.getElementById('studentPhone').value.trim() || null,
+      grade: document.getElementById('studentGrade').value.trim() || null,
+      curriculum: document.getElementById('studentCurriculum').value,
+      learningType: document.getElementById('studentLearningType').value
+    });
+    if (!result.success) { setMsg('studentModalMsg', result.message, false); return; }
+    setMsg('studentModalMsg', 'Details saved. Automatic classes were re-checked.', true);
+    await refreshAll();
+  }
+
+  async function addCourseToStudent() {
+    const courseId = document.getElementById('studentAddCourse').value;
+    if (!courseId) return;
+    const result = await enrollStudentInCourse(activeStudentId, courseId);
+    if (!result.success) { setMsg('studentModalMsg', result.message, false); return; }
+    setMsg('studentModalMsg', 'Student added to the class.', true);
+    await refreshAll();
+  }
+
   window.onload = async function() {
     currentUser = await requireAdmin();
     if (!currentUser) return;
     populateGridYearOptions();
-    await Promise.all([renderCalendar(), renderSubjects(), renderTimetable()]);
+    await Promise.all([renderCalendar(), renderSubjects(), renderTimetable(), refreshAcademics()]);
   };
 
 </script>

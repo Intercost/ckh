@@ -216,17 +216,22 @@
       return;
     }
     const allCourses = await getDB(DB_KEYS.COURSES) || [];
-    const normalize = value => String(value || '').toLowerCase().replace(/\b(year|grade|class|level)\b/g, '').replace(/[^a-z0-9]/g, '');
-    const studentCurriculum = normalize(user.curriculum || (access.latest && access.latest.curriculum));
-    const studentGrade = normalize(user.grade || (access.latest && access.latest.level));
+    // Full-time students see the classes they are enrolled in (automatic, or added
+    // by the admin). Tuition students also see every subject matching their
+    // curriculum and grade, since they book their own slots.
+    const enrolment = await getMyEnrolledCourseIds(user.id);
+    const enrolledIds = new Set(enrolment.ids);
+    const isTuition = String(user.learningType || '').toLowerCase() === 'tuition';
+    const studentCurriculum = user.curriculum || (access.latest && access.latest.curriculum);
+    const studentGrade = user.grade || (access.latest && access.latest.level);
     const courses = allCourses.filter(c => {
-      const curriculum = normalize(c.curriculum);
-      const grade = normalize(c.grade);
-      const sameCurriculum = curriculum && studentCurriculum && (curriculum === studentCurriculum || curriculum.includes(studentCurriculum) || studentCurriculum.includes(curriculum));
-      return sameCurriculum && (!grade || grade === studentGrade);
+      if (enrolledIds.has(c.id)) return true;
+      if (!isTuition) return false;
+      const gradeOk = !String(c.grade || '').trim() || learningLabelsMatch(c.grade, studentGrade);
+      return learningLabelsMatch(c.curriculum, studentCurriculum) && gradeOk;
     });
     if (courses.length === 0) {
-      container.innerHTML = '<p style="color:var(--ink-soft);font-size:13.5px;">No subjects have been assigned to your curriculum and grade yet. Please contact the school office.</p>';
+      container.innerHTML = '<p style="color:var(--ink-soft);font-size:13.5px;">You have not been placed in any classes yet. If you were told you are enrolled, please contact the school office.</p>';
       return;
     }
 
