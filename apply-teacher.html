@@ -1296,7 +1296,7 @@
                         const file = df.file;
                         const path = `teachers/${ref}/${df.key}/${file.name}`;
                         updateUploadFile(df.key, 'uploading', i + 1, filesToUpload.length);
-                        const { error } = await sb.storage.from('applications').upload(path, file, { upsert: true });
+                        const { error } = await sb.storage.from('applications').upload(path, file, { upsert: false });
                         if (error) throw new Error(`${df.label} upload failed: ${error.message}`);
                         uploadedDocs.push({ name: df.label, path, type: file.type });
                         updateUploadFile(df.key, 'complete', i + 1, filesToUpload.length);
