@@ -12,6 +12,15 @@
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
+  <style>
+    #docViewerFrame { display:none; width:100%; height:58vh; min-height:300px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+    #docViewerImg { display:none; max-width:100%; max-height:68vh; margin:0 auto; object-fit:contain; }
+    #docViewerBox.doc-viewer-expanded { display:flex; flex-direction:column; width:100%; max-width:none; height:100%; max-height:none; overflow:hidden; }
+    #docViewerBox.doc-viewer-expanded #docViewerFrame { flex:1; height:auto; min-height:0; }
+    #docViewerBox.doc-viewer-expanded #docViewerImg { flex:1; max-height:none; min-height:0; }
+    #docViewerBox.doc-viewer-expanded #docViewerDownload { flex:1; overflow:auto; }
+    #docViewerModal.doc-viewer-fullscreen { padding:12px; }
+  </style>
 </head>
 <body>
 
@@ -131,7 +140,7 @@
     </div>
 
     <div class="section-head">
-      <h2>Certificate courses open for applications</h2>
+      <h2>Open vacancies</h2>
       <button class="btn btn-gold btn-sm" onclick="openCertCourseModal()">+ Add course</button>
     </div>
     <div class="card">
@@ -230,10 +239,13 @@
 
     <!-- Inline document viewer modal -->
     <div class="modal-overlay" id="docViewerModal">
-      <div class="modal-box" style="padding:24px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+      <div class="modal-box" id="docViewerBox" style="padding:24px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
           <h2 id="docViewerTitle" style="font-size:17px;margin:0;"></h2>
-          <button onclick="closeDocViewer()" style="background:none;border:none;cursor:pointer;font-size:20px;color:var(--ink-soft);">✕</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <button type="button" class="btn btn-outline btn-sm" id="docViewerExpandBtn" onclick="toggleDocViewerExpand()" aria-pressed="false">⛶ Expand</button>
+            <button type="button" aria-label="Close document preview" onclick="closeDocViewer()" style="background:none;border:none;cursor:pointer;font-size:20px;color:var(--ink-soft);">✕</button>
+          </div>
         </div>
         <iframe id="docViewerFrame" src=""></iframe>
         <img id="docViewerImg" src="" alt="Document">
@@ -269,7 +281,7 @@
             <div id="subjectPickerList" class="subject-picker">
               <div class="subject-picker-loading">Loading subjects…</div>
             </div>
-            <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;">Select one or more from the list. Subjects are managed under <em>Certificate courses</em> below.</p>
+            <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;">Select one or more from the list. Subjects are managed under <em>Open vacancies</em> below.</p>
           </div>
           <button type="submit" class="btn btn-gold full-btn">Create teacher account</button>
           <div id="addTeacherError" class="error-message"></div>
@@ -380,7 +392,7 @@
     const courses = await getCertCourses();
     const list = document.getElementById('subjectPickerList');
     if (courses.length === 0) {
-      list.innerHTML = '<div class="subject-picker-loading">No subjects set up yet. Add certificate courses below first.</div>';
+      list.innerHTML = '<div class="subject-picker-loading">No subjects set up yet. Add courses under Open vacancies below first.</div>';
     } else {
       list.innerHTML = courses.map(c => `
         <label class="subject-check-item">
@@ -639,6 +651,12 @@
 
   async function openDocViewer(path, name, mimeType) {
     const viewer = document.getElementById('docViewerModal');
+    const box = document.getElementById('docViewerBox');
+    box.classList.remove('doc-viewer-expanded');
+    viewer.classList.remove('doc-viewer-fullscreen');
+    const expandButton = document.getElementById('docViewerExpandBtn');
+    expandButton.textContent = '⛶ Expand';
+    expandButton.setAttribute('aria-pressed', 'false');
     document.getElementById('docViewerTitle').textContent = name;
     document.getElementById('docViewerFrame').style.display = 'none';
     document.getElementById('docViewerImg').style.display = 'none';
@@ -673,8 +691,21 @@
     }
   }
 
+  function toggleDocViewerExpand() {
+    const box = document.getElementById('docViewerBox');
+    const overlay = document.getElementById('docViewerModal');
+    const button = document.getElementById('docViewerExpandBtn');
+    const expanded = box.classList.toggle('doc-viewer-expanded');
+    overlay.classList.toggle('doc-viewer-fullscreen', expanded);
+    button.textContent = expanded ? '↙ Restore size' : '⛶ Expand';
+    button.setAttribute('aria-pressed', String(expanded));
+  }
+
   function closeDocViewer() {
-    document.getElementById('docViewerModal').classList.remove('open');
+    document.getElementById('docViewerModal').classList.remove('open', 'doc-viewer-fullscreen');
+    document.getElementById('docViewerBox').classList.remove('doc-viewer-expanded');
+    document.getElementById('docViewerExpandBtn').textContent = '⛶ Expand';
+    document.getElementById('docViewerExpandBtn').setAttribute('aria-pressed', 'false');
     document.getElementById('docViewerFrame').src = '';
     document.getElementById('docViewerImg').src = '';
   }

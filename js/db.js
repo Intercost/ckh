@@ -457,6 +457,9 @@ const DEFAULT_PAYMENT_DETAILS = {
   notes: 'Keep your M-Pesa confirmation message as proof of payment. This notice clears once the school confirms your deposit.'
 };
 
+// PayPal address for students who prefer to pay the deposit via PayPal.
+const DEFAULT_PAYPAL_EMAIL = 'ikwaracaleb089@gmail.com';
+
 async function getPaymentSettings() {
   const { data, error } = await sb.from('payment_settings').select('*').eq('id', 1).maybeSingle();
   if (error || !data) return { ...DEFAULT_PAYMENT_DETAILS };
