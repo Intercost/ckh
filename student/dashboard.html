@@ -110,6 +110,8 @@
 
     <div id="admissionStatusBanner" style="display:none;background:#fff8e6;border:1px solid #f0d78c;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);"></div>
 
+    <div id="depositNotice" style="display:none;"></div>
+
     <div class="badge-row" id="badgeRow" style="display:none;">
       <span class="pill gold" id="curriculumPill"></span>
       <span class="pill" id="gradePill"></span>
@@ -165,6 +167,57 @@
     e.preventDefault();
     await sb.auth.signOut();
     window.location.href = '../index.html';
+  }
+
+    function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function kes(n) { return 'KES ' + Number(n).toLocaleString('en-KE'); }
+
+  // Shown once the admission is approved: tells the student to pay the
+  // deposit (default 50% of the programme fee) and how to pay it.
+  async function renderDepositNotice(app) {
+    const box = document.getElementById('depositNotice');
+
+    if (app.depositPaid) {
+      box.innerHTML = `<div style="background:#eaf6ef;border:1px solid #b7dfc6;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">
+        \u2713 Your admission deposit for <strong>${esc(app.programmeName)}</strong> has been received. Thank you!</div>`;
+      box.style.display = 'block';
+      return;
+    }
+
+    const [fees, pay] = await Promise.all([getProgrammeFees(), getPaymentSettings()]);
+    const fee = fees.find(f => f.programmeId && f.programmeId === app.programmeId);
+    const pct = fee ? Number(fee.depositPercent) : 50;
+    const hasFee = fee && Number(fee.annualFee) > 0;
+
+    const amountHtml = hasFee
+      ? `<div style="display:flex;gap:28px;flex-wrap:wrap;margin:10px 0 14px;">
+           <div><div style="font-size:12px;color:var(--ink-soft);">Annual programme fee</div><div style="font-size:16px;font-weight:600;">${kes(fee.annualFee)}</div></div>
+           <div><div style="font-size:12px;color:var(--ink-soft);">Deposit due now (${pct}%)</div><div style="font-family:'Fraunces',serif;font-size:26px;font-weight:600;color:var(--navy-900);">${kes(Math.round(Number(fee.annualFee) * pct / 100))}</div></div>
+         </div>`
+      : `<p style="margin:10px 0 14px;">The deposit is ${pct}% of the programme fee. The school will confirm the exact amount for your programme.</p>`;
+
+    const payRows = [];
+    if (pay.paybill) payRows.push(['M-Pesa Paybill (business no.)', pay.paybill]);
+    if (pay.accountNumber) payRows.push(['Account number', pay.accountNumber]);
+    if (pay.bankName) payRows.push(['Bank', pay.bankName]);
+    if (pay.accountName) payRows.push(['Account name', pay.accountName]);
+
+    box.innerHTML = `
+      <div style="background:#fff8e6;border:1px solid #f0d78c;border-radius:12px;padding:18px 20px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">
+        <div style="font-family:'Fraunces',serif;font-size:19px;font-weight:600;margin-bottom:6px;">Pay your ${pct}% deposit to secure your place</div>
+        <div>Congratulations \u2014 your admission to <strong>${esc(app.programmeName)}</strong> (ref. ${esc(app.id)}) has been approved. To confirm your place, please pay a deposit of ${pct}% of the programme fee.</div>
+        ${amountHtml}
+        <div style="background:#fff;border:1px solid #f0d78c;border-radius:10px;padding:12px 14px;">
+          <div style="font-weight:600;margin-bottom:8px;">How to pay</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 18px;">
+            ${payRows.map(r => `<div><div style="font-size:12px;color:var(--ink-soft);">${esc(r[0])}</div><div style="font-size:15px;font-weight:600;letter-spacing:.3px;">${esc(r[1])}</div></div>`).join('')}
+          </div>
+          ${pay.notes ? `<div style="margin-top:10px;font-size:12.5px;color:var(--ink-soft);">${esc(pay.notes)}</div>` : ''}
+        </div>
+      </div>`;
+    box.style.display = 'block';
   }
 
   window.onload = async function() {
@@ -226,6 +279,10 @@
       }[latest.status] || 'is being processed';
       banner.textContent = `Your admission application (${latest.id}) ${statusText}. Some parts of the portal will be limited until it's approved.`;
       banner.style.display = 'block';
+    }
+
+    if (latest && latest.status === 'approved') {
+      await renderDepositNotice(latest);
     }
   };
 </script>

@@ -286,6 +286,9 @@ create table admissions (
   submitted_at    timestamptz not null default now(),
   reviewed_at     timestamptz,
   student_id      uuid references profiles (id),  -- set at signup time, see below
+  -- Admission deposit: set by an admin once the school has confirmed payment.
+  deposit_paid    boolean not null default false,
+  deposit_paid_at timestamptz,
   -- Legacy Terms & Conditions sign-off columns. Accepting the terms is no longer
   -- required to apply (see migration_3_remove_student_terms_requirement.sql);
   -- the columns are kept so previously recorded sign-offs aren't lost.
@@ -477,6 +480,44 @@ create policy "timetable_read" on timetable for select using (auth.role() = 'aut
 create policy "timetable_write" on timetable for all using (is_admin()) with check (is_admin());
 
 -- =====================================================================
+-- Admission deposit: fee structure + payment details
+-- =====================================================================
+-- Programme fee structure: one row per programme (amounts in KES). Admins edit
+-- this from the admin Finance page. Admitted students are asked to pay
+-- deposit_percent % of annual_fee to secure their place.
+create table if not exists programme_fees (
+  programme_id    uuid primary key references programmes (id) on delete cascade,
+  annual_fee      numeric not null default 0 check (annual_fee >= 0),
+  deposit_percent numeric not null default 50 check (deposit_percent >= 0 and deposit_percent <= 100),
+  updated_at      timestamptz not null default now()
+);
+
+-- School payment details (KCB bank / M-Pesa Paybill) shown to admitted students.
+-- Always a single row (id = 1); admins edit it on the Finance page.
+create table if not exists payment_settings (
+  id             int primary key default 1 check (id = 1),
+  bank_name      text,
+  paybill        text,
+  account_number text,
+  account_name   text,
+  notes          text,
+  updated_at     timestamptz not null default now()
+);
+
+alter table programme_fees   enable row level security;
+alter table payment_settings enable row level security;
+
+drop policy if exists "programme_fees_read"    on programme_fees;
+drop policy if exists "programme_fees_write"   on programme_fees;
+drop policy if exists "payment_settings_read"  on payment_settings;
+drop policy if exists "payment_settings_write" on payment_settings;
+
+create policy "programme_fees_read"    on programme_fees   for select using (auth.role() = 'authenticated');
+create policy "programme_fees_write"   on programme_fees   for all using (is_admin()) with check (is_admin());
+create policy "payment_settings_read"  on payment_settings for select using (auth.role() = 'authenticated');
+create policy "payment_settings_write" on payment_settings for all using (is_admin()) with check (is_admin());
+
+-- =====================================================================
 -- Indexes
 -- =====================================================================
 create index idx_assignments_course      on assignments (course);
@@ -570,3 +611,32 @@ insert into cert_courses (name, curriculum, status) values
   ('Physics', 'Pearson Edexcel', 'open'),
   ('Mathematics', 'International Baccalaureate', 'open'),
   ('Integrated Science', 'Competency-Based Education', 'open');
+
+-- =====================================================================
+-- Seed: payment details + placeholder programme fees
+-- =====================================================================
+-- Payment details supplied by the school (editable later on the Finance page).
+-- "on conflict do nothing" so re-running never overwrites an admin's edits.
+insert into payment_settings (id, bank_name, paybill, account_number, account_name, notes)
+values (1, 'KCB Bank', '522522', '1223531368', null,
+        'Keep your M-Pesa confirmation message as proof of payment. This notice clears once the school confirms your deposit.')
+on conflict (id) do nothing;
+
+-- PLACEHOLDER fees (KES per year) so the deposit notice has numbers to show
+-- until the real fee structure is agreed. Admins change these on the Finance page.
+insert into programme_fees (programme_id, annual_fee, deposit_percent)
+select p.id,
+       case
+         when p.name ilike '%PYP%'                                 then 320000
+         when p.name ilike '%MYP%'                                 then 380000
+         when p.name ilike '%Diploma%'                             then 520000
+         when p.name ilike '%CBE%' or p.name ilike '%Competency%'  then 150000
+         when p.name ilike '%Primary%'                             then 240000
+         when p.name ilike '%Lower Secondary%'                     then 290000
+         when p.name ilike '%IGCSE%'                               then 360000
+         when p.name ilike '%A-Level%' or p.name ilike '%A Level%' then 420000
+         else 250000
+       end,
+       50
+from programmes p
+on conflict (programme_id) do nothing;

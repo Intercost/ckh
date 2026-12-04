@@ -481,3 +481,71 @@ async function requestMoreInfoForTeacherApplication(applicationId, note) {
   if (error) return { success: false, message: error.message };
   return { success: true, application: rowToCamel(data) };
 }
+
+// ---------------------------------------------------------------------
+// Admission deposit: payment details + per-programme fee structure
+// ---------------------------------------------------------------------
+
+// Used only if the payment_settings table is missing/unreachable, so
+// students still see how to pay. Admins edit the real values on the
+// Finance page (stored in payment_settings).
+const DEFAULT_PAYMENT_DETAILS = {
+  bankName: 'KCB Bank',
+  paybill: '522522',
+  accountNumber: '1223531368',
+  accountName: '',
+  notes: 'Keep your M-Pesa confirmation message as proof of payment. This notice clears once the school confirms your deposit.'
+};
+
+async function getPaymentSettings() {
+  const { data, error } = await sb.from('payment_settings').select('*').eq('id', 1).maybeSingle();
+  if (error || !data) return { ...DEFAULT_PAYMENT_DETAILS };
+  return rowToCamel(data);
+}
+
+async function savePaymentSettings(details) {
+  const row = {
+    id: 1,
+    bank_name: details.bankName || null,
+    paybill: details.paybill || null,
+    account_number: details.accountNumber || null,
+    account_name: details.accountName || null,
+    notes: details.notes || null,
+    updated_at: new Date().toISOString()
+  };
+  const { error } = await sb.from('payment_settings').upsert(row, { onConflict: 'id' });
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
+// All programme fee rows (programmeId, annualFee, depositPercent).
+async function getProgrammeFees() {
+  const { data, error } = await sb.from('programme_fees').select('*');
+  if (error) { console.error('getProgrammeFees error:', error.message); return []; }
+  return (data || []).map(rowToCamel);
+}
+
+async function saveProgrammeFee(programmeId, annualFee, depositPercent) {
+  const { error } = await sb.from('programme_fees').upsert({
+    programme_id: programmeId,
+    annual_fee: Number(annualFee) || 0,
+    deposit_percent: Number(depositPercent),
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'programme_id' });
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
+// Deposit due = annual fee x deposit %, rounded to a whole shilling.
+function calcDeposit(annualFee, depositPercent) {
+  return Math.round((Number(annualFee) || 0) * (Number(depositPercent) || 0) / 100);
+}
+
+// Admin marks an approved admission's deposit as received (or undoes it).
+async function markDepositPaid(applicationId, paid) {
+  const { error } = await sb.from('admissions')
+    .update({ deposit_paid: !!paid, deposit_paid_at: paid ? new Date().toISOString() : null })
+    .eq('id', applicationId);
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}

@@ -124,6 +124,53 @@
     </div>
 
     <div class="section-head">
+      <h2>Payment details</h2>
+    </div>
+    <div class="card">
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Shown to admitted students on their dashboard, telling them how to pay their deposit.</p>
+      <form onsubmit="savePaymentDetails(event)">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px;">
+          <div class="field"><label for="payBank">Bank</label><input id="payBank" type="text" placeholder="e.g. KCB Bank"></div>
+          <div class="field"><label for="payPaybill">M-Pesa Paybill (business no.)</label><input id="payPaybill" type="text" inputmode="numeric"></div>
+          <div class="field"><label for="payAccount">Account number</label><input id="payAccount" type="text" inputmode="numeric"></div>
+          <div class="field"><label for="payAccountName">Account name (optional)</label><input id="payAccountName" type="text"></div>
+        </div>
+        <div class="field"><label for="payNotes">Extra instructions (optional)</label><input id="payNotes" type="text"></div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <button type="submit" class="btn btn-gold btn-sm">Save payment details</button>
+          <span id="payMsg" style="font-size:12.5px;"></span>
+        </div>
+      </form>
+    </div>
+
+    <div class="section-head">
+      <h2>Programme fee structure</h2>
+    </div>
+    <div class="card">
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Set the annual fee for each programme and the share of it that admitted students must pay as a deposit (default 50%). Amounts in KES. Current figures are placeholders until the fees are agreed.</p>
+      <div style="overflow-x:auto;">
+        <table class="data-table">
+          <thead><tr><th>Programme</th><th>Annual fee (KES)</th><th>Deposit %</th><th>Deposit due</th><th>Actions</th></tr></thead>
+          <tbody id="feeStructureRows"></tbody>
+        </table>
+      </div>
+      <div id="feeStructureEmpty" class="empty-state" style="display:none;">No programmes added yet.</div>
+    </div>
+
+    <div class="section-head">
+      <h2>Admission deposits</h2>
+    </div>
+    <div class="card">
+      <div style="overflow-x:auto;">
+        <table class="data-table">
+          <thead><tr><th>Reference</th><th>Student</th><th>Programme</th><th>Deposit due</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="depositRows"></tbody>
+        </table>
+      </div>
+      <div id="depositEmpty" class="empty-state" style="display:none;">No approved admissions yet.</div>
+    </div>
+
+    <div class="section-head">
       <h2>Fee invoices</h2>
       <button class="btn btn-gold btn-sm" onclick="openInvoiceModal()">+ New invoice</button>
     </div>
@@ -291,10 +338,123 @@
     await renderFinance();
   }
 
+    // ---------- Payment details, programme fee structure & admission deposits ----------
+  function feeEsc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  async function renderPaymentDetails() {
+    const d = await getPaymentSettings();
+    document.getElementById('payBank').value = d.bankName || '';
+    document.getElementById('payPaybill').value = d.paybill || '';
+    document.getElementById('payAccount').value = d.accountNumber || '';
+    document.getElementById('payAccountName').value = d.accountName || '';
+    document.getElementById('payNotes').value = d.notes || '';
+  }
+
+  async function savePaymentDetails(e) {
+    e.preventDefault();
+    const msg = document.getElementById('payMsg');
+    msg.style.color = 'var(--ink-soft)';
+    msg.textContent = 'Saving...';
+    const res = await savePaymentSettings({
+      bankName: document.getElementById('payBank').value.trim(),
+      paybill: document.getElementById('payPaybill').value.trim(),
+      accountNumber: document.getElementById('payAccount').value.trim(),
+      accountName: document.getElementById('payAccountName').value.trim(),
+      notes: document.getElementById('payNotes').value.trim()
+    });
+    msg.style.color = res.success ? '#1d7a46' : '#b3261e';
+    msg.textContent = res.success ? 'Saved.' : (res.message || 'Could not save.');
+    return false;
+  }
+
+  function refreshDepositCell(programmeId) {
+    const fee = document.getElementById('fee_' + programmeId).value;
+    const pct = document.getElementById('pct_' + programmeId).value;
+    document.getElementById('due_' + programmeId).textContent = 'KES ' + calcDeposit(fee, pct).toLocaleString();
+  }
+
+  async function renderFeeStructure() {
+    const [programmes, fees] = await Promise.all([getProgrammes(), getProgrammeFees()]);
+    const feeBy = {};
+    fees.forEach(f => { feeBy[f.programmeId] = f; });
+    const rows = document.getElementById('feeStructureRows');
+    const empty = document.getElementById('feeStructureEmpty');
+    rows.innerHTML = '';
+    if (!programmes.length) { empty.style.display = 'block'; return; }
+    empty.style.display = 'none';
+    programmes.sort((a, b) => (a.curriculum || '').localeCompare(b.curriculum || '') || (a.name || '').localeCompare(b.name || ''));
+    programmes.forEach(p => {
+      const f = feeBy[p.id];
+      const annual = f ? Number(f.annualFee) : 0;
+      const pct = f ? Number(f.depositPercent) : 50;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td data-label="Programme"><strong>${feeEsc(p.name)}</strong><div style="font-size:12px;color:var(--ink-soft);">${feeEsc(p.curriculum || '')}</div></td>
+        <td data-label="Annual fee (KES)"><input type="number" min="0" step="1000" id="fee_${p.id}" value="${annual}" oninput="refreshDepositCell('${p.id}')" style="width:130px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
+        <td data-label="Deposit %"><input type="number" min="0" max="100" id="pct_${p.id}" value="${pct}" oninput="refreshDepositCell('${p.id}')" style="width:80px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
+        <td data-label="Deposit due" id="due_${p.id}"></td>
+        <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="saveFeeRow('${p.id}', this)">Save</button></td>`;
+      rows.appendChild(tr);
+      refreshDepositCell(p.id);
+    });
+  }
+
+  async function saveFeeRow(programmeId, btn) {
+    const fee = Number(document.getElementById('fee_' + programmeId).value);
+    const pct = Number(document.getElementById('pct_' + programmeId).value);
+    if (!(fee >= 0) || !(pct >= 0 && pct <= 100)) { alert('Enter a fee of 0 or more and a deposit percentage between 0 and 100.'); return; }
+    const original = btn.textContent;
+    btn.disabled = true;
+    const res = await saveProgrammeFee(programmeId, fee, pct);
+    btn.disabled = false;
+    if (!res.success) { alert('Could not save: ' + (res.message || 'unknown error')); return; }
+    btn.textContent = 'Saved \u2713';
+    setTimeout(() => { btn.textContent = original; }, 1500);
+    await renderDeposits();
+  }
+
+  async function renderDeposits() {
+    const [apps, fees] = await Promise.all([getAdmissionApplications(), getProgrammeFees()]);
+    const feeBy = {};
+    fees.forEach(f => { feeBy[f.programmeId] = f; });
+    const approved = apps.filter(a => a.status === 'approved')
+      .sort((a, b) => (b.reviewedAt || '').localeCompare(a.reviewedAt || ''));
+    const rows = document.getElementById('depositRows');
+    const empty = document.getElementById('depositEmpty');
+    rows.innerHTML = '';
+    if (!approved.length) { empty.style.display = 'block'; return; }
+    empty.style.display = 'none';
+    approved.forEach(a => {
+      const f = feeBy[a.programmeId];
+      const due = f && Number(f.annualFee) > 0 ? 'KES ' + calcDeposit(f.annualFee, f.depositPercent).toLocaleString() : 'Fee not set';
+      const paid = !!a.depositPaid;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td data-label="Reference">${feeEsc(a.id)}</td>
+        <td data-label="Student">${feeEsc(a.name)}</td>
+        <td data-label="Programme">${feeEsc(a.programmeName || '')}</td>
+        <td data-label="Deposit due">${due}</td>
+        <td data-label="Status"><span class="status-pill ${paid ? 'good' : 'warn'}">${paid ? 'Received' : 'Awaiting deposit'}</span></td>
+        <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="toggleDeposit('${feeEsc(a.id)}', ${paid ? 'false' : 'true'})">${paid ? 'Undo' : 'Mark deposit received'}</button></td>`;
+      rows.appendChild(tr);
+    });
+  }
+
+  async function toggleDeposit(applicationId, paid) {
+    const res = await markDepositPaid(applicationId, paid);
+    if (!res.success) { alert('Could not update: ' + (res.message || 'unknown error')); return; }
+    await renderDeposits();
+  }
+
   window.onload = async function() {
     currentUser = await requireAdmin();
     if (!currentUser) return;
     await renderFinance();
+    await renderPaymentDetails();
+    await renderFeeStructure();
+    await renderDeposits();
   };
 
 </script>
