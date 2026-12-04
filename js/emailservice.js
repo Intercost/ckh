@@ -99,6 +99,59 @@ async function sendApplicationEmails({ toName, toEmail, refNumber, applicationTy
 }
 
 /**
+ * Emails a teacher their portal login (email + temporary password).
+ * Uses the decision template (its subject is {{subject}}).
+ * Never throws. Returns { success: boolean, message?: string }.
+ *
+ * @param {object} opts
+ * @param {string} opts.toName
+ * @param {string} opts.toEmail
+ * @param {string} opts.tempPassword
+ * @param {string} [opts.portalUrl]  - where to sign in
+ * @param {boolean} [opts.isReset]   - true when the password was reset, not a new account
+ */
+async function sendTeacherCredentialsEmail({ toName, toEmail, tempPassword, portalUrl = '', isReset = false }) {
+    if (!toEmail) return { success: false, message: 'This teacher has no email address saved.' };
+    if (typeof emailjs === 'undefined') {
+        console.warn('[EmailJS] SDK not available - skipping credentials email.');
+        return { success: false, message: 'The email service did not load. Check your internet connection and refresh.' };
+    }
+
+    const subject = isReset
+        ? 'Your CKH Teacher Portal password has been reset'
+        : 'Your CKH Teacher Portal account is ready';
+    const body =
+        `Hello ${toName},\n\n` +
+        (isReset
+            ? `Your CKH International School Teacher Portal password has been reset.\n\n`
+            : `Welcome to CKH International School! Your Teacher Portal account has been created.\n\n`) +
+        `Login email: ${toEmail}\n` +
+        `Temporary password: ${tempPassword}\n\n` +
+        (portalUrl ? `Sign in here: ${portalUrl}\n\n` : '') +
+        `For your security, please change your password after your first login and do not share it with anyone.`;
+
+    const params = {
+        to_name:          toName,
+        to_email:         toEmail,
+        ref_number:       'Teacher Portal',
+        application_type: isReset ? 'Teacher Portal: Password Reset' : 'Teacher Portal: Account Created',
+        subject:          subject,
+        message:          body,
+        extra_details:    'Login details',
+        reply_to:         ADMIN_EMAIL
+    };
+
+    try {
+        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
+        console.log(`[EmailJS] Teacher credentials emailed to: ${toEmail}`);
+        return { success: true };
+    } catch (err) {
+        console.error(`[EmailJS] Failed to email credentials to ${toEmail}:`, err);
+        return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
+    }
+}
+
+/**
  * Emails the applicant (and the parent/guardian, if one was given) about the
  * decision on their admission application. Uses the same EmailJS service and
  * template as the "application received" emails; the decision-specific text

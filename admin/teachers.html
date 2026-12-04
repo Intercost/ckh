@@ -11,6 +11,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+  <script src="../js/emailservice.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
   <style>
     #docViewerFrame { display:none; width:100%; height:58vh; min-height:300px; border:1px solid var(--line); border-radius:6px; background:#fff; }
@@ -262,7 +264,7 @@
       <div class="modal-box">
         <div class="modal-close"><button onclick="closeAddTeacherModal()">✕</button></div>
         <h2>Add a new teacher</h2>
-        <p style="color:var(--ink-soft);font-size:13.5px;margin:-6px 0 16px;">A temporary password is generated automatically. You'll get a WhatsApp link pre-filled with their login details to send yourself.</p>
+        <p style="color:var(--ink-soft);font-size:13.5px;margin:-6px 0 16px;">A temporary password is generated automatically and emailed to the teacher. You'll also get a WhatsApp link pre-filled with their login details.</p>
         <form onsubmit="submitAddTeacher(event)">
           <div class="field">
             <label for="teacherName">Full name</label>
@@ -306,8 +308,12 @@
           <label>Temporary password</label>
           <div class="profile-value" id="credPassword"></div>
         </div>
-        <p style="color:var(--ink-soft);font-size:13px;margin:14px 0;">There's no automatic messaging - tap below to open WhatsApp with the message pre-filled, then hit send yourself.</p>
-        <button class="btn btn-gold full-btn" id="credWhatsAppBtn" onclick="sendCredentialsWhatsApp()">Send credentials on WhatsApp</button>
+        <p style="color:var(--ink-soft);font-size:13px;margin:14px 0 8px;">The temporary password is emailed to the teacher automatically. You can also send it on WhatsApp.</p>
+        <div id="credEmailStatus" style="font-size:13px;margin:0 0 14px;font-weight:600;"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-outline" id="credEmailBtn" onclick="emailCredentials()">Resend email</button>
+          <button class="btn btn-gold" id="credWhatsAppBtn" onclick="sendCredentialsWhatsApp()">Send on WhatsApp</button>
+        </div>
       </div>
     </div>
 
@@ -351,6 +357,36 @@
   let currentUser = null;
 
   let pendingWhatsAppLink = null;
+  let pendingCredentials = null;
+
+  // Emails the teacher their login. Called automatically when the credentials
+  // modal opens, and again by the "Resend email" button.
+  async function emailCredentials() {
+    if (!pendingCredentials) return;
+    const status = document.getElementById('credEmailStatus');
+    const btn = document.getElementById('credEmailBtn');
+    const { user, password, isReset } = pendingCredentials;
+    status.style.color = 'var(--ink-soft)';
+    status.textContent = `Sending email to ${user.email}...`;
+    btn.disabled = true;
+    const result = await sendTeacherCredentialsEmail({
+      toName: user.name,
+      toEmail: user.email,
+      tempPassword: password,
+      portalUrl: new URL('../index.html', window.location.href).href,
+      isReset
+    });
+    btn.disabled = false;
+    // The modal may have been closed or reopened for someone else while sending.
+    if (!pendingCredentials || pendingCredentials.user.email !== user.email) return;
+    if (result.success) {
+      status.style.color = '#15803d';
+      status.textContent = `✓ Email sent to ${user.email}`;
+    } else {
+      status.style.color = '#dc2626';
+      status.textContent = `Email could not be sent: ${result.message || 'unknown error'}. Use Resend email or WhatsApp.`;
+    }
+  }
 
   async function renderTeachers() {
     const teachers = await getAllTeachers();
@@ -441,12 +477,16 @@
     document.getElementById('credEmail').textContent = user.email;
     document.getElementById('credPassword').textContent = password;
     pendingWhatsAppLink = whatsappLink;
+    pendingCredentials = { user, password, isReset: /reset/i.test(title) };
+    document.getElementById('credEmailStatus').textContent = '';
     document.getElementById('credentialsModal').classList.add('open');
+    emailCredentials();
   }
 
   function closeCredentialsModal() {
     document.getElementById('credentialsModal').classList.remove('open');
     pendingWhatsAppLink = null;
+    pendingCredentials = null;
   }
 
   function sendCredentialsWhatsApp() {
