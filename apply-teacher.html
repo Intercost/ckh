@@ -291,6 +291,40 @@
         @keyframes uploadSpin { to { transform: rotate(360deg); } }
         @media (prefers-reduced-motion: reduce) { .upload-progress-bar, .upload-file-item.uploading .upload-file-icon { animation-duration: 3s; } }
 
+        .form-card.has-error {
+            border: 1px solid #c93636;
+            box-shadow: 0 0 0 3px rgba(201, 54, 54, 0.12), 0 10px 25px rgba(0,0,0,0.05);
+        }
+        .field-error {
+            border-color: #c93636 !important;
+            box-shadow: 0 0 0 3px rgba(201, 54, 54, 0.12) !important;
+        }
+        .step-indicator.error .step-circle {
+            background: #c93636;
+            border-color: #c93636;
+            color: #fff;
+        }
+        .step-indicator.error .step-label { color: #a32121; font-weight: 600; }
+        #err-submit {
+            padding: 12px;
+            border: 1px solid #e3a0a0;
+            border-radius: 10px;
+            background: #fff1f1;
+        }
+        .error-edit-card {
+            display: block;
+            width: 100%;
+            margin-top: 10px;
+            padding: 11px 13px;
+            border: 1px solid #c93636;
+            border-radius: 8px;
+            background: #fff;
+            color: #9c2525;
+            text-align: left;
+            font-size: 14px;
+        }
+        .error-edit-card:hover { background: #fff7f7; }
+
         .draft-tools {
             display: flex;
             align-items: center;
@@ -708,7 +742,10 @@
                         <input type="checkbox" id="declaration" required>
                         <label for="declaration">I confirm that all information provided is accurate and that I am authorised to submit this application.</label>
                     </div>
-                    <div class="error-message" id="err-submit"></div>
+                    <div class="error-message" id="err-submit" role="alert" aria-live="assertive">
+                        <div id="err-submit-text"></div>
+                        <div id="err-submit-actions"></div>
+                    </div>
                 </div>
 
                 <div class="btn-container">
@@ -894,8 +931,8 @@
                 }
             }
 
-            applicationForm.addEventListener('input', scheduleDraftSave);
-            applicationForm.addEventListener('change', scheduleDraftSave);
+            applicationForm.addEventListener('input', event => { clearFieldError(event); scheduleDraftSave(); });
+            applicationForm.addEventListener('change', event => { clearFieldError(event); scheduleDraftSave(); });
             document.getElementById('clearDraftBtn').addEventListener('click', async () => {
                 if (!confirm('Clear this saved application and all selected files from this device?')) return;
                 try {
@@ -1028,7 +1065,15 @@
                     }
                 });
                 
-                if (!valid) return;
+                if (!valid) {
+                    currentCard.classList.add('has-error');
+                    const invalidField = currentCard.querySelector(':invalid');
+                    if (invalidField) {
+                        invalidField.classList.add('field-error');
+                        invalidField.setAttribute('aria-invalid', 'true');
+                    }
+                    return;
+                }
 
                 if (currentStep === 5) {
                     if (!formData.docs.cv) {
@@ -1058,6 +1103,73 @@
                     scheduleDraftSave();
                 }
             });
+
+            function getSubmissionErrorTarget(errorMessage) {
+                const message = String(errorMessage || '').toLowerCase();
+                const mappings = [
+                    { pattern: /available_start|availstart|available start|invalid input syntax for type date/, step: 3, field: 'availStart', label: 'Available start date' },
+                    { pattern: /\bdob\b|date of birth/, step: 1, field: 'dob', label: 'Date of birth' },
+                    { pattern: /cert_course|course applying|certificate course/, step: 3, field: 'certCourseId', label: 'Teaching position' },
+                    { pattern: /highest_qualification|institution|field_of_study|years_experience|qualifications/, step: 2, field: 'highestQual', label: 'Qualifications' },
+                    { pattern: /cover_letter|personal statement/, step: 4, field: 'coverLetter', label: 'Personal statement' },
+                    { pattern: /documents|storage|upload/, step: 5, field: 'fileCv', label: 'Documents' },
+                    { pattern: /reference_1|reference_2|reference/, step: 6, field: 'ref1Name', label: 'References' },
+                    { pattern: /email|phone|nationality|gender|city|\bname\b/, step: 1, field: 'fname', label: 'Personal information' }
+                ];
+                return mappings.find(item => item.pattern.test(message)) || null;
+            }
+
+            function goToErrorField(target) {
+                if (!target) return;
+                currentStep = target.step;
+                updateUI();
+                const card = document.getElementById(`step-${target.step}`);
+                const field = document.getElementById(target.field);
+                card.classList.add('has-error');
+                document.getElementById(`indicator-${target.step}`).classList.add('error');
+                if (field) {
+                    field.classList.add('field-error');
+                    field.setAttribute('aria-invalid', 'true');
+                    field.focus({ preventScroll: true });
+                    field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                } else {
+                    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            }
+
+            function showSubmissionError(error) {
+                const message = error && error.message ? error.message : String(error || 'An error occurred during submission.');
+                const box = document.getElementById('err-submit');
+                const text = document.getElementById('err-submit-text');
+                const actions = document.getElementById('err-submit-actions');
+                text.textContent = message;
+                actions.innerHTML = '';
+                const target = getSubmissionErrorTarget(message);
+                if (target) {
+                    const editButton = document.createElement('button');
+                    editButton.type = 'button';
+                    editButton.className = 'error-edit-card';
+                    editButton.textContent = `${target.label} needs attention — click here to edit`;
+                    editButton.addEventListener('click', () => goToErrorField(target));
+                    actions.appendChild(editButton);
+                    document.getElementById(`indicator-${target.step}`).classList.add('error');
+                }
+                box.style.display = 'block';
+                box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+
+            function clearFieldError(event) {
+                const field = event.target;
+                if (!field.classList || !field.classList.contains('field-error')) return;
+                field.classList.remove('field-error');
+                field.removeAttribute('aria-invalid');
+                const card = field.closest('.form-card');
+                if (card) card.classList.remove('has-error');
+                const step = card && card.id.match(/step-(\d+)/);
+                if (step) document.getElementById(`indicator-${step[1]}`).classList.remove('error');
+                const box = document.getElementById('err-submit');
+                box.style.display = 'none';
+            }
 
             function updateUI() {
                 for(let i=1; i<=totalSteps; i++) {
@@ -1155,8 +1267,9 @@
 
             async function submitApplication() {
                 if (!window.sb) {
-                    document.getElementById('err-submit').textContent = "Supabase client not loaded.";
-                    document.getElementById('err-submit').style.display = 'block';
+                    showSubmissionError(new Error('Supabase client not loaded.'));
+                    btnNext.disabled = false;
+                    btnPrev.disabled = false;
                     return;
                 }
 
@@ -1246,8 +1359,7 @@
                 } catch (e) {
                     console.error(e);
                     hideUploadProgress();
-                    document.getElementById('err-submit').textContent = e.message || "An error occurred during submission.";
-                    document.getElementById('err-submit').style.display = 'block';
+                    showSubmissionError(e);
                     btnNext.disabled = false;
                     btnNext.textContent = "Submit Application";
                     btnPrev.disabled = false;
