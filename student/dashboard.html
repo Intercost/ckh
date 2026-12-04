@@ -54,6 +54,10 @@
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z"/><path d="M4 19V5.5"/></svg>
         My Courses
       </a>
+      <a href="timetable.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        Timetable
+      </a>
       <a href="live.html" class="dash-nav-item">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4"/></svg>
         Live Classes
@@ -124,14 +128,14 @@
     <div class="badge-row" id="badgeRow" style="display:none;">
       <span class="pill gold" id="curriculumPill"></span>
       <span class="pill" id="gradePill"></span>
-      <span class="pill">Full-time · Day classes</span>
+      <span class="pill" id="learningTypePill">Full-Time</span>
     </div>
 
     <div class="grid-cards">
       <div class="card span2">
-        <h3>Upcoming lessons <span class="more">Full timetable →</span></h3>
+        <h3>Upcoming lessons <a class="more" href="timetable.html">Full timetable →</a></h3>
         <div id="lessonsList">
-          <p style="color:var(--ink-soft);font-size:13.5px;">No lessons scheduled yet. Your timetable will appear here once you're enrolled.</p>
+          <p style="color:var(--ink-soft);font-size:13.5px;">Your semester lessons will appear here after you open your timetable.</p>
         </div>
       </div>
       <div class="card">
@@ -161,6 +165,17 @@
         </div>
       </div>
     </div>
+
+    <div class="modal-overlay" id="timetableWelcomeModal">
+      <div class="modal-box">
+        <h2>Welcome to your semester</h2>
+        <p style="color:var(--ink-soft);margin:10px 0 20px;">Your semester payment is confirmed. Visit your timetable to see your classes and join online lessons.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <a class="btn btn-gold" href="timetable.html">View my timetable</a>
+          <button type="button" class="btn btn-outline" onclick="dismissTimetableWelcome()">Later</button>
+        </div>
+      </div>
+    </div>
   </main>
 </div>
 
@@ -183,19 +198,66 @@
   }
   function kes(n) { return 'KES ' + Number(n).toLocaleString('en-KE'); }
 
-  // Show the exact deposit calculated from the admin's saved programme fee.
-  async function renderDepositNotice(app) {
+  function dismissTimetableWelcome() {
+    const semester = getCurrentSchoolSemester();
+    localStorage.setItem(`ckh_timetable_welcome_${semester.academicYearStart}_${semester.semester}`, 'dismissed');
+    document.getElementById('timetableWelcomeModal').classList.remove('open');
+  }
+
+  async function renderUpcomingLessons(user, semester) {
+    const list = document.getElementById('lessonsList');
+    const term = semester;
+    const tuition = String(user.learningType || '').toLowerCase() === 'tuition';
+    const [allSlots, allBookings, allCourses] = await Promise.all([
+      getDB('timetable'), getDB('tuition_bookings'), getDB(DB_KEYS.COURSES)
+    ]);
+    const rows = tuition
+      ? allBookings.filter(slot => slot.studentId === user.id && slot.status === 'booked'
+          && slot.academicYearStart === term.academicYearStart && slot.semester === term.semester)
+        .map(slot => ({
+          day: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][slot.dayOfWeek - 1],
+          time: slot.startTime,
+          course: allCourses.find(course => course.id === slot.courseId)
+        }))
+      : allSlots.filter(slot => slot.academicYearStart === term.academicYearStart && slot.semester === term.semester)
+        .map(slot => ({ day: slot.day, time: slot.startTime, course: allCourses.find(course => course.id === slot.courseId) }));
+    rows.sort((a, b) => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].indexOf(a.day)
+      - ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].indexOf(b.day)
+      || String(a.time).localeCompare(String(b.time)));
+    if (!rows.length) {
+      list.innerHTML = `<p style="color:var(--ink-soft);font-size:13.5px;">No lessons booked for ${esc(term.label)} yet. <a href="timetable.html">View timetable and available slots</a>.</p>`;
+      return;
+    }
+    list.innerHTML = '';
+    rows.slice(0, 4).forEach(rowData => {
+      const row = document.createElement('div');
+      row.className = 'list-row';
+      const details = document.createElement('div');
+      const title = document.createElement('div');
+      title.className = 't';
+      title.textContent = rowData.course ? rowData.course.name : 'Scheduled class';
+      const meta = document.createElement('div');
+      meta.className = 'd';
+      meta.textContent = `${rowData.day} · ${String(rowData.time).slice(0, 5)}`;
+      details.append(title, meta);
+      row.appendChild(details);
+      list.appendChild(row);
+    });
+  }
+
+  async function renderSemesterPaymentNotice(app, access) {
     const box = document.getElementById('depositNotice');
-    if (app.depositPaid) {
-      box.innerHTML = `<div style="background:#eaf6ef;border:1px solid #b7dfc6;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">✓ Your admission deposit for <strong>${esc(app.programmeName || 'your programme')}</strong> has been received. Thank you!</div>`;
+    const semester = access.semester;
+    if (access.semesterPaymentPaid) {
+      box.innerHTML = `<div style="background:#eaf6ef;border:1px solid #b7dfc6;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">✓ Your ${esc(getSemesterLabel(semester.academicYearStart, semester.feeSemester))} fee for <strong>${esc(app.programmeName || 'your programme')}</strong> has been confirmed.</div>`;
       box.style.display = 'block';
       return;
     }
-    const [quote, pay] = await Promise.all([getDepositQuote(app), getPaymentSettings()]);
-    const pct = quote.depositPercent;
+    const [quote, pay] = await Promise.all([getSemesterFeeQuote(app, semester.feeSemester), getPaymentSettings()]);
+    const feeTerm = getSemesterLabel(semester.academicYearStart, semester.feeSemester);
     const programmeName = quote.programme ? quote.programme.name : (app.programmeName || 'your programme');
     const amountHtml = quote.hasFee
-      ? `<div style="display:flex;gap:28px;flex-wrap:wrap;margin:10px 0 14px;"><div><div style="font-size:12px;color:var(--ink-soft);">Annual programme fee</div><div style="font-size:16px;font-weight:600;">${kes(quote.annualFee)}</div></div><div><div style="font-size:12px;color:var(--ink-soft);">Deposit due now (${pct}%)</div><div style="font-family:'Fraunces',serif;font-size:26px;font-weight:600;color:#176b3a;">${kes(quote.depositAmount)}</div></div></div>`
+      ? `<div style="display:flex;gap:28px;flex-wrap:wrap;margin:10px 0 14px;"><div><div style="font-size:12px;color:var(--ink-soft);">Annual programme fee</div><div style="font-size:16px;font-weight:600;">${kes(quote.annualFee)}</div></div><div><div style="font-size:12px;color:var(--ink-soft);">${esc(feeTerm)} fee due</div><div style="font-family:'Fraunces',serif;font-size:26px;font-weight:600;color:#176b3a;">${kes(quote.semesterAmount)}</div></div></div>`
       : `<p style="margin:10px 0 14px;">The school has not set an annual fee for this programme yet. Please contact the school to confirm the amount before paying.</p>`;
     const payRows = [];
     if (pay.paybill) payRows.push(['M-Pesa Paybill (business no.)', pay.paybill]);
@@ -203,25 +265,25 @@
     if (pay.bankName) payRows.push(['Bank', pay.bankName]);
     if (pay.accountName) payRows.push(['Account name', pay.accountName]);
     const paypalEmail = pay.paypalEmail || DEFAULT_PAYPAL_EMAIL;
-    const waText = `Hello CKH, I have paid my admission deposit. My reference is ${app.id}. I will share my payment confirmation here.`;
+    const waText = `Hello CKH, I have paid my ${feeTerm} fee. My application reference is ${app.id}. I will share my payment confirmation here.`;
     const emailBody = `Hello CKH Admissions,
 
-I have paid my admission deposit. My application reference is ${app.id}. I will attach or forward my payment confirmation.
+I have paid my ${feeTerm} fee. My application reference is ${app.id}. I will attach or forward my payment confirmation.
 
 Name: ${app.name || ''}`;
     box.innerHTML = `
       <div style="background:#eff9f1;border:1px solid #9bcba8;border-radius:12px;padding:18px 20px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><span aria-label="M-Pesa" style="background:#168a50;color:white;font-weight:800;font-size:12px;letter-spacing:.5px;padding:6px 9px;border-radius:5px;">M-PESA</span><span style="font-family:'Fraunces',serif;font-size:19px;font-weight:600;">Pay your ${pct}% deposit to secure your place</span></div>
-        <div>Congratulations — your admission to <strong>${esc(programmeName)}</strong> (ref. <strong>${esc(app.id)}</strong>) has been approved. Please pay the amount below. Your portal unlocks after the school verifies payment.</div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><span aria-label="M-Pesa" style="background:#168a50;color:white;font-weight:800;font-size:12px;letter-spacing:.5px;padding:6px 9px;border-radius:5px;">M-PESA</span><span style="font-family:'Fraunces',serif;font-size:19px;font-weight:600;">Pay your ${esc(feeTerm)} fee</span></div>
+        <div>Your admission to <strong>${esc(programmeName)}</strong> (ref. <strong>${esc(app.id)}</strong>) is approved. Pay the semester fee below. Your portal unlocks after the school verifies payment.</div>
         ${amountHtml}
         <div style="background:#fff;border:1px solid #b7dfc6;border-radius:10px;padding:12px 14px;"><div style="font-weight:600;margin-bottom:8px;">Pay by M-Pesa or direct bank transfer</div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 18px;">
             ${payRows.map(r => `<div><div style="font-size:12px;color:var(--ink-soft);">${esc(r[0])}</div><div style="font-size:15px;font-weight:600;letter-spacing:.3px;">${esc(r[1])}${r[0] === 'Account number' ? ` <button type="button" class="btn btn-outline btn-sm" style="margin-left:8px;padding:4px 8px;" onclick="copyPaymentAccount()">Copy</button>` : ''}</div></div>`).join('')}
           </div>
-          ${paypalEmail ? `<div style="margin-top:12px;padding-top:12px;border-top:1px dashed #b7dfc6;"><div style="font-weight:600;margin-bottom:8px;">Or pay by PayPal</div><div style="font-size:12px;color:var(--ink-soft);">PayPal email</div><div style="font-size:15px;font-weight:600;letter-spacing:.3px;word-break:break-all;">${esc(paypalEmail)} <button type="button" class="btn btn-outline btn-sm" style="margin-left:8px;padding:4px 8px;" onclick="copyPaypalEmail()">Copy</button></div><div style="margin-top:6px;font-size:12.5px;color:var(--ink-soft);">Put your reference ${esc(app.id)} in the PayPal note, then send the confirmation to the school.</div></div>` : ''}
+          ${paypalEmail ? `<div style="margin-top:12px;padding-top:12px;border-top:1px dashed #b7dfc6;"><div style="font-weight:600;margin-bottom:8px;">Or pay by PayPal</div><div style="font-size:12px;color:var(--ink-soft);">PayPal email</div><div style="font-size:15px;font-weight:600;letter-spacing:.3px;word-break:break-all;">${esc(paypalEmail)} <button type="button" class="btn btn-outline btn-sm" style="margin-left:8px;padding:4px 8px;" onclick="copyPaypalEmail()">Copy</button></div><div style="margin-top:6px;font-size:12.5px;color:var(--ink-soft);">Put your application reference ${esc(app.id)} and semester in the PayPal note, then send confirmation to the school.</div></div>` : ''}
           ${pay.notes ? `<div style="margin-top:10px;font-size:12.5px;color:var(--ink-soft);">${esc(pay.notes)}</div>` : ''}
         </div>
-        <p style="margin:12px 0 8px;">After paying, send your M-Pesa confirmation message or bank transfer reference to the school. The admin will verify it and mark your deposit as paid.</p>
+        <p style="margin:12px 0 8px;">After paying, send your payment confirmation to the school. The admin will verify it and mark this semester as paid.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" href="https://wa.me/254791197950?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">Send reference on WhatsApp</a><a class="btn btn-outline btn-sm" href="mailto:admissions@ckhinternationalschool.com?subject=${encodeURIComponent(`Deposit payment ${app.id}`)}&body=${encodeURIComponent(emailBody)}">Email the school</a></div>
       </div>`;
     box.style.display = 'block';
@@ -281,6 +343,7 @@ Name: ${app.name || ''}`;
     } else {
       document.getElementById('userInfo').textContent = user.role.charAt(0).toUpperCase() + user.role.slice(1) + ' Portal';
     }
+    document.getElementById('learningTypePill').textContent = user.learningType || 'Full-Time';
 
     // Attendance: the old `attendance` table is one school-wide overview row (it
     // used to hold a placeholder 94% / 3 absences), so it must never be shown as
@@ -302,14 +365,20 @@ Name: ${app.name || ''}`;
       banner.textContent = `Your admission application (${latest.id}) ${statusText}. Learning materials will be available after approval and deposit confirmation.`;
       banner.style.display = 'block';
     }
-    if (latest && latest.status === 'approved') await renderDepositNotice(latest);
+    if (latest && latest.status === 'approved') await renderSemesterPaymentNotice(latest, access);
     if (!access.unlocked) {
       learningCards.style.display = 'none';
       document.getElementById('badgeRow').style.display = 'none';
-      if (latest && latest.status === 'approved' && !latest.depositPaid) {
-        banner.textContent = 'Your learning portal will unlock after the school confirms your admission deposit.';
+      if (latest && latest.status === 'approved' && !access.semesterPaymentPaid) {
+        banner.textContent = `Your learning portal will unlock after the school confirms your ${access.semester.label} fee.`;
         banner.style.display = 'block';
       }
+    } else {
+      const welcomeKey = `ckh_timetable_welcome_${access.semester.academicYearStart}_${access.semester.semester}`;
+      if (!localStorage.getItem(welcomeKey)) {
+        document.getElementById('timetableWelcomeModal').classList.add('open');
+      }
+      await renderUpcomingLessons(user, access.semester);
     }
 
   };

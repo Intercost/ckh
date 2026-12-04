@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teaching timetable - CKH Teacher Portal</title>
+  <link rel="stylesheet" href="../css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../js/supabaseClient.js"></script>
+  <script src="../js/db.js"></script>
+  <style>
+    .schedule-controls{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+    .schedule-controls select{min-width:150px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+    .schedule-list{display:flex;flex-direction:column;gap:10px}
+    .schedule-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+    .availability-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+    .availability-day{border:1px solid var(--line);border-radius:10px;padding:12px}
+    .availability-day h3{margin:0 0 10px;font-size:15px}
+    .availability-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .availability-slot{min-height:54px;padding:7px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--navy-900);font-size:12px;cursor:pointer}
+    .availability-slot.open{border-color:#9bcba8;background:#eff9f1}
+    .availability-slot.reserved{border-color:#f0d78c;background:#fff8e6;cursor:not-allowed}
+    .availability-slot:disabled{opacity:1}
+    .schedule-note{margin:0 0 14px;color:var(--ink-soft);font-size:13px}
+    @media(max-width:600px){.schedule-row{align-items:flex-start;flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="mobile-header">
+    <button class="hamburger-btn" onclick="toggleSidebar()" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <div class="mobile-brand"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">CKH Teacher Portal</span></div>
+    <div style="width:40px"></div>
+  </div>
+  <div class="overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+  <div class="dash-shell">
+    <aside class="dash-sidebar" id="sidebar">
+      <div class="dash-brand"><div class="dash-brand-mark"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">CKH Teacher Portal</span></div><button class="sidebar-close-btn" onclick="toggleSidebar()" aria-label="Close menu">×</button></div>
+      <div class="dash-nav-container">
+        <a href="dashboard.html" class="dash-nav-item">Dashboard</a>
+        <a href="courses.html" class="dash-nav-item">My Courses</a>
+        <a href="timetable.html" class="dash-nav-item active">Timetable & availability</a>
+        <a href="live.html" class="dash-nav-item">Live Classes</a>
+      </div>
+      <div class="dash-bottom-section"><div class="dash-user-info"><div class="dash-user-avatar" id="userAvatar">T</div><div class="dash-user-details"><p class="dash-user-name" id="userName">Teacher</p><p class="dash-user-role">Teacher</p></div></div><button class="dash-logout-btn" onclick="logout()">Sign Out</button></div>
+    </aside>
+    <main class="dash-main">
+      <div class="dash-topbar"><div><h1>Teaching timetable</h1><div class="who">Your assigned classes and tuition availability</div></div><a class="exit-link" href="dashboard.html">← Dashboard</a></div>
+      <div id="pageMessage" class="card" role="status" style="display:none;margin-bottom:16px;"></div>
+      <div class="schedule-controls">
+        <label>Academic year <select id="yearSelect" onchange="loadTimetable()"></select></label>
+        <label>Semester <select id="semesterSelect" onchange="loadTimetable()"><option value="fall">Fall (September–January)</option><option value="spring">Spring (February–June)</option><option value="summer">Summer (July–August)</option></select></label>
+      </div>
+      <section class="card" style="margin-bottom:20px">
+        <h2 style="margin-top:0">Scheduled lessons</h2>
+        <div id="scheduleList" class="schedule-list"></div>
+      </section>
+      <section class="card">
+        <h2 style="margin-top:0">Weekly tuition availability</h2>
+        <p class="schedule-note">Mark only the one-hour slots when you are available to teach. Students can book an open slot, including weekends. Existing classes and bookings are protected from conflicts.</p>
+        <div id="availabilityGrid" class="availability-days"></div>
+      </section>
+    </main>
+  </div>
+<script>
+  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const HOURS = Array.from({ length: 8 }, (_, index) => index + 9);
+  let teacher;
+  let courses = [];
+  let timetable = [];
+  let availability = [];
+  let bookings = [];
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function timeText(value) {
+    const hour = Number(String(value).slice(0, 2));
+    const minute = String(value).slice(3, 5) || '00';
+    const end = hour + 1;
+    return `${String(hour).padStart(2, '0')}:${minute}–${String(end).padStart(2, '0')}:${minute}`;
+  }
+  function slotKey(day, time) { return `${day}|${String(time).slice(0, 5)}`; }
+  function selectedTerm() {
+    return {
+      academicYearStart: Number(document.getElementById('yearSelect').value),
+      semester: document.getElementById('semesterSelect').value
+    };
+  }
+  function showMessage(message, isError) {
+    const box = document.getElementById('pageMessage');
+    box.textContent = message;
+    box.style.display = message ? 'block' : 'none';
+    box.style.borderColor = isError ? '#d88' : '';
+  }
+  function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('sidebarOverlay').classList.toggle('open');
+  }
+  async function logout() {
+    await sb.auth.signOut();
+    window.location.href = '../index.html';
+  }
+  function fillTermControls() {
+    const current = getCurrentSchoolSemester();
+    const yearSelect = document.getElementById('yearSelect');
+    yearSelect.innerHTML = Array.from({ length: 5 }, (_, i) => current.academicYearStart + i - 1)
+      .map(year => `<option value="${year}">${year}–${year + 1}</option>`).join('');
+    yearSelect.value = String(current.academicYearStart);
+    document.getElementById('semesterSelect').value = current.semester;
+  }
+  async function loadTimetable() {
+    showMessage('', false);
+    const term = selectedTerm();
+    const results = await Promise.all([
+      getDBResult(DB_KEYS.COURSES), getDBResult('timetable'),
+      getDBResult('teacher_availability'), getDBResult('tuition_bookings')
+    ]);
+    const failed = results.find(result => !result.success);
+    if (failed) {
+      document.getElementById('scheduleList').innerHTML = '';
+      document.getElementById('availabilityGrid').innerHTML = '';
+      showMessage('Could not load the timetable: ' + failed.message, true);
+      return;
+    }
+    const [coursesResult, timetableResult, availabilityResult, bookingsResult] = results;
+    const allCourses = coursesResult.data;
+    const allSlots = timetableResult.data;
+    const allAvailability = availabilityResult.data;
+    const allBookings = bookingsResult.data;
+    courses = allCourses.filter(course => course.teacherId === teacher.id);
+    timetable = allSlots.filter(slot => slot.academicYearStart === term.academicYearStart && slot.semester === term.semester);
+    availability = allAvailability.filter(slot => slot.academicYearStart === term.academicYearStart && slot.semester === term.semester && slot.teacherId === teacher.id);
+    bookings = allBookings.filter(slot => slot.academicYearStart === term.academicYearStart && slot.semester === term.semester && slot.teacherId === teacher.id && slot.status === 'booked');
+    renderSchedule();
+    renderAvailability();
+  }
+  function safeMeetingLink(raw) {
+    try {
+      const url = new URL(raw);
+      return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+    } catch (error) {
+      return '';
+    }
+  }
+  function renderSchedule() {
+    const rows = [];
+    timetable.forEach(slot => {
+      const course = courses.find(item => item.id === slot.courseId);
+      const link = safeMeetingLink((course && course.room) || slot.room || '');
+      rows.push({ day: slot.day, time: slot.startTime, title: course ? course.name : slot.course, link, type: 'Class' });
+    });
+    bookings.forEach(slot => {
+      const course = courses.find(item => item.id === slot.courseId);
+      rows.push({
+        day: DAYS[slot.dayOfWeek - 1],
+        time: slot.startTime,
+        title: course ? `${course.name} · Tuition` : 'Tuition booking',
+        link: safeMeetingLink(course && course.room || ''),
+        type: 'Tuition'
+      });
+    });
+    rows.sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || String(a.time).localeCompare(String(b.time)));
+    const list = document.getElementById('scheduleList');
+    list.innerHTML = rows.length ? rows.map(row => `
+      <div class="schedule-row">
+        <div><strong>${esc(row.day)} · ${esc(timeText(row.time))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(row.title)}</div></div>
+        <div style="display:flex;align-items:center;gap:10px"><span class="tag-soft">${row.type}</span>${row.link ? `<a href="${esc(row.link)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Join class</a>` : ''}</div>
+      </div>`).join('') : '<p class="schedule-note">No classes or bookings for this semester yet.</p>';
+  }
+  function renderAvailability() {
+    const term = selectedTerm();
+    const availableSet = new Set(availability.map(slot => slotKey(slot.dayOfWeek, slot.startTime)));
+    const classSet = new Map(timetable.map(slot => [slotKey(DAYS.indexOf(slot.day) + 1, slot.startTime), slot]));
+    const bookingSet = new Set(bookings.map(slot => slotKey(slot.dayOfWeek, slot.startTime)));
+    document.getElementById('availabilityGrid').innerHTML = DAYS.map((day, dayIndex) => `
+      <div class="availability-day"><h3>${day}</h3><div class="availability-slots">
+        ${HOURS.map(hour => {
+          const time = `${String(hour).padStart(2, '0')}:00`;
+          const key = slotKey(dayIndex + 1, time);
+          const classSlot = classSet.get(key);
+          const booked = bookingSet.has(key);
+          const open = availableSet.has(key);
+          const course = classSlot && courses.find(item => item.id === classSlot.courseId);
+          const label = classSlot ? `Class · ${course ? course.name : classSlot.course}`
+            : booked ? 'Tuition booked'
+            : open ? 'Available · remove'
+            : 'Mark available';
+          return `<button type="button" class="availability-slot ${classSlot || booked ? 'reserved' : open ? 'open' : ''}" ${classSlot || booked ? 'disabled' : ''} onclick="toggleAvailability(${dayIndex + 1},'${time}',${!open})"><strong>${timeText(time)}</strong><br>${esc(label)}</button>`;
+        }).join('')}
+      </div></div>`).join('');
+  }
+  async function toggleAvailability(dayOfWeek, startTime, available) {
+    const term = selectedTerm();
+    const result = await setTeacherAvailability({
+      teacherId: teacher.id,
+      academicYearStart: term.academicYearStart,
+      semester: term.semester,
+      dayOfWeek,
+      startTime
+    }, available);
+    if (!result.success) {
+      showMessage(result.message, true);
+      return;
+    }
+    showMessage(available ? 'Availability saved.' : 'Availability removed.', false);
+    await loadTimetable();
+  }
+  window.onload = async function() {
+    const user = await getCurrentUser();
+    if (!user) { window.location.href = '../index.html'; return; }
+    if (user.role !== 'teacher') {
+      window.location.href = user.role === 'student' ? '../student/dashboard.html' : '../admin/dashboard.html';
+      return;
+    }
+    if (!user.agreementSigned) { window.location.href = 'agreement.html'; return; }
+    teacher = user;
+    document.getElementById('userName').textContent = user.name;
+    document.getElementById('userAvatar').textContent = (user.name || 'T').split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase();
+    fillTermControls();
+    await loadTimetable();
+  };
+</script>
+</body>
+</html>

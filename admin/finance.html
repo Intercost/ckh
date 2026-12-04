@@ -127,7 +127,7 @@
       <h2>Payment details</h2>
     </div>
     <div class="card">
-      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Shown to admitted students on their dashboard, telling them how to pay their deposit.</p>
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Shown to admitted students on their dashboard with instructions for paying the current semester fee.</p>
       <form onsubmit="savePaymentDetails(event)">
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px;">
           <div class="field"><label for="payBank">Bank</label><input id="payBank" type="text" placeholder="e.g. KCB Bank"></div>
@@ -147,10 +147,10 @@
       <h2>Programme fee structure</h2>
     </div>
     <div class="card">
-      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Set the annual fee for each programme and the share of it that admitted students must pay as a deposit (default 50%). Amounts in KES. Current figures are placeholders until the fees are agreed.</p>
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Set the annual fee and the percentage due in Fall. The remaining balance is due in Spring. Amounts in KES; current figures are placeholders until confirmed.</p>
       <div style="overflow-x:auto;">
         <table class="data-table">
-          <thead><tr><th>Programme</th><th>Annual fee (KES)</th><th>Deposit %</th><th>Deposit due</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Programme</th><th>Annual fee (KES)</th><th>Fall share (%)</th><th>Fall fee due</th><th>Actions</th></tr></thead>
           <tbody id="feeStructureRows"></tbody>
         </table>
       </div>
@@ -158,16 +158,21 @@
     </div>
 
     <div class="section-head">
-      <h2>Admission deposits</h2>
+      <h2>Semester fee payments</h2>
     </div>
     <div class="card">
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Confirming a semester payment unlocks the student portal for that semester. Spring is required separately; paying Fall does not unlock Spring.</p>
+      <div class="field" style="max-width:320px;">
+        <label for="semesterPaymentTerm">Semester</label>
+        <select id="semesterPaymentTerm" onchange="renderSemesterPayments()"></select>
+      </div>
       <div style="overflow-x:auto;">
         <table class="data-table">
-          <thead><tr><th>Reference</th><th>Student</th><th>Programme</th><th>Deposit due</th><th>Status</th><th>Actions</th></tr></thead>
-          <tbody id="depositRows"></tbody>
+          <thead><tr><th>Student</th><th>Programme</th><th>Fee due</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="semesterPaymentRows"></tbody>
         </table>
       </div>
-      <div id="depositEmpty" class="empty-state" style="display:none;">No approved admissions yet.</div>
+      <div id="semesterPaymentEmpty" class="empty-state" style="display:none;">No approved student admissions yet.</div>
     </div>
 
     <div class="section-head">
@@ -393,8 +398,8 @@
       tr.innerHTML = `
         <td data-label="Programme"><strong>${feeEsc(p.name)}</strong><div style="font-size:12px;color:var(--ink-soft);">${feeEsc(p.curriculum || '')}</div></td>
         <td data-label="Annual fee (KES)"><input type="number" min="0" step="1000" id="fee_${p.id}" value="${annual}" oninput="refreshDepositCell('${p.id}')" style="width:130px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
-        <td data-label="Deposit %"><input type="number" min="0" max="100" id="pct_${p.id}" value="${pct}" oninput="refreshDepositCell('${p.id}')" style="width:80px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
-        <td data-label="Deposit due" id="due_${p.id}"></td>
+        <td data-label="Fall share (%)"><input type="number" min="0" max="100" id="pct_${p.id}" value="${pct}" oninput="refreshDepositCell('${p.id}')" style="width:80px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
+        <td data-label="Fall fee due" id="due_${p.id}"></td>
         <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="saveFeeRow('${p.id}', this)">Save</button></td>`;
       rows.appendChild(tr);
       refreshDepositCell(p.id);
@@ -415,38 +420,83 @@
     await renderDeposits();
   }
 
-  async function renderDeposits() {
-    const [apps, fees] = await Promise.all([getAdmissionApplications(), getProgrammeFees()]);
-    const feeBy = {};
-    fees.forEach(f => { feeBy[f.programmeId] = f; });
-    const approved = apps.filter(a => a.status === 'approved')
-      .sort((a, b) => (b.reviewedAt || '').localeCompare(a.reviewedAt || ''));
-    const rows = document.getElementById('depositRows');
-    const empty = document.getElementById('depositEmpty');
-    rows.innerHTML = '';
-    if (!approved.length) { empty.style.display = 'block'; return; }
-    empty.style.display = 'none';
-    approved.forEach(a => {
-      const f = feeBy[a.programmeId];
-      const due = f && Number(f.annualFee) > 0 ? 'KES ' + calcDeposit(f.annualFee, f.depositPercent).toLocaleString() : 'Fee not set';
-      const paid = !!a.depositPaid;
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td data-label="Reference">${feeEsc(a.id)}</td>
-        <td data-label="Student">${feeEsc(a.name)}</td>
-        <td data-label="Programme">${feeEsc(a.programmeName || '')}</td>
-        <td data-label="Deposit due">${due}</td>
-        <td data-label="Status"><span class="status-pill ${paid ? 'good' : 'warn'}">${paid ? 'Received' : 'Awaiting deposit'}</span></td>
-        <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="toggleDeposit('${feeEsc(a.id)}', ${paid ? 'false' : 'true'})">${paid ? 'Undo' : 'Mark deposit received'}</button></td>`;
-      rows.appendChild(tr);
-    });
-  }
+    function populateSemesterPaymentTerms() {
+      const current = getCurrentSchoolSemester();
+      const currentPaymentSemester = current.semester === 'summer' ? 'spring' : current.semester;
+      const select = document.getElementById('semesterPaymentTerm');
+      const options = [];
+      for (let year = current.academicYearStart - 1; year <= current.academicYearStart + 3; year++) {
+        ['fall', 'spring'].forEach(semester => {
+          options.push({ value: `${year}:${semester}`, label: getSemesterLabel(year, semester) });
+        });
+      }
+      select.innerHTML = options.map(option =>
+        `<option value="${option.value}">${feeEsc(option.label)}</option>`
+      ).join('');
+      select.value = `${current.academicYearStart}:${currentPaymentSemester}`;
+    }
 
-  async function toggleDeposit(applicationId, paid) {
-    const res = await markDepositPaid(applicationId, paid);
-    if (!res.success) { alert('Could not update: ' + (res.message || 'unknown error')); return; }
-    await renderDeposits();
-  }
+    async function renderSemesterPayments() {
+      const select = document.getElementById('semesterPaymentTerm');
+      const parts = select.value.split(':');
+      const year = Number(parts[0]);
+      const semester = parts[1];
+      const rows = document.getElementById('semesterPaymentRows');
+      const empty = document.getElementById('semesterPaymentEmpty');
+      rows.innerHTML = '';
+      const [apps, fees, payments] = await Promise.all([
+        getAdmissionApplications(),
+        getProgrammeFees(),
+        getDB('semester_fee_payments')
+      ]);
+      const feeByProgramme = {};
+      fees.forEach(fee => { feeByProgramme[fee.programmeId] = fee; });
+      const paymentByStudent = {};
+      payments.forEach(payment => {
+        if (payment.academicYearStart === year && payment.semester === semester) {
+          paymentByStudent[payment.studentId] = payment;
+        }
+      });
+      const approvedByStudent = new Map();
+      apps.filter(app => app.status === 'approved' && app.studentId).forEach(app => {
+        const previous = approvedByStudent.get(app.studentId);
+        if (!previous || (app.submittedAt || '') > (previous.submittedAt || '')) {
+          approvedByStudent.set(app.studentId, app);
+        }
+      });
+      const approved = [...approvedByStudent.values()].sort((a, b) => a.name.localeCompare(b.name));
+      if (!approved.length) { empty.style.display = 'block'; return; }
+      empty.style.display = 'none';
+      approved.forEach(app => {
+        const fee = feeByProgramme[app.programmeId];
+        const annual = fee ? Number(fee.annualFee) || 0 : 0;
+        const fallAmount = annual > 0 ? calcDeposit(annual, fee.depositPercent) : 0;
+        const due = semester === 'fall' ? fallAmount : Math.max(0, annual - fallAmount);
+        const payment = paymentByStudent[app.studentId];
+        const paid = payment && payment.status === 'paid';
+        const amount = payment ? Number(payment.amount) : due;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td data-label="Student">${feeEsc(app.name)}</td>
+          <td data-label="Programme">${feeEsc(app.programmeName || '')}</td>
+          <td data-label="Fee due">${annual > 0 ? 'KES ' + amount.toLocaleString() : 'Fee not set'}</td>
+          <td data-label="Status"><span class="status-pill ${paid ? 'good' : 'warn'}">${paid ? 'Paid' : 'Awaiting payment'}</span></td>
+          <td class="table-actions" data-label="Actions">
+            <button class="btn btn-outline btn-sm" ${annual <= 0 ? 'disabled title="Set the programme fee first"' : ''}
+              onclick="toggleSemesterPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', ${due}, ${paid ? 'true' : 'false'})">
+              ${paid ? 'Undo payment' : 'Mark paid'}
+            </button>
+          </td>`;
+        rows.appendChild(tr);
+      });
+    }
+
+    async function toggleSemesterPayment(studentId, year, semester, amount, paid) {
+      if (!paid && !confirm(`Confirm ${getSemesterLabel(year, semester)} payment?`)) return;
+      const result = await setSemesterFeePayment(studentId, year, semester, amount, !paid);
+      if (!result.success) { alert('Could not update semester payment: ' + result.message); return; }
+      await renderSemesterPayments();
+    }
 
   window.onload = async function() {
     currentUser = await requireAdmin();
@@ -454,7 +504,8 @@
     await renderFinance();
     await renderPaymentDetails();
     await renderFeeStructure();
-    await renderDeposits();
+    populateSemesterPaymentTerms();
+    await renderSemesterPayments();
   };
 
 </script>

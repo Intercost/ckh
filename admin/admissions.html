@@ -414,7 +414,6 @@
         <td data-label="Status"><span class="status-pill ${STATUS_CLASS[a.status] || ''}">${STATUS_LABEL[a.status] || a.status}</span></td>
         <td class="table-actions" data-label="Actions"><div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-outline btn-sm" onclick="openApplicationModal('${a.id}')">View</button>
-          ${a.status === 'approved' && !a.depositPaid ? `<button class="btn btn-gold btn-sm" onclick="confirmAdmissionDeposit('${a.id}')">Mark as paid</button>` : ''}
         </div></td>
       </tr>`).join('');
   }
@@ -473,9 +472,7 @@
     const depositStatus = document.getElementById('depositAdminStatus');
     if (application.status === 'approved') {
       depositStatus.style.display = 'block';
-      depositStatus.innerHTML = application.depositPaid
-        ? '<span style="color:#1d7a46;font-weight:600;">Deposit confirmed and portal unlocked.</span>'
-        : `<button class="btn btn-gold btn-sm" onclick="confirmAdmissionDeposit('${application.id}')">Mark deposit as paid</button>`;
+      depositStatus.innerHTML = '<span style="color:var(--ink-soft);">Semester payment confirmation and portal access are managed under Finance.</span>';
     } else {
       depositStatus.style.display = 'none';
       depositStatus.innerHTML = '';
@@ -524,14 +521,6 @@
   await renderApplications();
   await renderProgrammes();
   showCredentials(app, describeEmailResult(emailRes, 'Approval'));
-  }
-
-  async function confirmAdmissionDeposit(applicationId) {
-    if (!confirm('Confirm that the deposit has been received and unlock this student portal?')) return;
-    const result = await markDepositPaid(applicationId, true);
-    if (!result.success) { alert(result.message || 'Could not update the deposit status.'); return; }
-    document.getElementById('depositAdminStatus').innerHTML = '<span style="color:#1d7a46;font-weight:600;">Deposit confirmed and portal unlocked.</span>';
-    await renderApplications();
   }
 
   async function handleReject() {

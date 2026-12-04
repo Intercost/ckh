@@ -1178,7 +1178,14 @@
                     const { data: signUpData, error: signUpError } = await sb.auth.signUp({
                         email:    easyData.studentEmail,
                         password: easyData.password,
-                        options:  { data: { role: 'student', name: easyData.name, phone: easyData.phone } }
+                        options:  { data: {
+                            role: 'student',
+                            name: easyData.name,
+                            phone: easyData.phone,
+                            grade: easyData.grade,
+                            curriculum: easyData.curriculum,
+                            learning_type: easyData.learningType
+                        } }
                     });
 
                     if (signUpError) {
@@ -1203,6 +1210,7 @@
                         gender:          easyData.gender,
                         level:           easyData.grade,
                         curriculum:      easyData.curriculum,
+                        learning_type:   easyData.learningType,
                         notes:           `${typeLabel} application. Learning type: ${typeLabel}.${easyData.parentEmail ? ' Parent email: ' + easyData.parentEmail : ''}`,
                         status:          'pending',
                         programme_name:  typeLabel,

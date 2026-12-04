@@ -201,6 +201,10 @@
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z"/><path d="M4 19V5.5"/></svg>
         My Courses
       </a>
+      <a href="timetable.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        Timetable
+      </a>
       <a href="live.html" class="dash-nav-item active">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4"/></svg>
         Live Classes
@@ -441,12 +445,12 @@
         pending: 'Your live class schedule will appear here once your admission has been approved.',
         more_info: 'Your admission needs more information before you can access live classes. Please check your email.',
         rejected: 'Your admission application was not successful, so live classes are not available. Please contact the school office.'
-      }[latest.status] || 'Your live class schedule will appear here once your admission has been approved.';
+      }[latest && latest.status] || 'Your admission must be approved and the current semester fee confirmed before live classes are available.';
       banner.textContent = latest && latest.status === 'approved'
-        ? 'Live classes will appear after the school confirms your admission deposit.'
+        ? `Live classes will appear after the school confirms your ${access.semester.label} fee.`
         : liveMsg;
       banner.style.display = 'block';
-      document.getElementById('liveClassesContainer').innerHTML = `<div class="empty-state"><div class="es-icon">📹</div><p>Live classes will be available after your admission is approved and the deposit is confirmed.</p></div>`;
+      document.getElementById('liveClassesContainer').innerHTML = `<div class="empty-state"><div class="es-icon">📹</div><p>Live classes will be available after your admission is approved and the current semester fee is confirmed.</p></div>`;
       return;
     }
 

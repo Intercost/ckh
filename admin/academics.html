@@ -130,7 +130,7 @@
     <div class="card">
       <div style="overflow-x:auto;">
         <table class="data-table">
-          <thead><tr><th>Day</th><th>Time</th><th>Subject</th><th>Online link / Notes</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Semester</th><th>Day</th><th>Time</th><th>Subject / teacher</th><th>Actions</th></tr></thead>
           <tbody id="timetableRows"></tbody>
         </table>
       </div>
@@ -192,6 +192,7 @@
             <label for="subjectRoom">Online link / Notes</label>
             <input id="subjectRoom" type="text" placeholder="e.g. https://meet.google.com/xyz or Zoom link">
           </div>
+          <div id="subjectError" class="error-message"></div>
           <button type="submit" id="subjectSubmitBtn" class="btn btn-gold full-btn">Add subject</button>
         </form>
       </div>
@@ -216,16 +217,26 @@
           </div>
           <div class="field">
             <label for="slotTime">Time</label>
-            <input id="slotTime" type="text" placeholder="e.g. 09:15 - 10:15" required>
+            <select id="slotTime" required></select>
+          </div>
+          <div class="field">
+            <label for="slotSemester">Semester</label>
+            <select id="slotSemester">
+              <option value="fall">Fall (September–January)</option>
+              <option value="spring">Spring (February–June)</option>
+              <option value="summer">Summer (July–August)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="slotYear">Academic year</label>
+            <select id="slotYear" required></select>
           </div>
           <div class="field">
             <label for="slotCourse">Subject</label>
             <select id="slotCourse"></select>
           </div>
-          <div class="field">
-            <label for="slotLink">Online link / Notes (optional)</label>
-            <input id="slotLink" type="text" placeholder="e.g. https://meet.google.com/xyz">
-          </div>
+          <div id="slotError" class="error-message"></div>
+          <p style="font-size:12.5px;color:var(--ink-soft);">Each class is one hour. Select a subject with an assigned teacher; the course’s online meeting link will be used for the class.</p>
           <button type="submit" id="slotSubmitBtn" class="btn btn-gold full-btn">Add slot</button>
         </form>
       </div>
@@ -331,7 +342,7 @@
   async function populateTeacherSelect() {
     const teachers = await getAllTeachers();
     const select = document.getElementById('subjectTeacher');
-    select.innerHTML = '<option value="">Unassigned</option>' + teachers.map(t => `<option value="${t.name}">${t.name}</option>`).join('');
+    select.innerHTML = '<option value="">Unassigned</option>' + teachers.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
   }
 
   async function openSubjectModal(editId) {
@@ -339,6 +350,7 @@
     const form = document.querySelector('#subjectModal form');
     form.reset();
     document.getElementById('subjectEditId').value = '';
+    document.getElementById('subjectError').textContent = '';
     if (editId) {
       const course = (await getDB(DB_KEYS.COURSES) || []).find(c => c.id === editId);
       if (course) {
@@ -346,7 +358,7 @@
         document.getElementById('subjectSubmitBtn').textContent = 'Save changes';
         document.getElementById('subjectEditId').value = editId;
         document.getElementById('subjectName').value = course.name || '';
-        document.getElementById('subjectTeacher').value = course.teacher || '';
+        document.getElementById('subjectTeacher').value = course.teacherId || '';
         document.getElementById('subjectCurriculum').value = course.curriculum || '';
         document.getElementById('subjectGrade').value = course.grade || '';
         document.getElementById('subjectRoom').value = course.room || '';
@@ -363,14 +375,20 @@
     e.preventDefault();
     const editId = document.getElementById('subjectEditId').value;
     const name = document.getElementById('subjectName').value.trim();
-    const teacher = document.getElementById('subjectTeacher').value;
+    const teacherSelect = document.getElementById('subjectTeacher');
+    const teacherId = teacherSelect.value || null;
+    const teacher = teacherId ? teacherSelect.selectedOptions[0].textContent : '';
     const room = document.getElementById('subjectRoom').value.trim();
     const curriculum = document.getElementById('subjectCurriculum').value.trim();
     const grade = document.getElementById('subjectGrade').value.trim();
-    if (editId) {
-      await updateInList(DB_KEYS.COURSES, c => c.id === editId, { name, teacher, room, curriculum, grade });
-    } else {
-      await addToList(DB_KEYS.COURSES, { id: 'course_' + Date.now(), name, teacher, room, curriculum, grade, materials: [] });
+    const payload = { name, teacher, teacherId, room, curriculum, grade };
+    const request = editId
+      ? sb.from('courses').update(rowToSnake(payload)).eq('id', editId)
+      : sb.from('courses').insert(rowToSnake({ ...payload, materials: [] }));
+    const { error } = await request;
+    if (error) {
+      document.getElementById('subjectError').textContent = error.message;
+      return false;
     }
     closeSubjectModal();
     e.target.reset();
@@ -380,25 +398,37 @@
   }
 
   async function removeSubject(courseId) {
-    if (!confirm('Remove this subject? This will not remove it from the timetable automatically.')) return;
-    await removeFromList(DB_KEYS.COURSES, c => c.id === courseId);
+    if (!confirm('Remove this subject? Its timetable slots, enrollments, and tuition bookings will also be deleted.')) return;
+    const { error } = await sb.from('courses').delete().eq('id', courseId);
+    if (error) { alert('Could not remove the subject: ' + error.message); return; }
     await renderSubjects();
+    await renderTimetable();
   }
 
   async function renderTimetable() {
     const slots = await getDB(TIMETABLE_KEY) || [];
+    const courses = await getDB(DB_KEYS.COURSES) || [];
     const rows = document.getElementById('timetableRows');
     const empty = document.getElementById('timetableEmpty');
     rows.innerHTML = '';
-    if (slots.length === 0) {
+    const managedSlots = slots.filter(slot => slot.courseId && slot.startTime && slot.semester);
+    if (managedSlots.length === 0) {
       empty.style.display = 'block';
       return;
     }
     empty.style.display = 'none';
     const dayOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-    slots.slice().sort((a, b) => dayOrder.indexOf(a.day) - dayOrder.indexOf(b.day) || a.time.localeCompare(b.time)).forEach(s => {
+    managedSlots.slice().sort((a, b) =>
+      a.academicYearStart - b.academicYearStart
+      || a.semester.localeCompare(b.semester)
+      || dayOrder.indexOf(a.day) - dayOrder.indexOf(b.day)
+      || a.startTime.localeCompare(b.startTime)
+    ).forEach(s => {
+      const course = courses.find(item => item.id === s.courseId);
+      const start = String(s.startTime).slice(0, 5);
+      const end = String(Number(start.slice(0, 2)) + 1).padStart(2, '0') + start.slice(2);
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td data-label="Day">${s.day}</td><td data-label="Time">${s.time}</td><td data-label="Subject">${s.course}</td><td data-label="Online link / Notes">${s.room ? `<a href="${s.room}" target="_blank" style="color:var(--gold-600);word-break:break-all;">${s.room}</a>` : '-'}</td>
+      tr.innerHTML = `<td data-label="Semester">${getSemesterLabel(s.academicYearStart, s.semester)}</td><td data-label="Day">${s.day}</td><td data-label="Time">${start}–${end}</td><td data-label="Subject / teacher">${course ? course.name : s.course}<div style="font-size:12px;color:var(--ink-soft);">${course ? course.teacher || 'Teacher not assigned' : ''}</div></td>
         <td class="table-actions" data-label="Actions">
           <div style="display:flex;gap:8px;">
             <button class="btn btn-outline btn-sm icon-btn" onclick="openTimetableModal('${s.id}')" title="Edit" aria-label="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
@@ -411,14 +441,35 @@
 
   async function populateCourseSelectForTimetable() {
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    document.getElementById('slotCourse').innerHTML = courses.map(c => `<option value="${c.name}" data-room="${c.room || ''}">${c.name}</option>`).join('');
+    document.getElementById('slotCourse').innerHTML = courses
+      .filter(course => course.teacherId)
+      .map(course => `<option value="${course.id}">${course.name} — ${course.teacher}</option>`).join('');
+  }
+
+  function populateTimetableOptions() {
+    document.getElementById('slotTime').innerHTML = Array.from({ length: 8 }, (_, index) => {
+      const hour = index + 9;
+      const value = String(hour).padStart(2, '0') + ':00';
+      const next = String(hour + 1).padStart(2, '0') + ':00';
+      return `<option value="${value}">${value}–${next}</option>`;
+    }).join('');
+    const current = getCurrentSchoolSemester();
+    document.getElementById('slotYear').innerHTML = Array.from({ length: 5 }, (_, index) => current.academicYearStart + index - 1)
+      .map(year => `<option value="${year}">${year}–${year + 1}</option>`).join('');
+    document.getElementById('slotYear').value = String(current.academicYearStart);
+    document.getElementById('slotSemester').value = current.semester;
   }
 
   async function openTimetableModal(editId) {
     await populateCourseSelectForTimetable();
+    populateTimetableOptions();
     const form = document.querySelector('#timetableModal form');
     form.reset();
     document.getElementById('slotEditId').value = '';
+    document.getElementById('slotError').textContent = '';
+    const current = getCurrentSchoolSemester();
+    document.getElementById('slotYear').value = String(current.academicYearStart);
+    document.getElementById('slotSemester').value = current.semester;
     if (editId) {
       const slot = (await getDB(TIMETABLE_KEY) || []).find(s => s.id === editId);
       if (slot) {
@@ -426,13 +477,15 @@
         document.getElementById('slotSubmitBtn').textContent = 'Save changes';
         document.getElementById('slotEditId').value = editId;
         document.getElementById('slotDay').value = slot.day || 'Monday';
-        document.getElementById('slotTime').value = slot.time || '';
-        document.getElementById('slotCourse').value = slot.course || '';
-        document.getElementById('slotLink').value = slot.room || '';
+        document.getElementById('slotTime').value = String(slot.startTime || '').slice(0, 5);
+        document.getElementById('slotSemester').value = slot.semester || 'fall';
+        document.getElementById('slotYear').value = String(slot.academicYearStart || current.academicYearStart);
+        document.getElementById('slotCourse').value = slot.courseId || '';
       }
     } else {
       document.getElementById('timetableModalTitle').textContent = 'Add timetable slot';
-      document.getElementById('slotSubmitBtn').textContent = 'Add slot';
+      document.getElementById('timetableModalTitle').textContent = 'Schedule a class';
+      document.getElementById('slotSubmitBtn').textContent = 'Add class';
     }
     document.getElementById('timetableModal').classList.add('open');
   }
@@ -442,13 +495,30 @@
     e.preventDefault();
     const editId = document.getElementById('slotEditId').value;
     const day = document.getElementById('slotDay').value;
-    const time = document.getElementById('slotTime').value.trim();
-    const course = document.getElementById('slotCourse').value;
-    const room = document.getElementById('slotLink').value.trim();
-    if (editId) {
-      await updateInList(TIMETABLE_KEY, s => s.id === editId, { day, time, course, room });
-    } else {
-      await addToList(TIMETABLE_KEY, { id: 'slot_' + Date.now(), day, time, course, room });
+    const startTime = document.getElementById('slotTime').value;
+    const courseId = document.getElementById('slotCourse').value;
+    const course = (await getDB(DB_KEYS.COURSES) || []).find(item => item.id === courseId);
+    const error = document.getElementById('slotError');
+    error.textContent = '';
+    if (!course || !course.teacherId) {
+      error.textContent = 'Choose a course with an assigned teacher.';
+      return false;
+    }
+    const result = await saveMasterTimetableSlot({
+      day,
+      time: '',
+      course: course.name,
+      courseId,
+      teacherId: course.teacherId,
+      room: course.room || null,
+      academicYearStart: Number(document.getElementById('slotYear').value),
+      semester: document.getElementById('slotSemester').value,
+      startTime,
+      durationMinutes: 60
+    }, editId || null);
+    if (!result.success) {
+      error.textContent = result.message;
+      return false;
     }
     closeTimetableModal();
     e.target.reset();
@@ -457,7 +527,9 @@
   }
 
   async function removeTimetableSlot(slotId) {
-    await removeFromList(TIMETABLE_KEY, s => s.id === slotId);
+    if (!confirm('Remove this class from the timetable?')) return;
+    const { error } = await sb.from('timetable').delete().eq('id', slotId);
+    if (error) { alert('Could not remove this class: ' + error.message); return; }
     await renderTimetable();
   }
 

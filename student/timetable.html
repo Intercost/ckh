@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My timetable - CKH Student Portal</title>
+  <link rel="stylesheet" href="../css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../js/supabaseClient.js"></script>
+  <script src="../js/db.js"></script>
+  <style>
+    .schedule-controls{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:16px}
+    .schedule-controls label{display:flex;flex-direction:column;gap:6px;color:var(--ink-soft);font-size:13px}
+    .schedule-controls select{min-width:220px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--navy-900)}
+    .schedule-list{display:flex;flex-direction:column;gap:10px}
+    .schedule-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+    .slot-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+    .slot-card{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:10px;padding:12px}
+    .schedule-note{margin:0;color:var(--ink-soft);font-size:13px}
+    @media(max-width:600px){.schedule-row{align-items:flex-start;flex-direction:column}.slot-card{align-items:flex-start;flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="mobile-header">
+    <button class="hamburger-btn" onclick="toggleSidebar()" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <div class="mobile-brand"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">CKH Student Portal</span></div>
+    <div style="width:40px"></div>
+  </div>
+  <div class="overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+  <div class="dash-shell">
+    <aside class="dash-sidebar" id="sidebar">
+      <div class="dash-brand"><div class="dash-brand-mark"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">CKH Student Portal</span></div><button class="sidebar-close-btn" onclick="toggleSidebar()" aria-label="Close menu">×</button></div>
+      <div class="dash-nav-container">
+        <a href="dashboard.html" class="dash-nav-item">Dashboard</a>
+        <a href="courses.html" class="dash-nav-item">My Courses</a>
+        <a href="timetable.html" class="dash-nav-item active">Timetable</a>
+        <a href="live.html" class="dash-nav-item">Live Classes</a>
+      </div>
+      <div class="dash-bottom-section"><div class="dash-user-info"><div class="dash-user-avatar" id="userAvatar">S</div><div class="dash-user-details"><p class="dash-user-name" id="userName">Student</p><p class="dash-user-role">Student</p></div></div><button class="dash-logout-btn" onclick="logout()">Sign Out</button></div>
+    </aside>
+    <main class="dash-main">
+      <div class="dash-topbar"><div><h1>My timetable</h1><div class="who" id="termLabel">Classes and lessons for this semester</div></div><a class="exit-link" href="dashboard.html">← Dashboard</a></div>
+      <div id="pageMessage" class="card" role="status" style="display:none;margin-bottom:16px;"></div>
+      <div id="lockedNotice" class="card" style="display:none;margin-bottom:18px;"></div>
+      <section id="scheduleSection" class="card" style="margin-bottom:20px">
+        <h2 style="margin-top:0">Scheduled classes</h2>
+        <p id="scheduleIntro" class="schedule-note" style="margin-bottom:14px"></p>
+        <div id="scheduleList" class="schedule-list"></div>
+      </section>
+      <section id="bookingSection" class="card" style="display:none;margin-bottom:20px">
+        <h2 style="margin-top:0">Book a tuition lesson</h2>
+        <p class="schedule-note" style="margin-bottom:14px">Choose a subject and an open one-hour slot. A booking repeats weekly for the selected semester. Only teacher-approved availability is shown; weekends are included when offered.</p>
+        <div class="schedule-controls"><label for="courseSelect">Subject</label><select id="courseSelect" onchange="renderOpenSlots()"></select></div>
+        <div id="openSlots" class="slot-list"></div>
+      </section>
+      <section id="bookingsSection" class="card" style="display:none">
+        <h2 style="margin-top:0">My tuition bookings</h2>
+        <div id="bookingList" class="schedule-list"></div>
+      </section>
+    </main>
+  </div>
+<script>
+  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  let student;
+  let term;
+  let access;
+  let courses = [];
+  let timetable = [];
+  let availability = [];
+  let busySlots = [];
+  let bookingSlotsError = '';
+  let myBookings = [];
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function timeText(value) {
+    const hour = Number(String(value).slice(0, 2));
+    const minute = String(value).slice(3, 5) || '00';
+    return `${String(hour).padStart(2, '0')}:${minute}–${String(hour + 1).padStart(2, '0')}:${minute}`;
+  }
+  function dayTimeKey(day, time) { return `${day}|${String(time).slice(0, 5)}`; }
+  function labelsMatch(left, right) {
+    const normalize = value => String(value || '').toLowerCase()
+      .replace(/\b(year|grade|class|level)\b/g, ' ')
+      .replace(/[^a-z0-9]/g, '');
+    const a = normalize(left), b = normalize(right);
+    return !!a && !!b && (a === b || (!/\d/.test(a) && !/\d/.test(b) && (a.includes(b) || b.includes(a))));
+  }
+  function safeMeetingLink(raw) {
+    try {
+      const url = new URL(raw);
+      return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+    } catch (error) {
+      return '';
+    }
+  }
+  function showMessage(message, isError) {
+    const box = document.getElementById('pageMessage');
+    box.textContent = message;
+    box.style.display = message ? 'block' : 'none';
+    box.style.borderColor = isError ? '#d88' : '';
+  }
+  function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('sidebarOverlay').classList.toggle('open');
+  }
+  async function logout() {
+    await sb.auth.signOut();
+    window.location.href = '../index.html';
+  }
+  function renderScheduledClasses() {
+    const rows = timetable.map(slot => {
+      const course = courses.find(item => item.id === slot.courseId);
+      const link = safeMeetingLink((course && course.room) || slot.room || '');
+      return { day: slot.day, time: slot.startTime, title: course ? course.name : slot.course, teacher: course ? course.teacher : '', link };
+    }).sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || String(a.time).localeCompare(String(b.time)));
+    document.getElementById('scheduleList').innerHTML = rows.length ? rows.map(row => `
+      <div class="schedule-row">
+        <div><strong>${esc(row.day)} · ${esc(timeText(row.time))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(row.title)}${row.teacher ? ` · ${esc(row.teacher)}` : ''}</div></div>
+        ${row.link ? `<a href="${esc(row.link)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Join class</a>` : ''}
+      </div>`).join('') : '<p class="schedule-note">No classes are scheduled for your subjects yet.</p>';
+  }
+  function renderBookings() {
+    const rows = myBookings.slice().sort((a, b) => a.dayOfWeek - b.dayOfWeek || String(a.startTime).localeCompare(String(b.startTime)));
+    document.getElementById('bookingList').innerHTML = rows.length ? rows.map(booking => {
+      const course = courses.find(item => item.id === booking.courseId);
+      const teacher = course ? course.teacher : 'Assigned teacher';
+      const link = safeMeetingLink(course && course.room || '');
+      return `<div class="schedule-row">
+        <div><strong>${DAYS[booking.dayOfWeek - 1]} · ${esc(timeText(booking.startTime))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(course ? course.name : 'Tuition lesson')} · ${esc(teacher)}</div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer" class="btn btn-gold btn-sm">Join class</a>` : ''}<button type="button" class="btn btn-outline btn-sm" onclick="cancelBooking('${esc(booking.id)}')">Cancel booking</button></div>
+      </div>`;
+    }).join('') : '<p class="schedule-note">You have no tuition lessons booked for this semester.</p>';
+  }
+  function renderOpenSlots() {
+    const select = document.getElementById('courseSelect');
+    const course = courses.find(item => item.id === select.value);
+    const container = document.getElementById('openSlots');
+    if (bookingSlotsError) {
+      container.innerHTML = '<p class="schedule-note">Booking availability could not be verified. Please reload or contact the school before booking.</p>';
+      return;
+    }
+    if (!course || !course.teacherId) {
+      container.innerHTML = '<p class="schedule-note">No teacher-assigned subjects are available for booking.</p>';
+      return;
+    }
+    const classSlots = new Set(timetable
+      .filter(slot => slot.teacherId === course.teacherId)
+      .map(slot => dayTimeKey(DAYS.indexOf(slot.day) + 1, slot.startTime)));
+    const booked = new Set(busySlots
+      .filter(slot => slot.teacherId === course.teacherId)
+      .map(slot => dayTimeKey(slot.dayOfWeek, slot.startTime)));
+    const slots = availability
+      .filter(slot => slot.teacherId === course.teacherId)
+      .filter(slot => !classSlots.has(dayTimeKey(slot.dayOfWeek, slot.startTime)))
+      .filter(slot => !booked.has(dayTimeKey(slot.dayOfWeek, slot.startTime)))
+      .sort((a, b) => a.dayOfWeek - b.dayOfWeek || String(a.startTime).localeCompare(String(b.startTime)));
+    container.innerHTML = slots.length ? slots.map(slot => `
+      <div class="slot-card">
+        <div><strong>${DAYS[slot.dayOfWeek - 1]} · ${esc(timeText(slot.startTime))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(course.name)} · ${esc(course.teacher)}</div></div>
+        <button type="button" class="btn btn-gold btn-sm" onclick="bookSlot('${esc(course.id)}','${esc(course.teacherId)}',${slot.dayOfWeek},'${esc(String(slot.startTime).slice(0, 5))}')">Book</button>
+      </div>`).join('') : '<p class="schedule-note">No open teacher slots for this subject right now. Please check again later.</p>';
+  }
+  async function bookSlot(courseId, teacherId, dayOfWeek, startTime) {
+    const result = await createTuitionBooking({
+      studentId: student.id,
+      teacherId,
+      courseId,
+      academicYearStart: term.academicYearStart,
+      semester: term.semester,
+      dayOfWeek,
+      startTime: `${startTime}:00`,
+      status: 'booked'
+    });
+    if (!result.success) {
+      showMessage(result.message, true);
+      return;
+    }
+    showMessage('Your weekly tuition slot is booked.', false);
+    await loadScheduleData();
+  }
+  async function cancelBooking(bookingId) {
+    if (!confirm('Cancel this weekly tuition booking?')) return;
+    const result = await cancelTuitionBooking(bookingId);
+    if (!result.success) {
+      showMessage(result.message, true);
+      return;
+    }
+    showMessage('Your tuition booking was cancelled.', false);
+    await loadScheduleData();
+  }
+  async function loadScheduleData() {
+    showMessage('', false);
+    const results = await Promise.all([
+      getDBResult(DB_KEYS.COURSES), getDBResult('timetable'),
+      getDBResult('teacher_availability'), getDBResult('tuition_bookings')
+    ]);
+    const failed = results.find(result => !result.success);
+    if (failed) {
+      document.getElementById('scheduleList').innerHTML = '';
+      document.getElementById('bookingList').innerHTML = '';
+      document.getElementById('openSlots').innerHTML = '';
+      showMessage('Could not load your timetable: ' + failed.message, true);
+      return;
+    }
+    const [coursesResult, timetableResult, availabilityResult, bookingsResult] = results;
+    const allCourses = coursesResult.data;
+    const allTimetable = timetableResult.data;
+    const allAvailability = availabilityResult.data;
+    const allBookings = bookingsResult.data;
+    courses = allCourses.filter(course =>
+      labelsMatch(course.curriculum, student.curriculum) && labelsMatch(course.grade, student.grade)
+    );
+    timetable = allTimetable.filter(slot =>
+      slot.academicYearStart === term.academicYearStart && slot.semester === term.semester
+    );
+    availability = allAvailability.filter(slot =>
+      slot.academicYearStart === term.academicYearStart && slot.semester === term.semester
+    );
+    myBookings = allBookings.filter(slot =>
+      slot.academicYearStart === term.academicYearStart && slot.semester === term.semester
+        && slot.studentId === student.id && slot.status === 'booked'
+    );
+    busySlots = [];
+    bookingSlotsError = '';
+    if (student.learningType && student.learningType.toLowerCase() === 'tuition') {
+      const result = await getStudentBookedTuitionSlots(term.academicYearStart, term.semester);
+      if (!result.success) {
+        bookingSlotsError = result.message;
+        showMessage(result.message, true);
+      }
+      else busySlots = result.slots;
+    }
+    renderScheduledClasses();
+    renderBookings();
+    renderOpenSlots();
+  }
+  async function init() {
+    student = await getCurrentUser();
+    if (!student) { window.location.href = '../index.html'; return; }
+    if (student.role !== 'student') {
+      window.location.href = student.role === 'teacher' ? '../teacher/dashboard.html' : '../admin/dashboard.html';
+      return;
+    }
+    document.getElementById('userName').textContent = student.name;
+    document.getElementById('userAvatar').textContent = (student.name || 'S').split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase();
+    access = await getMyAdmissionAccess(student);
+    term = access.semester;
+    document.getElementById('termLabel').textContent = `${term.label} · Classes run 9:00 AM–5:00 PM`;
+    if (!access.unlocked) {
+      document.getElementById('scheduleSection').style.display = 'none';
+      document.getElementById('bookingSection').style.display = 'none';
+      document.getElementById('bookingsSection').style.display = 'none';
+      const notice = document.getElementById('lockedNotice');
+      notice.style.display = 'block';
+      notice.innerHTML = access.latest && access.latest.status === 'approved'
+        ? `<p>Your timetable and lessons unlock after the school confirms your ${esc(term.label)} fee.</p><a class="btn btn-gold btn-sm" href="dashboard.html">View payment details</a>`
+        : '<p>Your timetable will be available after your admission is approved and the semester fee is confirmed.</p>';
+      return;
+    }
+    const tuition = String(student.learningType || '').toLowerCase() === 'tuition';
+    document.getElementById('scheduleIntro').textContent = tuition
+      ? 'This shows the school timetable for subjects matching your grade and curriculum. Choose your own available weekly slot below.'
+      : 'Your enrolled full-time classes for this semester.';
+    if (tuition) {
+      document.getElementById('bookingSection').style.display = 'block';
+      document.getElementById('bookingsSection').style.display = 'block';
+    }
+    await loadScheduleData();
+    if (tuition) {
+      const selectableCourses = courses.filter(course => course.teacherId);
+      const select = document.getElementById('courseSelect');
+      select.innerHTML = selectableCourses.length
+        ? selectableCourses.map(course => `<option value="${esc(course.id)}">${esc(course.name)} — ${esc(course.teacher || 'Assigned teacher')}</option>`).join('')
+        : '<option value="">No teacher-assigned subject</option>';
+      renderOpenSlots();
+    }
+  }
+  window.onload = init;
+</script>
+</body>
+</html>

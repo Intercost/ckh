@@ -38,6 +38,17 @@ const TEXT_ID_TABLES = new Set(['admissions', 'teacher_applications']);
 function camelToSnake(s) {
   return s.replace(/[A-Z]/g, m => '_' + m.toLowerCase());
 }
+
+async function getSemesterFeeQuote(application, semester) {
+  const quote = await getDepositQuote(application);
+  const firstSemesterAmount = quote.depositAmount;
+  return {
+    ...quote,
+    semesterAmount: semester === 'fall'
+      ? firstSemesterAmount
+      : Math.max(0, quote.annualFee - firstSemesterAmount)
+  };
+}
 function snakeToCamel(s) {
   return s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
 }
@@ -65,13 +76,19 @@ function rowToSnake(obj) {
 // to see). `attendance` is a special case: it's a single overview row,
 // so this returns that object directly instead of an array.
 async function getDB(table) {
-  const { data, error } = await sb.from(table).select('*');
-  if (error) {
-    console.error('getDB error:', table, error.message);
+  const result = await getDBResult(table);
+  if (!result.success) {
+    console.error('getDB error:', table, result.message);
     return table === 'attendance' ? null : [];
   }
-  const rows = (data || []).map(rowToCamel);
+  const rows = result.data;
   return table === 'attendance' ? (rows[0] || null) : rows;
+}
+
+async function getDBResult(table) {
+  const { data, error } = await sb.from(table).select('*');
+  if (error) return { success: false, message: error.message, data: [] };
+  return { success: true, data: (data || []).map(rowToCamel) };
 }
 
 // Insert a new row. Any client-side `id` is dropped for DB-generated-UUID
@@ -556,23 +573,135 @@ async function getDepositQuote(application) {
   };
 }
 
-// The student's portal is only open once (a) the admission is approved AND
-// (b) the admin has marked the deposit as received. A student with no
-// application on record at all (e.g. an account created by the school) is
-// not locked out.
+function getCurrentSchoolSemester(date) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Africa/Nairobi',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric'
+  }).formatToParts(date || new Date());
+  const values = {};
+  parts.forEach(part => { if (part.type !== 'literal') values[part.type] = Number(part.value); });
+  const year = values.year;
+  const month = values.month;
+  const academicYearStart = month >= 9 ? year : year - 1;
+  const semester = month === 1 || month >= 9
+    ? 'fall'
+    : month === 7 || month === 8 ? 'summer' : 'spring';
+  return {
+    academicYearStart,
+    semester,
+    feeSemester: semester === 'summer' ? 'spring' : semester,
+    label: `${semester === 'fall' ? 'Fall' : semester === 'summer' ? 'Summer' : 'Spring'} ${academicYearStart}-${academicYearStart + 1}`,
+    isSummerBreak: month === 7 || month === 8
+  };
+}
+
+function getSemesterLabel(academicYearStart, semester) {
+  const name = semester === 'fall' ? 'Fall' : semester === 'summer' ? 'Summer' : 'Spring';
+  return `${name} ${academicYearStart}-${academicYearStart + 1}`;
+}
+
+async function getSemesterFeePayment(studentId, academicYearStart, semester) {
+  const { data, error } = await sb.from('semester_fee_payments')
+    .select('*')
+    .eq('student_id', studentId)
+    .eq('academic_year_start', academicYearStart)
+    .eq('semester', semester)
+    .maybeSingle();
+  if (error) {
+    console.error('getSemesterFeePayment error:', error.message);
+    return null;
+  }
+  return data ? rowToCamel(data) : null;
+}
+
+async function setSemesterFeePayment(studentId, academicYearStart, semester, amount, paid) {
+  const { data, error } = await sb.from('semester_fee_payments').upsert({
+    student_id: studentId,
+    academic_year_start: Number(academicYearStart),
+    semester,
+    amount: Number(amount) || 0,
+    status: paid ? 'paid' : 'pending',
+    paid_at: paid ? new Date().toISOString() : null,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'student_id,academic_year_start,semester' }).select().single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, payment: rowToCamel(data) };
+}
+
+async function saveMasterTimetableSlot(slot, slotId) {
+  const payload = rowToSnake(slot);
+  delete payload.id;
+  const request = slotId
+    ? sb.from('timetable').update(payload).eq('id', slotId)
+    : sb.from('timetable').insert(payload);
+  const { data, error } = await request.select().single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, slot: rowToCamel(data) };
+}
+
+async function setTeacherAvailability(slot, available) {
+  const payload = rowToSnake(slot);
+  if (available) {
+    const { error } = await sb.from('teacher_availability').upsert(payload, {
+      onConflict: 'teacher_id,academic_year_start,semester,day_of_week,start_time'
+    });
+    if (error) return { success: false, message: error.message };
+    return { success: true };
+  }
+  const { error } = await sb.from('teacher_availability')
+    .delete()
+    .eq('teacher_id', slot.teacherId)
+    .eq('academic_year_start', slot.academicYearStart)
+    .eq('semester', slot.semester)
+    .eq('day_of_week', slot.dayOfWeek)
+    .eq('start_time', slot.startTime);
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
+async function createTuitionBooking(booking) {
+  const { data, error } = await sb.from('tuition_bookings')
+    .insert(rowToSnake(booking))
+    .select()
+    .single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, booking: rowToCamel(data) };
+}
+
+async function getStudentBookedTuitionSlots(academicYearStart, semester) {
+  const { data, error } = await sb.rpc('get_student_booked_tuition_slots', {
+    p_academic_year_start: Number(academicYearStart),
+    p_semester: semester
+  });
+  if (error) return { success: false, message: error.message, slots: [] };
+  return { success: true, slots: (data || []).map(rowToCamel) };
+}
+
+async function cancelTuitionBooking(bookingId) {
+  const { error } = await sb.from('tuition_bookings')
+    .update({ status: 'cancelled' })
+    .eq('id', bookingId);
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
 async function getMyAdmissionAccess(user) {
   const apps = await getMyAdmissionApplications(user.email);
   const latest = apps.sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''))[0] || null;
-  const approved = !latest || latest.status === 'approved';
-  const depositPaid = !latest || !!latest.depositPaid;
-  return { latest, approved, depositPaid, unlocked: approved && depositPaid };
-}
-
-// Admin marks an approved admission's deposit as received (or undoes it).
-async function markDepositPaid(applicationId, paid) {
-  const { error } = await sb.from('admissions')
-    .update({ deposit_paid: !!paid, deposit_paid_at: paid ? new Date().toISOString() : null })
-    .eq('id', applicationId);
-  if (error) return { success: false, message: error.message };
-  return { success: true };
+  const semester = getCurrentSchoolSemester();
+  const approved = !!latest && latest.status === 'approved';
+  const payment = approved
+    ? await getSemesterFeePayment(user.id, semester.academicYearStart, semester.feeSemester)
+    : null;
+  const semesterPaymentPaid = approved && !!payment && payment.status === 'paid';
+  return {
+    latest,
+    approved,
+    semester,
+    payment,
+    semesterPaymentPaid,
+    unlocked: approved && semesterPaymentPaid
+  };
 }

@@ -54,6 +54,10 @@
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z"/><path d="M4 19V5.5"/></svg>
         My Courses
       </a>
+      <a href="timetable.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        Timetable
+      </a>
       <a href="lessons.html" class="dash-nav-item">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3Z"/><path d="M9 8h7M9 12h7"/></svg>
         Lesson Planning
@@ -111,7 +115,7 @@
     <div class="dash-topbar">
       <div>
         <h1>Course management</h1>
-        <div class="who">Create courses, upload materials and plan curriculum</div>
+        <div class="who">View your assigned courses and upload learning materials</div>
       </div>
       <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
     </div>
@@ -119,27 +123,8 @@
 
     <div class="section-head">
       <h2>My courses</h2>
-      <button class="btn btn-gold btn-sm" onclick="openNewCourseModal()">+ Create course</button>
     </div>
     <div id="coursesGrid" class="grid-cards"></div>
-
-    <div class="modal-overlay" id="courseModal">
-      <div class="modal-box">
-        <div class="modal-close"><button onclick="closeCourseModal()">✕</button></div>
-        <h2>Create a new course</h2>
-        <form onsubmit="submitNewCourse(event)">
-          <div class="field">
-            <label for="courseName">Course name</label>
-            <input id="courseName" type="text" placeholder="e.g. Physics" required>
-          </div>
-          <div class="field">
-            <label for="courseRoom">Room</label>
-            <input id="courseRoom" type="text" placeholder="e.g. Lab 2" required>
-          </div>
-          <button type="submit" class="btn btn-gold full-btn">Create course</button>
-        </form>
-      </div>
-    </div>
 
     <div class="modal-overlay" id="materialModal">
       <div class="modal-box">
@@ -211,10 +196,7 @@
 
   async function myCourses() {
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    const subjects = currentUser.subjects && currentUser.subjects.length ? currentUser.subjects : [];
-    let mine = courses.filter(c => subjects.includes(c.name));
-    if (mine.length === 0) mine = courses;
-    return mine;
+    return courses.filter(course => course.teacherId === currentUser.id);
   }
 
   async function renderCourses() {
@@ -222,7 +204,7 @@
     grid.innerHTML = '';
     const courses = await myCourses();
     if (courses.length === 0) {
-      grid.innerHTML = '<div class="empty-state">You have no courses yet. Create your first one.</div>';
+      grid.innerHTML = '<div class="empty-state">No courses have been assigned to you yet. The school will add your classes after assigning your subjects.</div>';
       return;
     }
     courses.forEach(c => {
@@ -241,33 +223,6 @@
       `;
       grid.appendChild(card);
     });
-  }
-
-  function openNewCourseModal() {
-    document.getElementById('courseModal').classList.add('open');
-  }
-  function closeCourseModal() {
-    document.getElementById('courseModal').classList.remove('open');
-  }
-
-  async function submitNewCourse(e) {
-    e.preventDefault();
-    const name = document.getElementById('courseName').value;
-    const room = document.getElementById('courseRoom').value;
-    await addToList(DB_KEYS.COURSES, { name, teacher: currentUser.name, room, materials: [] });
-
-    // Keep it visible to this teacher even if it wasn't already in their subject list
-    if (!currentUser.subjects) currentUser.subjects = [];
-    if (!currentUser.subjects.includes(name)) {
-      currentUser.subjects.push(name);
-      await updateMyProfile({ subjects: currentUser.subjects });
-    }
-
-    closeCourseModal();
-    document.getElementById('courseName').value = '';
-    document.getElementById('courseRoom').value = '';
-    await renderCourses();
-    return false;
   }
 
   function openMaterialModal(courseId, courseName) {

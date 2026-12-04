@@ -54,6 +54,10 @@
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z"/><path d="M4 19V5.5"/></svg>
         My Courses
       </a>
+      <a href="timetable.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        Timetable
+      </a>
       <a href="lessons.html" class="dash-nav-item">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3Z"/><path d="M9 8h7M9 12h7"/></svg>
         Lesson Planning
@@ -120,12 +124,12 @@
     <div class="badge-row">
       <span class="pill gold" id="subjectsPill">Subjects</span>
       <span class="pill" id="classesPill">Classes</span>
-      <span class="pill">Term 2 · 2026</span>
+      <span class="pill" id="semesterPill">Semester</span>
     </div>
 
     <div class="grid-cards">
       <div class="card span2">
-        <h3>Teaching timetable <span class="more">Full timetable →</span></h3>
+        <h3>Teaching timetable <a class="more" href="timetable.html">Full timetable →</a></h3>
         <div id="timetableList"></div>
       </div>
       <div class="card">
@@ -200,21 +204,38 @@
     document.getElementById('subjectsPill').textContent = subjects.length ? subjects.join(', ') : 'No subjects set';
 
     let courses = await getDB(DB_KEYS.COURSES) || [];
-    let myCourses = courses.filter(c => subjects.includes(c.name));
-    if (myCourses.length === 0) myCourses = courses;
+    let myCourses = courses.filter(c => c.teacherId === user.id);
     document.getElementById('classesPill').textContent = myCourses.length + ' class' + (myCourses.length === 1 ? '' : 'es');
 
-    // Timetable (reuses course room/teacher info, spaced through the day)
-    const times = ['08:00 – 09:00', '09:15 – 10:15', '10:30 – 11:30', '11:45 – 12:45'];
+    const term = getCurrentSchoolSemester();
+    document.getElementById('semesterPill').textContent = term.label;
+    const scheduledSlots = (await getDB('timetable') || []).filter(slot =>
+      slot.academicYearStart === term.academicYearStart && slot.semester === term.semester
+    );
     const timetableList = document.getElementById('timetableList');
-    myCourses.forEach((c, i) => {
+    scheduledSlots.slice().sort((a, b) =>
+      ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].indexOf(a.day) - ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].indexOf(b.day)
+      || String(a.startTime).localeCompare(String(b.startTime))
+    ).slice(0, 5).forEach(slot => {
+      const course = myCourses.find(c => c.id === slot.courseId);
       const row = document.createElement('div');
       row.className = 'list-row';
-      row.innerHTML = `<div><div class="t">${c.name}</div><div class="d">${c.room}</div></div><span class="tag-soft">${times[i % times.length]}</span>`;
+      const details = document.createElement('div');
+      const title = document.createElement('div');
+      title.className = 't';
+      title.textContent = course ? course.name : slot.course;
+      const meta = document.createElement('div');
+      meta.className = 'd';
+      meta.textContent = `${slot.day} · ${String(slot.startTime).slice(0, 5)}`;
+      details.append(title, meta);
+      const badge = document.createElement('span');
+      badge.className = 'tag-soft';
+      badge.textContent = 'Scheduled';
+      row.append(details, badge);
       timetableList.appendChild(row);
     });
-    if (myCourses.length === 0) {
-      timetableList.innerHTML = '<div class="empty-state">No classes assigned yet.</div>';
+    if (scheduledSlots.length === 0) {
+      timetableList.innerHTML = '<div class="empty-state">No scheduled classes for this semester yet.</div>';
     }
 
     // Classes assigned list
