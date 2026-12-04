@@ -15,3 +15,6 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     detectSessionInUrl: true
   }
 });
+
+// Expose the shared client to pages that check window.sb before using it.
+window.sb = sb;

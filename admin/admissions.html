@@ -412,7 +412,10 @@
         <td data-label="Programme">${a.programmeName || '-'}</td>
         <td data-label="Contact">${a.phone || a.email || '-'}</td>
         <td data-label="Status"><span class="status-pill ${STATUS_CLASS[a.status] || ''}">${STATUS_LABEL[a.status] || a.status}</span></td>
-        <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="openApplicationModal('${a.id}')">View</button></td>
+        <td class="table-actions" data-label="Actions"><div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="openApplicationModal('${a.id}')">View</button>
+          ${a.status === 'approved' && !a.depositPaid ? `<button class="btn btn-gold btn-sm" onclick="confirmAdmissionDeposit('${a.id}')">Mark as paid</button>` : ''}
+        </div></td>
       </tr>`).join('');
   }
 

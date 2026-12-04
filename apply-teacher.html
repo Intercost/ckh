@@ -678,23 +678,28 @@
             const btnNext = document.getElementById('btn-next');
             const btnPrev = document.getElementById('btn-prev');
             
-            // Load courses
+            // Load currently open certificate courses for applicants.
+            const courseSelect = document.getElementById('certCourseId');
             try {
-                if (window.sb) {
-                    const { data, error } = await sb.from('cert_courses').select('id,name,curriculum').eq('status', 'open');
-                    const select = document.getElementById('certCourseId');
-                    select.innerHTML = '<option value="">Select a course...</option>';
-                    if (data) {
-                        data.forEach(c => {
-                            const opt = document.createElement('option');
-                            opt.value = c.id;
-                            opt.textContent = c.name + (c.curriculum ? ` (${c.curriculum})` : '');
-                            select.appendChild(opt);
-                        });
-                    }
+                if (!window.sb) throw new Error('Supabase client did not initialize');
+                const { data, error } = await sb.from('cert_courses').select('id,name,curriculum').eq('status', 'open').order('name');
+                if (error) throw error;
+                courseSelect.innerHTML = '<option value="">Select a course...</option>';
+                if (data && data.length) {
+                    data.forEach(c => {
+                        const opt = document.createElement('option');
+                        opt.value = c.id;
+                        opt.textContent = c.name + (c.curriculum ? ` (${c.curriculum})` : '');
+                        courseSelect.appendChild(opt);
+                    });
+                } else {
+                    courseSelect.innerHTML = '<option value="">No courses are open for applications right now</option>';
+                    courseSelect.disabled = true;
                 }
             } catch (e) {
-                console.error("Error loading courses:", e);
+                console.error('Error loading certificate courses:', e);
+                courseSelect.innerHTML = '<option value="">Courses could not load. Please refresh or contact the school.</option>';
+                courseSelect.disabled = true;
             }
 
             document.getElementById('btn-add-ref').addEventListener('click', (e) => {
