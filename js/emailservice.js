@@ -13,7 +13,7 @@
  */
 
 const EMAILJS_PUBLIC_KEY  = 'qgK5ln7VTxefX0Ciw';
-const EMAILJS_SERVICE_ID  = 'service_viyd67t';
+const EMAILJS_SERVICE_ID  = 'service_q74cetv';
 const EMAILJS_TEMPLATE_ID = 'template_7reiyko';
 // Separate template for admission decisions (approved / rejected): its subject is {{subject}}
 const EMAILJS_DECISION_TEMPLATE_ID = 'template_r7d8tvu';
