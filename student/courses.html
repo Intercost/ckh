@@ -223,7 +223,7 @@
       const curriculum = normalize(c.curriculum);
       const grade = normalize(c.grade);
       const sameCurriculum = curriculum && studentCurriculum && (curriculum === studentCurriculum || curriculum.includes(studentCurriculum) || studentCurriculum.includes(curriculum));
-      return sameCurriculum && grade && grade === studentGrade;
+      return sameCurriculum && (!grade || grade === studentGrade);
     });
     if (courses.length === 0) {
       container.innerHTML = '<p style="color:var(--ink-soft);font-size:13.5px;">No subjects have been assigned to your curriculum and grade yet. Please contact the school office.</p>';

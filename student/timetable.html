@@ -210,7 +210,8 @@
     const allAvailability = availabilityResult.data;
     const allBookings = bookingsResult.data;
     courses = allCourses.filter(course =>
-      labelsMatch(course.curriculum, student.curriculum) && labelsMatch(course.grade, student.grade)
+      labelsMatch(course.curriculum, student.curriculum)
+        && (!String(course.grade || '').trim() || labelsMatch(course.grade, student.grade))
     );
     timetable = allTimetable.filter(slot =>
       slot.academicYearStart === term.academicYearStart && slot.semester === term.semester

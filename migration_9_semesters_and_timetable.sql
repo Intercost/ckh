@@ -6,7 +6,8 @@ alter table profiles
 alter table admissions
   add column if not exists learning_type text not null default 'Full-Time';
 alter table courses
-  add column if not exists teacher_id uuid references profiles (id) on delete set null;
+  add column if not exists teacher_id uuid references profiles (id) on delete set null,
+  add column if not exists vacancy_id uuid references cert_courses (id) on delete set null;
 
 update admissions
 set learning_type = case
@@ -142,6 +143,10 @@ create unique index if not exists timetable_teacher_slot
 create unique index if not exists timetable_course_slot
   on timetable (course_id, academic_year_start, semester, day, start_time)
   where course_id is not null and start_time is not null;
+drop index if exists courses_vacancy_teacher;
+create unique index if not exists courses_vacancy_id
+  on courses (vacancy_id)
+  where vacancy_id is not null;
 
 create index if not exists course_enrollments_student on course_enrollments (student_id);
 create index if not exists timetable_teacher_term on timetable (teacher_id, academic_year_start, semester);
@@ -174,6 +179,15 @@ as $$
       )
     )
   from labels;
+$$;
+
+create or replace function public.course_grade_matches(course_grade text, student_grade text)
+returns boolean
+language sql
+immutable
+as $$
+  select nullif(trim(coalesce(course_grade, '')), '') is null
+    or public.learning_labels_match(course_grade, student_grade);
 $$;
 
 alter table semester_fee_payments enable row level security;
@@ -271,7 +285,7 @@ begin
       join profiles p on p.id = auth.uid()
       where c.teacher_id = b.teacher_id
         and public.learning_labels_match(c.curriculum, p.curriculum)
-        and public.learning_labels_match(c.grade, p.grade)
+        and public.course_grade_matches(c.grade, p.grade)
     );
 end;
 $$;
@@ -369,7 +383,7 @@ begin
       join profiles p on p.id = new.student_id
       where p.role = 'student'
         and public.learning_labels_match(c.curriculum, new.curriculum)
-        and public.learning_labels_match(c.grade, new.level)
+        and public.course_grade_matches(c.grade, new.level)
       on conflict (student_id, course_id) do nothing;
     end if;
   end if;
@@ -396,7 +410,7 @@ begin
     and not (
       lower(p.learning_type) = 'full-time'
       and public.learning_labels_match(p.curriculum, new.curriculum)
-      and public.learning_labels_match(p.grade, new.grade)
+      and public.course_grade_matches(new.grade, p.grade)
     );
 
   insert into course_enrollments (student_id, course_id)
@@ -405,7 +419,7 @@ begin
   where p.role = 'student'
     and lower(p.learning_type) = 'full-time'
     and public.learning_labels_match(p.curriculum, new.curriculum)
-    and public.learning_labels_match(p.grade, new.grade)
+    and public.course_grade_matches(new.grade, p.grade)
     and exists (
       select 1 from admissions a
       where a.student_id = p.id
@@ -433,7 +447,7 @@ select p.id, c.id
 from profiles p
 join courses c
   on public.learning_labels_match(p.curriculum, c.curriculum)
- and public.learning_labels_match(p.grade, c.grade)
+ and public.course_grade_matches(c.grade, p.grade)
 where p.role = 'student'
   and lower(p.learning_type) = 'full-time'
   and exists (
@@ -560,6 +574,199 @@ drop trigger if exists trg_sync_timetable_course_teacher on courses;
 create trigger trg_sync_timetable_course_teacher
   after update of teacher_id, name, room on courses
   for each row execute procedure public.sync_timetable_course_teacher();
+
+create or replace function public.sync_vacancy_course_details()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.name is distinct from old.name
+     or new.curriculum is distinct from old.curriculum then
+    update courses
+    set name = new.name, curriculum = new.curriculum
+    where vacancy_id = new.id;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_sync_vacancy_course_details on cert_courses;
+create trigger trg_sync_vacancy_course_details
+  after update of name, curriculum on cert_courses
+  for each row execute procedure public.sync_vacancy_course_details();
+
+create or replace function public.allocate_teacher_vacancy(
+  p_teacher_id uuid,
+  p_vacancy_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_teacher profiles%rowtype;
+  v_vacancy cert_courses%rowtype;
+  v_course courses%rowtype;
+  v_slot_id uuid;
+  v_year integer;
+  v_semester text;
+  v_day text;
+  v_hour integer;
+  v_start_time time;
+begin
+  if auth.uid() is not null and not is_admin() then
+    raise exception 'Only an admin can allocate teachers to vacancies.';
+  end if;
+
+  select * into v_teacher from profiles where id = p_teacher_id and role = 'teacher';
+  if not found then
+    raise exception 'The selected teacher account was not found.';
+  end if;
+
+  select * into v_vacancy from cert_courses where id = p_vacancy_id;
+  if not found then
+    raise exception 'The teacher application is not linked to an available vacancy.';
+  end if;
+  if nullif(trim(coalesce(v_vacancy.curriculum, '')), '') is null then
+    raise exception 'Add a curriculum to this vacancy before approving a teacher.';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext(p_teacher_id::text || p_vacancy_id::text));
+
+  v_year := public.current_semester_year_start();
+  v_semester := public.current_semester_name();
+  if v_semester = 'summer' then
+    v_year := v_year + 1;
+    v_semester := 'fall';
+  end if;
+
+  select * into v_course
+  from courses
+  where vacancy_id = p_vacancy_id
+  limit 1
+  for update;
+
+  if found then
+    if v_course.teacher_id is not null and v_course.teacher_id <> p_teacher_id then
+      raise exception 'This vacancy already has an assigned teacher.';
+    end if;
+    update courses
+    set name = v_vacancy.name,
+        teacher = v_teacher.name,
+        teacher_id = p_teacher_id,
+        curriculum = v_vacancy.curriculum,
+        grade = null
+    where id = v_course.id
+    returning * into v_course;
+  else
+    select * into v_course
+    from courses
+    where vacancy_id is null
+      and teacher_id = p_teacher_id
+      and lower(trim(name)) = lower(trim(v_vacancy.name))
+      and public.learning_labels_match(curriculum, v_vacancy.curriculum)
+      and nullif(trim(coalesce(grade, '')), '') is null
+    order by created_at, id
+    limit 1
+    for update;
+
+    if found then
+      update courses
+      set vacancy_id = p_vacancy_id,
+          name = v_vacancy.name,
+          teacher = v_teacher.name,
+          teacher_id = p_teacher_id,
+          curriculum = v_vacancy.curriculum,
+          grade = null
+      where id = v_course.id
+      returning * into v_course;
+    else
+      insert into courses (name, teacher, teacher_id, vacancy_id, curriculum, grade, room)
+      values (v_vacancy.name, v_teacher.name, p_teacher_id, p_vacancy_id, v_vacancy.curriculum, null, null)
+      returning * into v_course;
+    end if;
+  end if;
+
+  select id into v_slot_id
+  from timetable
+  where course_id = v_course.id
+    and academic_year_start = v_year
+    and semester = v_semester
+  order by day, start_time
+  limit 1;
+  if v_slot_id is not null then
+    return jsonb_build_object(
+      'course_id', v_course.id,
+      'timetable_id', v_slot_id,
+      'academic_year_start', v_year,
+      'semester', v_semester
+    );
+  end if;
+
+  for v_day in
+    select unnest(array['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'])
+  loop
+    for v_hour in 9..16
+    loop
+      v_start_time := make_time(v_hour, 0, 0);
+      begin
+        insert into timetable (
+          day, time, course, room, academic_year_start, semester,
+          course_id, teacher_id, start_time, duration_minutes
+        )
+        values (
+          v_day,
+          to_char(v_start_time, 'HH12:MI AM') || ' - ' || to_char(v_start_time + interval '1 hour', 'HH12:MI AM'),
+          v_course.name,
+          v_course.room,
+          v_year,
+          v_semester,
+          v_course.id,
+          p_teacher_id,
+          v_start_time,
+          60
+        )
+        returning id into v_slot_id;
+
+        return jsonb_build_object(
+          'course_id', v_course.id,
+          'timetable_id', v_slot_id,
+          'academic_year_start', v_year,
+          'semester', v_semester
+        );
+      exception
+        when raise_exception or unique_violation then
+          v_slot_id := null;
+      end;
+    end loop;
+  end loop;
+
+  raise exception 'No conflict-free weekday slot is available for this teacher and vacancy.';
+end;
+$$;
+
+revoke all on function public.allocate_teacher_vacancy(uuid, uuid) from public, anon;
+grant execute on function public.allocate_teacher_vacancy(uuid, uuid) to authenticated;
+
+do $$
+declare
+  approved_teacher record;
+begin
+  for approved_teacher in
+    select p.id as teacher_id, a.cert_course_id
+    from teacher_applications a
+    join profiles p on lower(p.email) = lower(a.email) and p.role = 'teacher'
+    where a.status = 'approved'
+      and a.cert_course_id is not null
+    order by a.submitted_at, a.id
+  loop
+    perform public.allocate_teacher_vacancy(approved_teacher.teacher_id, approved_teacher.cert_course_id);
+  end loop;
+end;
+$$;
 
 create or replace function public.validate_teacher_availability()
 returns trigger
@@ -692,7 +899,7 @@ begin
     and p.role = 'student'
     and lower(p.learning_type) = 'tuition'
     and public.learning_labels_match(c.curriculum, p.curriculum)
-    and public.learning_labels_match(c.grade, p.grade);
+    and public.course_grade_matches(c.grade, p.grade);
   if linked_teacher is null then
     raise exception 'Choose a course for your grade and curriculum that is assigned to this teacher.';
   end if;
@@ -835,7 +1042,7 @@ create policy "timetable_read" on timetable
         where c.id = timetable.course_id
           and lower(p.learning_type) = 'tuition'
           and public.learning_labels_match(c.curriculum, p.curriculum)
-          and public.learning_labels_match(c.grade, p.grade)
+          and public.course_grade_matches(c.grade, p.grade)
       )
     )
   );
@@ -855,7 +1062,7 @@ create policy "teacher_availability_read" on teacher_availability
         select 1 from courses c
         where c.teacher_id = teacher_availability.teacher_id
           and public.learning_labels_match(c.curriculum, (select curriculum from profiles where id = auth.uid()))
-          and public.learning_labels_match(c.grade, (select grade from profiles where id = auth.uid()))
+          and public.course_grade_matches(c.grade, (select grade from profiles where id = auth.uid()))
       )
     )
   );

@@ -230,7 +230,7 @@
           <div class="doc-btn-list" id="jobModalDocs"></div>
         </div>
         <div id="jobModalActions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
-          <button class="btn btn-gold btn-sm" onclick="handleJobApprove()">Approve & create teacher account</button>
+          <button class="btn btn-gold btn-sm" onclick="handleJobApprove()">Approve & auto-schedule class</button>
           <button class="btn btn-outline btn-sm" onclick="handleJobRequestInfo()">Request more info</button>
           <button class="btn btn-outline btn-sm" onclick="handleJobReject()">Reject</button>
         </div>
@@ -712,16 +712,26 @@
 
   async function handleJobApprove() {
     if (!activeJobApplicationId) return;
-    if (!confirm('Approve this application and create a teacher portal account?')) return;
+    if (!confirm('Approve this application? The system will create/reuse the teacher account and automatically schedule one weekly class for the vacancy.')) return;
     const result = await approveTeacherApplication(activeJobApplicationId);
     if (!result.success) {
       alert(result.message || 'Could not approve this application.');
+      if (result.accountCreated && result.user && result.tempPassword) {
+        closeJobApplicationModal();
+        await renderJobApplications();
+        await renderTeachers();
+        showCredentials('Teacher account created; timetable allocation failed', result.user, result.tempPassword, result.whatsappLink);
+      }
       return;
     }
     closeJobApplicationModal();
     await renderJobApplications();
     await renderTeachers();
-    showCredentials('Teacher account created', result.user, result.tempPassword, result.whatsappLink);
+    if (result.accountCreated) {
+      showCredentials('Teacher account created', result.user, result.tempPassword, result.whatsappLink);
+    } else {
+      alert('Application approved and a weekly class was scheduled using the existing teacher account.');
+    }
   }
 
   async function handleJobReject() {

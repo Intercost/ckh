@@ -12,6 +12,26 @@
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
+  <style>
+    .timetable-filters{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+    .timetable-filters label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--ink-soft)}
+    .timetable-filters select{min-width:145px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+    .timetable-scroll{overflow:auto}
+    .timetable-grid{width:100%;min-width:900px;border-collapse:separate;border-spacing:0;table-layout:fixed}
+    .timetable-grid th,.timetable-grid td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+    .timetable-grid th:first-child,.timetable-grid td:first-child{width:105px;border-left:1px solid var(--line)}
+    .timetable-grid thead th{background:var(--ivory-100);font-size:12px;text-align:center}
+    .timetable-grid tr:first-child th{border-top:1px solid var(--line)}
+    .timetable-time{font-size:12px;font-weight:700;white-space:nowrap}
+    .timetable-cell{min-height:62px;background:#fff}
+    .timetable-entry{padding:7px;border-radius:7px;background:#eff4fb;margin-bottom:5px;font-size:12px}
+    .timetable-entry:last-child{margin-bottom:0}
+    .timetable-entry strong,.timetable-entry span{display:block}
+    .timetable-entry span{color:var(--ink-soft);margin-top:3px}
+    .vacancy-note{color:var(--ink-soft);font-size:13px;margin:-8px 0 14px}
+    .timetable-empty{padding:16px;text-align:center;color:var(--ink-soft)}
+    @media(max-width:980px){.section-head.timetable-head{align-items:flex-start;flex-direction:column}}
+  </style>
 </head>
 <body>
 
@@ -100,6 +120,41 @@
       <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
     </div>
 
+    <div class="section-head timetable-head">
+      <div>
+        <h2>Weekly timetable</h2>
+        <p class="vacancy-note">Classes are placed automatically when a teacher is approved for an Open Vacancy.</p>
+      </div>
+      <div class="timetable-filters">
+        <label for="gridYear">Academic year<select id="gridYear" onchange="renderTimetable()"></select></label>
+        <label for="gridSemester">Semester<select id="gridSemester" onchange="renderTimetable()"><option value="fall">Fall (September–January)</option><option value="spring">Spring (February–June)</option><option value="summer">Summer</option></select></label>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:24px;">
+      <div class="timetable-scroll">
+        <table class="timetable-grid">
+          <thead><tr><th>Time</th><th>Monday</th><th>Tuesday</th><th>Wednesday</th><th>Thursday</th><th>Friday</th></tr></thead>
+          <tbody id="timetableGridRows"></tbody>
+        </table>
+      </div>
+      <div id="timetableEmpty" class="timetable-empty" style="display:none;"></div>
+      <div id="timetableError" class="error-message"></div>
+    </div>
+
+    <div class="section-head">
+      <div><h2>Subjects & open vacancies</h2><p class="vacancy-note">Teacher applications are matched to these vacancies automatically.</p></div>
+      <a class="btn btn-gold btn-sm" href="teachers.html">Manage Open Vacancies</a>
+    </div>
+    <div class="card" style="margin-bottom:24px;">
+      <div style="overflow-x:auto;">
+        <table class="data-table">
+          <thead><tr><th>Subject / vacancy</th><th>Curriculum</th><th>Assigned teachers</th><th>Vacancy status</th></tr></thead>
+          <tbody id="subjectRows"></tbody>
+        </table>
+      </div>
+      <div id="subjectEmpty" class="empty-state" style="display:none;">No Open Vacancies are configured yet. Add the school’s subjects under Teacher Management → Open Vacancies.</div>
+    </div>
+
     <div class="section-head">
       <h2>Academic calendar</h2>
       <button class="btn btn-gold btn-sm" onclick="openEventModal()">+ Add event</button>
@@ -107,34 +162,6 @@
     <div class="card" style="margin-bottom:24px;">
       <div id="calendarList"></div>
       <div id="calendarEmpty" class="empty-state" style="display:none;">No calendar events yet.</div>
-    </div>
-
-    <div class="section-head">
-      <h2>Subjects & classes</h2>
-      <button class="btn btn-gold btn-sm" onclick="openSubjectModal()">+ Add subject</button>
-    </div>
-    <div class="card" style="margin-bottom:24px;">
-      <div style="overflow-x:auto;">
-        <table class="data-table">
-          <thead><tr><th>Subject</th><th>Teacher</th><th>Online link / Notes</th><th>Actions</th></tr></thead>
-          <tbody id="subjectRows"></tbody>
-        </table>
-      </div>
-      <div id="subjectEmpty" class="empty-state" style="display:none;">No subjects set up yet.</div>
-    </div>
-
-    <div class="section-head">
-      <h2>Weekly timetable</h2>
-      <button class="btn btn-gold btn-sm" onclick="openTimetableModal()">+ Add slot</button>
-    </div>
-    <div class="card">
-      <div style="overflow-x:auto;">
-        <table class="data-table">
-          <thead><tr><th>Semester</th><th>Day</th><th>Time</th><th>Subject / teacher</th><th>Actions</th></tr></thead>
-          <tbody id="timetableRows"></tbody>
-        </table>
-      </div>
-      <div id="timetableEmpty" class="empty-state" style="display:none;">No timetable slots added yet.</div>
     </div>
 
     <!-- Event modal -->
@@ -161,83 +188,6 @@
             </select>
           </div>
           <button type="submit" class="btn btn-gold full-btn">Add event</button>
-        </form>
-      </div>
-    </div>
-
-    <!-- Subject modal -->
-    <div class="modal-overlay" id="subjectModal">
-      <div class="modal-box">
-        <div class="modal-close"><button onclick="closeSubjectModal()">✕</button></div>
-        <h2 id="subjectModalTitle">Add a subject / class</h2>
-        <form onsubmit="submitSubject(event)">
-          <input type="hidden" id="subjectEditId">
-          <div class="field">
-            <label for="subjectName">Subject name</label>
-            <input id="subjectName" type="text" placeholder="e.g. Chemistry" required>
-          </div>
-          <div class="field">
-            <label for="subjectTeacher">Teacher</label>
-            <select id="subjectTeacher"></select>
-          </div>
-          <div class="field">
-            <label for="subjectCurriculum">Curriculum</label>
-            <input id="subjectCurriculum" type="text" placeholder="e.g. CBC, Cambridge, IB" required>
-          </div>
-          <div class="field">
-            <label for="subjectGrade">Grade / year</label>
-            <input id="subjectGrade" type="text" placeholder="e.g. Year 3" required>
-          </div>
-          <div class="field">
-            <label for="subjectRoom">Online link / Notes</label>
-            <input id="subjectRoom" type="text" placeholder="e.g. https://meet.google.com/xyz or Zoom link">
-          </div>
-          <div id="subjectError" class="error-message"></div>
-          <button type="submit" id="subjectSubmitBtn" class="btn btn-gold full-btn">Add subject</button>
-        </form>
-      </div>
-    </div>
-
-    <!-- Timetable modal -->
-    <div class="modal-overlay" id="timetableModal">
-      <div class="modal-box">
-        <div class="modal-close"><button onclick="closeTimetableModal()">✕</button></div>
-        <h2 id="timetableModalTitle">Add timetable slot</h2>
-        <form onsubmit="submitTimetableSlot(event)">
-          <input type="hidden" id="slotEditId">
-          <div class="field">
-            <label for="slotDay">Day</label>
-            <select id="slotDay">
-              <option>Monday</option>
-              <option>Tuesday</option>
-              <option>Wednesday</option>
-              <option>Thursday</option>
-              <option>Friday</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="slotTime">Time</label>
-            <select id="slotTime" required></select>
-          </div>
-          <div class="field">
-            <label for="slotSemester">Semester</label>
-            <select id="slotSemester">
-              <option value="fall">Fall (September–January)</option>
-              <option value="spring">Spring (February–June)</option>
-              <option value="summer">Summer (July–August)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="slotYear">Academic year</label>
-            <select id="slotYear" required></select>
-          </div>
-          <div class="field">
-            <label for="slotCourse">Subject</label>
-            <select id="slotCourse"></select>
-          </div>
-          <div id="slotError" class="error-message"></div>
-          <p style="font-size:12.5px;color:var(--ink-soft);">Each class is one hour. Select a subject with an assigned teacher; the course’s online meeting link will be used for the class.</p>
-          <button type="submit" id="slotSubmitBtn" class="btn btn-gold full-btn">Add slot</button>
         </form>
       </div>
     </div>
@@ -316,229 +266,112 @@
     return false;
   }
 
+  function escapeHTML(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, character => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
+  }
+
+  function populateGridYearOptions() {
+    const currentSemester = getCurrentSchoolSemester();
+    const currentYear = currentSemester.academicYearStart + (currentSemester.semester === 'summer' ? 1 : 0);
+    const select = document.getElementById('gridYear');
+    select.innerHTML = Array.from({ length: 5 }, (_, index) => currentYear + index - 1)
+      .map(year => `<option value="${year}">${year}–${year + 1}</option>`).join('');
+    select.value = String(currentYear);
+    document.getElementById('gridSemester').value = currentSemester.semester === 'summer' ? 'fall' : currentSemester.semester;
+  }
+
   async function renderSubjects() {
-    const courses = await getDB(DB_KEYS.COURSES) || [];
     const rows = document.getElementById('subjectRows');
     const empty = document.getElementById('subjectEmpty');
+    const [vacanciesResult, coursesResult] = await Promise.all([
+      getDBResult(DB_KEYS.CERT_COURSES),
+      getDBResult(DB_KEYS.COURSES)
+    ]);
     rows.innerHTML = '';
-    if (courses.length === 0) {
+    if (!vacanciesResult.success || !coursesResult.success) {
+      empty.textContent = `Could not load vacancies or assigned teachers: ${vacanciesResult.message || coursesResult.message}`;
       empty.style.display = 'block';
       return;
     }
-    empty.style.display = 'none';
-    courses.forEach(c => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td data-label="Subject">${c.name}</td><td data-label="Teacher">${c.teacher || '<span style="color:var(--ink-soft);">Unassigned</span>'}</td><td data-label="Online link / Notes">${c.room ? `<a href="${c.room}" target="_blank" style="color:var(--gold-600);word-break:break-all;">${c.room}</a>` : '-'}</td>
-        <td class="table-actions" data-label="Actions">
-          <div style="display:flex;gap:8px;">
-            <button class="btn btn-outline btn-sm icon-btn" onclick="openSubjectModal('${c.id}')" title="Edit" aria-label="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
-            <button class="btn btn-outline btn-sm icon-btn btn-danger-outline" onclick="removeSubject('${c.id}')" title="Remove" aria-label="Remove"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button>
-          </div>
-        </td>`;
-      rows.appendChild(tr);
+
+    const vacancies = vacanciesResult.data;
+    empty.textContent = 'No Open Vacancies are configured yet. Add the school’s subjects under Teacher Management → Open Vacancies.';
+    empty.style.display = vacancies.length ? 'none' : 'block';
+    vacancies.forEach(vacancy => {
+      const assignedTeachers = coursesResult.data
+        .filter(course => course.vacancyId === vacancy.id)
+        .map(course => course.teacher || 'Assigned teacher')
+        .filter((name, index, list) => list.indexOf(name) === index);
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td data-label="Subject / vacancy">${escapeHTML(vacancy.name)}</td>
+        <td data-label="Curriculum">${escapeHTML(vacancy.curriculum || '-')}</td>
+        <td data-label="Assigned teachers">${escapeHTML(assignedTeachers.join(', ') || 'Awaiting teacher approval')}</td>
+        <td data-label="Vacancy status">${vacancy.status === 'closed' ? 'Closed' : 'Open'}</td>`;
+      rows.appendChild(row);
     });
-  }
-
-  async function populateTeacherSelect() {
-    const teachers = await getAllTeachers();
-    const select = document.getElementById('subjectTeacher');
-    select.innerHTML = '<option value="">Unassigned</option>' + teachers.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
-  }
-
-  async function openSubjectModal(editId) {
-    await populateTeacherSelect();
-    const form = document.querySelector('#subjectModal form');
-    form.reset();
-    document.getElementById('subjectEditId').value = '';
-    document.getElementById('subjectError').textContent = '';
-    if (editId) {
-      const course = (await getDB(DB_KEYS.COURSES) || []).find(c => c.id === editId);
-      if (course) {
-        document.getElementById('subjectModalTitle').textContent = 'Edit subject / class';
-        document.getElementById('subjectSubmitBtn').textContent = 'Save changes';
-        document.getElementById('subjectEditId').value = editId;
-        document.getElementById('subjectName').value = course.name || '';
-        document.getElementById('subjectTeacher').value = course.teacherId || '';
-        document.getElementById('subjectCurriculum').value = course.curriculum || '';
-        document.getElementById('subjectGrade').value = course.grade || '';
-        document.getElementById('subjectRoom').value = course.room || '';
-      }
-    } else {
-      document.getElementById('subjectModalTitle').textContent = 'Add a subject / class';
-      document.getElementById('subjectSubmitBtn').textContent = 'Add subject';
-    }
-    document.getElementById('subjectModal').classList.add('open');
-  }
-  function closeSubjectModal() { document.getElementById('subjectModal').classList.remove('open'); }
-
-  async function submitSubject(e) {
-    e.preventDefault();
-    const editId = document.getElementById('subjectEditId').value;
-    const name = document.getElementById('subjectName').value.trim();
-    const teacherSelect = document.getElementById('subjectTeacher');
-    const teacherId = teacherSelect.value || null;
-    const teacher = teacherId ? teacherSelect.selectedOptions[0].textContent : '';
-    const room = document.getElementById('subjectRoom').value.trim();
-    const curriculum = document.getElementById('subjectCurriculum').value.trim();
-    const grade = document.getElementById('subjectGrade').value.trim();
-    const payload = { name, teacher, teacherId, room, curriculum, grade };
-    const request = editId
-      ? sb.from('courses').update(rowToSnake(payload)).eq('id', editId)
-      : sb.from('courses').insert(rowToSnake({ ...payload, materials: [] }));
-    const { error } = await request;
-    if (error) {
-      document.getElementById('subjectError').textContent = error.message;
-      return false;
-    }
-    closeSubjectModal();
-    e.target.reset();
-    await renderSubjects();
-    await populateCourseSelectForTimetable();
-    return false;
-  }
-
-  async function removeSubject(courseId) {
-    if (!confirm('Remove this subject? Its timetable slots, enrollments, and tuition bookings will also be deleted.')) return;
-    const { error } = await sb.from('courses').delete().eq('id', courseId);
-    if (error) { alert('Could not remove the subject: ' + error.message); return; }
-    await renderSubjects();
-    await renderTimetable();
   }
 
   async function renderTimetable() {
-    const slots = await getDB(TIMETABLE_KEY) || [];
-    const courses = await getDB(DB_KEYS.COURSES) || [];
-    const rows = document.getElementById('timetableRows');
+    const rows = document.getElementById('timetableGridRows');
     const empty = document.getElementById('timetableEmpty');
+    const error = document.getElementById('timetableError');
+    const year = Number(document.getElementById('gridYear').value);
+    const semester = document.getElementById('gridSemester').value;
+    error.textContent = '';
     rows.innerHTML = '';
-    const managedSlots = slots.filter(slot => slot.courseId && slot.startTime && slot.semester);
-    if (managedSlots.length === 0) {
-      empty.style.display = 'block';
+
+    const [slotsResult, coursesResult] = await Promise.all([
+      getDBResult(TIMETABLE_KEY),
+      getDBResult(DB_KEYS.COURSES)
+    ]);
+    if (!slotsResult.success || !coursesResult.success) {
+      error.textContent = `Could not load timetable: ${slotsResult.message || coursesResult.message}`;
+      empty.style.display = 'none';
       return;
     }
-    empty.style.display = 'none';
-    const dayOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-    managedSlots.slice().sort((a, b) =>
-      a.academicYearStart - b.academicYearStart
-      || a.semester.localeCompare(b.semester)
-      || dayOrder.indexOf(a.day) - dayOrder.indexOf(b.day)
-      || a.startTime.localeCompare(b.startTime)
-    ).forEach(s => {
-      const course = courses.find(item => item.id === s.courseId);
-      const start = String(s.startTime).slice(0, 5);
-      const end = String(Number(start.slice(0, 2)) + 1).padStart(2, '0') + start.slice(2);
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td data-label="Semester">${getSemesterLabel(s.academicYearStart, s.semester)}</td><td data-label="Day">${s.day}</td><td data-label="Time">${start}–${end}</td><td data-label="Subject / teacher">${course ? course.name : s.course}<div style="font-size:12px;color:var(--ink-soft);">${course ? course.teacher || 'Teacher not assigned' : ''}</div></td>
-        <td class="table-actions" data-label="Actions">
-          <div style="display:flex;gap:8px;">
-            <button class="btn btn-outline btn-sm icon-btn" onclick="openTimetableModal('${s.id}')" title="Edit" aria-label="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
-            <button class="btn btn-outline btn-sm icon-btn btn-danger-outline" onclick="removeTimetableSlot('${s.id}')" title="Remove" aria-label="Remove"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button>
-          </div>
-        </td>`;
-      rows.appendChild(tr);
-    });
-  }
 
-  async function populateCourseSelectForTimetable() {
-    const courses = await getDB(DB_KEYS.COURSES) || [];
-    document.getElementById('slotCourse').innerHTML = courses
-      .filter(course => course.teacherId)
-      .map(course => `<option value="${course.id}">${course.name} — ${course.teacher}</option>`).join('');
-  }
+    const coursesById = new Map(coursesResult.data.map(course => [course.id, course]));
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+    const slots = slotsResult.data.filter(slot =>
+      Number(slot.academicYearStart) === year
+      && slot.semester === semester
+      && slot.courseId
+      && slot.startTime
+      && days.includes(slot.day)
+    );
 
-  function populateTimetableOptions() {
-    document.getElementById('slotTime').innerHTML = Array.from({ length: 8 }, (_, index) => {
-      const hour = index + 9;
-      const value = String(hour).padStart(2, '0') + ':00';
-      const next = String(hour + 1).padStart(2, '0') + ':00';
-      return `<option value="${value}">${value}–${next}</option>`;
-    }).join('');
-    const current = getCurrentSchoolSemester();
-    document.getElementById('slotYear').innerHTML = Array.from({ length: 5 }, (_, index) => current.academicYearStart + index - 1)
-      .map(year => `<option value="${year}">${year}–${year + 1}</option>`).join('');
-    document.getElementById('slotYear').value = String(current.academicYearStart);
-    document.getElementById('slotSemester').value = current.semester;
-  }
-
-  async function openTimetableModal(editId) {
-    await populateCourseSelectForTimetable();
-    populateTimetableOptions();
-    const form = document.querySelector('#timetableModal form');
-    form.reset();
-    document.getElementById('slotEditId').value = '';
-    document.getElementById('slotError').textContent = '';
-    const current = getCurrentSchoolSemester();
-    document.getElementById('slotYear').value = String(current.academicYearStart);
-    document.getElementById('slotSemester').value = current.semester;
-    if (editId) {
-      const slot = (await getDB(TIMETABLE_KEY) || []).find(s => s.id === editId);
-      if (slot) {
-        document.getElementById('timetableModalTitle').textContent = 'Edit timetable slot';
-        document.getElementById('slotSubmitBtn').textContent = 'Save changes';
-        document.getElementById('slotEditId').value = editId;
-        document.getElementById('slotDay').value = slot.day || 'Monday';
-        document.getElementById('slotTime').value = String(slot.startTime || '').slice(0, 5);
-        document.getElementById('slotSemester').value = slot.semester || 'fall';
-        document.getElementById('slotYear').value = String(slot.academicYearStart || current.academicYearStart);
-        document.getElementById('slotCourse').value = slot.courseId || '';
-      }
-    } else {
-      document.getElementById('timetableModalTitle').textContent = 'Add timetable slot';
-      document.getElementById('timetableModalTitle').textContent = 'Schedule a class';
-      document.getElementById('slotSubmitBtn').textContent = 'Add class';
+    for (let hour = 9; hour <= 16; hour += 1) {
+      const nextHour = hour + 1;
+      const timeLabel = `${String(hour).padStart(2, '0')}:00–${String(nextHour).padStart(2, '0')}:00`;
+      const cells = days.map(day => {
+        const entries = slots.filter(slot =>
+          slot.day === day && Number(String(slot.startTime).slice(0, 2)) === hour
+        );
+        const content = entries.map(slot => {
+          const course = coursesById.get(slot.courseId);
+          const subject = course ? course.name : slot.course;
+          const teacher = course ? course.teacher : 'Teacher not assigned';
+          return `<div class="timetable-entry"><strong>${escapeHTML(subject)}</strong><span>${escapeHTML(teacher || 'Teacher not assigned')}</span></div>`;
+        }).join('');
+        return `<td class="timetable-cell">${content}</td>`;
+      }).join('');
+      rows.insertAdjacentHTML('beforeend', `<tr><td class="timetable-time">${timeLabel}</td>${cells}</tr>`);
     }
-    document.getElementById('timetableModal').classList.add('open');
-  }
-  function closeTimetableModal() { document.getElementById('timetableModal').classList.remove('open'); }
 
-  async function submitTimetableSlot(e) {
-    e.preventDefault();
-    const editId = document.getElementById('slotEditId').value;
-    const day = document.getElementById('slotDay').value;
-    const startTime = document.getElementById('slotTime').value;
-    const courseId = document.getElementById('slotCourse').value;
-    const course = (await getDB(DB_KEYS.COURSES) || []).find(item => item.id === courseId);
-    const error = document.getElementById('slotError');
-    error.textContent = '';
-    if (!course || !course.teacherId) {
-      error.textContent = 'Choose a course with an assigned teacher.';
-      return false;
-    }
-    const result = await saveMasterTimetableSlot({
-      day,
-      time: '',
-      course: course.name,
-      courseId,
-      teacherId: course.teacherId,
-      room: course.room || null,
-      academicYearStart: Number(document.getElementById('slotYear').value),
-      semester: document.getElementById('slotSemester').value,
-      startTime,
-      durationMinutes: 60
-    }, editId || null);
-    if (!result.success) {
-      error.textContent = result.message;
-      return false;
-    }
-    closeTimetableModal();
-    e.target.reset();
-    await renderTimetable();
-    return false;
-  }
-
-  async function removeTimetableSlot(slotId) {
-    if (!confirm('Remove this class from the timetable?')) return;
-    const { error } = await sb.from('timetable').delete().eq('id', slotId);
-    if (error) { alert('Could not remove this class: ' + error.message); return; }
-    await renderTimetable();
+    empty.textContent = slots.length
+      ? ''
+      : 'No classes are scheduled for this semester yet. When a teacher is approved for an Open Vacancy, the system will place its weekly class in the first conflict-free weekday slot.';
+    empty.style.display = slots.length ? 'none' : 'block';
   }
 
   window.onload = async function() {
     currentUser = await requireAdmin();
     if (!currentUser) return;
-    await renderCalendar();
-    await renderSubjects();
-    await renderTimetable();
+    populateGridYearOptions();
+    await Promise.all([renderCalendar(), renderSubjects(), renderTimetable()]);
   };
 
 </script>

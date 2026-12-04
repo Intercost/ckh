@@ -420,27 +420,81 @@ async function getTeacherApplications() {
   return await getDB('teacher_applications');
 }
 
-// Admin approves a teaching job application: creates the real teacher
-// portal account (via the Edge Function, with a generated temp password)
-// with the applied-for course as their subject.
+// Admin approval creates/reuses the teacher account and schedules the
+// applied-for vacancy before marking the application approved.
 async function approveTeacherApplication(applicationId) {
   const { data: application, error: fetchErr } = await sb.from('teacher_applications').select('*').eq('id', applicationId).single();
   if (fetchErr || !application) return { success: false, message: 'Application not found' };
   if (application.status === 'approved') return { success: false, message: 'This application has already been approved' };
+  if (!application.cert_course_id) {
+    return { success: false, message: 'This application is not linked to an Open Vacancy. Link it to a vacancy before approving.' };
+  }
 
-  const result = await createTeacherAccount({
-    name: application.name,
-    email: application.email,
-    phone: application.phone,
-    subjects: application.cert_course_name ? [application.cert_course_name] : []
+  const { data: existingTeacher, error: teacherLookupError } = await sb.from('profiles')
+    .select('*')
+    .eq('email', String(application.email || '').trim().toLowerCase())
+    .eq('role', 'teacher')
+    .maybeSingle();
+  if (teacherLookupError) return { success: false, message: teacherLookupError.message };
+
+  let teacher = existingTeacher ? rowToCamel(existingTeacher) : null;
+  let accountResult = null;
+  const accountCreated = !teacher;
+  if (accountCreated) {
+    accountResult = await createTeacherAccount({
+      name: application.name,
+      email: application.email,
+      phone: application.phone,
+      subjects: application.cert_course_name ? [application.cert_course_name] : []
+    });
+    if (!accountResult.success) return accountResult;
+    teacher = accountResult.user;
+  }
+  if (!teacher || !teacher.id) {
+    return { success: false, message: 'The teacher account was created but its profile could not be found. Contact support before retrying.' };
+  }
+
+  const { data: allocation, error: allocationError } = await sb.rpc('allocate_teacher_vacancy', {
+    p_teacher_id: teacher.id,
+    p_vacancy_id: application.cert_course_id
   });
-  if (!result.success) return result;
+  if (allocationError) {
+    return {
+      success: false,
+      message: `Teacher account is ready, but automatic timetable allocation failed: ${allocationError.message}`,
+      user: teacher,
+      accountCreated,
+      tempPassword: accountResult && accountResult.tempPassword,
+      whatsappLink: accountResult && accountResult.whatsappLink
+    };
+  }
 
-  await sb.from('teacher_applications')
+  const { data: updatedApplication, error: updateError } = await sb.from('teacher_applications')
     .update({ status: 'approved', reviewed_at: new Date().toISOString() })
-    .eq('id', applicationId);
+    .eq('id', applicationId)
+    .select()
+    .single();
+  if (updateError) {
+    return {
+      success: false,
+      message: `The teacher was scheduled, but the application status could not be updated: ${updateError.message}`,
+      user: teacher,
+      accountCreated,
+      tempPassword: accountResult && accountResult.tempPassword,
+      whatsappLink: accountResult && accountResult.whatsappLink,
+      allocation
+    };
+  }
 
-  return result;
+  return {
+    success: true,
+    user: teacher,
+    accountCreated,
+    tempPassword: accountResult && accountResult.tempPassword,
+    whatsappLink: accountResult && accountResult.whatsappLink,
+    allocation,
+    application: rowToCamel(updatedApplication)
+  };
 }
 
 async function rejectTeacherApplication(applicationId, reason) {
