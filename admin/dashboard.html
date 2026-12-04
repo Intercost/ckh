@@ -138,6 +138,34 @@
   </main>
 </div>
 
+<!-- Students list popup (opened from School overview) -->
+<div class="modal-overlay" id="studentsModal" onclick="if (event.target === this) closeDashModal('studentsModal')">
+  <div class="modal-box" style="max-width:820px;width:100%;max-height:88vh;overflow-y:auto;">
+    <div class="modal-close"><button onclick="closeDashModal('studentsModal')">✕</button></div>
+    <h2>Students</h2>
+    <p id="studentsSummary" style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;"></p>
+    <div class="field"><input id="studentSearch" type="search" placeholder="Search by name, email or programme" oninput="renderStudentRows()"></div>
+    <div style="overflow-x:auto;">
+      <table class="data-table">
+        <thead><tr><th>Student</th><th>Contact</th><th>Programme</th><th>Admission</th></tr></thead>
+        <tbody id="studentRows"></tbody>
+      </table>
+    </div>
+    <div id="studentsEmpty" class="empty-state" style="display:none;">No students found.</div>
+    <div style="margin-top:14px;"><a href="admissions.html" class="btn btn-outline btn-sm">Go to Admissions →</a></div>
+  </div>
+</div>
+
+<!-- Announcements popup (opened from School overview) -->
+<div class="modal-overlay" id="announcementsModal" onclick="if (event.target === this) closeDashModal('announcementsModal')">
+  <div class="modal-box" style="max-width:640px;width:100%;max-height:88vh;overflow-y:auto;">
+    <div class="modal-close"><button onclick="closeDashModal('announcementsModal')">✕</button></div>
+    <h2>Announcements</h2>
+    <p id="announcementsSummary" style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;"></p>
+    <div id="announcementsListModal"></div>
+  </div>
+</div>
+
 <script>
   function toggleSidebar() {
     const sidebar = document.getElementById('sidebar');
@@ -174,6 +202,87 @@
 
   let currentUser = null;
 
+  // ---- School overview popups -------------------------------------
+  let dashStudents = [];
+  let dashAdmissions = [];
+  let dashAnnouncements = [];
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function announcementTime(a) {
+    const t = new Date(a.date || a.createdAt || 0).getTime();
+    return isNaN(t) ? 0 : t;
+  }
+  function openDashModal(id) { document.getElementById(id).classList.add('open'); }
+  function closeDashModal(id) { document.getElementById(id).classList.remove('open'); }
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') ['studentsModal', 'announcementsModal'].forEach(closeDashModal);
+  });
+
+  const ADMISSION_LABELS = {
+    approved: { cls: 'good', label: 'Approved' },
+    pending: { cls: 'warn', label: 'Pending review' },
+    more_info: { cls: 'warn', label: 'More info needed' },
+    rejected: { cls: 'bad', label: 'Rejected' }
+  };
+
+  function latestAdmissionFor(student) {
+    return dashAdmissions
+      .filter(a => (a.studentId && a.studentId === student.id) || (a.email && a.email === student.email))
+      .sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''))[0];
+  }
+
+  function openStudentsModal() {
+    document.getElementById('studentSearch').value = '';
+    renderStudentRows();
+    openDashModal('studentsModal');
+  }
+
+  function renderStudentRows() {
+    const q = document.getElementById('studentSearch').value.trim().toLowerCase();
+    const rows = document.getElementById('studentRows');
+    const empty = document.getElementById('studentsEmpty');
+    const list = dashStudents.map(st => {
+      const adm = latestAdmissionFor(st);
+      return {
+        name: st.name || '',
+        email: st.email || '',
+        phone: st.phone || '',
+        programme: (adm && adm.programmeName) || [st.grade, st.curriculum].filter(Boolean).join(' \u00b7 ') || '\u2014',
+        adm
+      };
+    }).filter(r => !q || (r.name + ' ' + r.email + ' ' + r.programme).toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    document.getElementById('studentsSummary').textContent =
+      dashStudents.length + ' student account' + (dashStudents.length === 1 ? '' : 's') + ' in total' +
+      (q ? ' \u00b7 ' + list.length + ' match' + (list.length === 1 ? '' : 'es') : '');
+
+    rows.innerHTML = list.map(r => {
+      const meta = r.adm ? (ADMISSION_LABELS[r.adm.status] || { cls: 'warn', label: r.adm.status }) : null;
+      return `<tr>
+        <td data-label="Student"><strong>${esc(r.name)}</strong></td>
+        <td data-label="Contact">${esc(r.email)}${r.phone ? '<div style="font-size:12px;color:var(--ink-soft);">' + esc(r.phone) + '</div>' : ''}</td>
+        <td data-label="Programme">${esc(r.programme)}</td>
+        <td data-label="Admission">${meta ? `<span class="status-pill ${meta.cls}">${meta.label}</span>` : '<span style="color:var(--ink-soft);">\u2014</span>'}</td>
+      </tr>`;
+    }).join('');
+    empty.style.display = list.length ? 'none' : 'block';
+  }
+
+  function openAnnouncementsModal() {
+    const box = document.getElementById('announcementsListModal');
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const thisWeek = dashAnnouncements.filter(a => announcementTime(a) >= weekAgo).length;
+    document.getElementById('announcementsSummary').textContent =
+      dashAnnouncements.length + ' announcement' + (dashAnnouncements.length === 1 ? '' : 's') + ' in total \u00b7 ' + thisWeek + ' in the last 7 days';
+    box.innerHTML = dashAnnouncements.length === 0
+      ? '<div class="empty-state">No announcements have been posted yet.</div>'
+      : dashAnnouncements.slice(0, 50).map(a => `<div class="list-row"><div><div class="t">${esc(a.title)}</div><div class="d">${esc(a.author || 'Staff')} \u00b7 ${esc(a.audience || 'all')}${a.course ? ' \u00b7 ' + esc(a.course) : ''}${a.date ? ' \u00b7 ' + esc(a.date) : ''}</div></div></div>`).join('');
+    openDashModal('announcementsModal');
+  }
+
   async function loadDashboard() {
     const teachers = await getAllTeachers();
     const students = await getAllStudents();
@@ -185,13 +294,20 @@
     document.getElementById('studentCountPill').textContent = students.length + ' student' + (students.length === 1 ? '' : 's');
     document.getElementById('courseCountPill').textContent = courses.length + ' course' + (courses.length === 1 ? '' : 's');
 
+    // Keep what the list popups need
+    dashStudents = students;
+    dashAdmissions = await getDB(DB_KEYS.ADMISSIONS) || [];
+    dashAnnouncements = announcements.slice().sort((a, b) => announcementTime(b) - announcementTime(a));
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const announcementsThisWeek = dashAnnouncements.filter(a => announcementTime(a) >= weekAgo).length;
+
     // School overview
     const overview = document.getElementById('overviewList');
     overview.innerHTML = `
       <button type="button" class="list-row list-row-link" onclick="window.location.href='teachers.html'"><div><div class="t">Teaching staff</div><div class="d">Active teacher accounts</div></div><span class="tag-soft">${teachers.length}</span></button>
-      <button type="button" class="list-row list-row-link" onclick="window.location.href='reports.html'"><div><div class="t">Enrolled students</div><div class="d">Across all year groups</div></div><span class="tag-soft">${students.length}</span></button>
+      <button type="button" class="list-row list-row-link" onclick="openStudentsModal()"><div><div class="t">Enrolled students</div><div class="d">Across all year groups</div></div><span class="tag-soft">${students.length}</span></button>
       <button type="button" class="list-row list-row-link" onclick="window.location.href='academics.html'"><div><div class="t">Courses running</div><div class="d">Active subjects this term</div></div><span class="tag-soft">${courses.length}</span></button>
-      <button type="button" class="list-row list-row-link" onclick="window.location.href='reports.html'"><div><div class="t">Announcements this week</div><div class="d">Sent by staff &amp; registrar</div></div><span class="tag-soft">${announcements.length}</span></button>
+      <button type="button" class="list-row list-row-link" onclick="openAnnouncementsModal()"><div><div class="t">Announcements this week</div><div class="d">Sent by staff &amp; registrar</div></div><span class="tag-soft">${announcementsThisWeek}</span></button>
     `;
 
     // Fee collection ring (visual is decorative; percentage text is accurate)
@@ -210,14 +326,14 @@
     const coursesNoTeacher = courses.filter(c => !c.teacher).length;
     const pendingApplications = (await getDB(DB_KEYS.ADMISSIONS) || []).filter(a => a.status === 'pending').length;
     const pendingItems = [];
-    if (pendingApplications > 0) pendingItems.push({ t: 'Admission applications awaiting review', d: 'Review in Admissions', tag: pendingApplications, cls: 'warn' });
-    if (unpaidInvoices > 0) pendingItems.push({ t: 'Outstanding fee invoices', d: 'Awaiting payment', tag: unpaidInvoices, cls: 'warn' });
-    if (teachersNoSubjects > 0) pendingItems.push({ t: 'Teachers without subjects', d: 'Assign subjects in Teacher Management', tag: teachersNoSubjects, cls: 'warn' });
-    if (coursesNoTeacher > 0) pendingItems.push({ t: 'Courses without a teacher', d: 'Assign a teacher in Academics', tag: coursesNoTeacher, cls: 'warn' });
+    if (pendingApplications > 0) pendingItems.push({ t: 'Admission applications awaiting review', d: 'Review in Admissions', tag: pendingApplications, cls: 'warn', href: 'admissions.html' });
+    if (unpaidInvoices > 0) pendingItems.push({ t: 'Outstanding fee invoices', d: 'Awaiting payment', tag: unpaidInvoices, cls: 'warn', href: 'finance.html' });
+    if (teachersNoSubjects > 0) pendingItems.push({ t: 'Teachers without subjects', d: 'Assign subjects in Teacher Management', tag: teachersNoSubjects, cls: 'warn', href: 'teachers.html' });
+    if (coursesNoTeacher > 0) pendingItems.push({ t: 'Courses without a teacher', d: 'Assign a teacher in Academics', tag: coursesNoTeacher, cls: 'warn', href: 'academics.html' });
     if (pendingItems.length === 0) {
       pendingList.innerHTML = '<div class="empty-state">Nothing needs your attention. 🎉</div>';
     } else {
-      pendingList.innerHTML = pendingItems.map(p => `<div class="list-row"><div><div class="t">${p.t}</div><div class="d">${p.d}</div></div><span class="tag-soft ${p.cls}">${p.tag}</span></div>`).join('');
+      pendingList.innerHTML = pendingItems.map(p => `<button type="button" class="list-row list-row-link" onclick="window.location.href='${p.href}'"><div><div class="t">${p.t}</div><div class="d">${p.d}</div></div><span class="tag-soft ${p.cls}">${p.tag}</span></button>`).join('');
     }
 
     // Recently added teachers
