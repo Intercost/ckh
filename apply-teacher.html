@@ -1309,7 +1309,7 @@
                         course = courseResult.data;
                     }
 
-                    const { data, error } = await sb.from('teacher_applications').insert({
+                    const { error } = await sb.from('teacher_applications').insert({
                         id: ref,
                         name: formData.name,
                         email: formData.email,
@@ -1333,7 +1333,7 @@
                         reference_1: formData.ref1,
                         reference_2: formData.ref2,
                         documents: uploadedDocs
-                    }).select().single();
+                    }); // no .select(): applicants cannot read rows back, only insert
 
                     if (error) { throw error; }
 
