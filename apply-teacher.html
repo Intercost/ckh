@@ -255,6 +255,69 @@
             font-size: 14px;
         }
 
+        .upload-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 10000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: rgba(7, 27, 58, 0.58);
+        }
+        .upload-overlay.open { display: flex; }
+        .upload-card {
+            width: min(100%, 520px);
+            padding: 24px;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            background: #fff;
+            box-shadow: 0 18px 55px rgba(7, 27, 58, 0.22);
+        }
+        .upload-card h3 { margin: 0 0 6px; color: var(--navy-900); font-family: 'Fraunces', serif; font-size: 22px; }
+        .upload-card-intro { margin: 0 0 18px; color: var(--ink-soft); font-size: 14px; }
+        .upload-file-list { display: grid; gap: 10px; margin: 0 0 18px; padding: 0; list-style: none; }
+        .upload-file-item { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fbfaf7; }
+        .upload-file-icon { display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; border-radius: 9px; background: #f3e6c4; color: var(--navy-900); font-weight: 700; }
+        .upload-file-copy { min-width: 0; flex: 1; }
+        .upload-file-name { overflow: hidden; color: var(--navy-900); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+        .upload-file-state { margin-top: 3px; color: var(--ink-soft); font-size: 12px; }
+        .upload-file-item.uploading .upload-file-icon { animation: uploadSpin 1s linear infinite; }
+        .upload-file-item.complete .upload-file-icon { background: #e7f5eb; color: #168a50; }
+        .upload-progress-track { position: relative; height: 8px; overflow: hidden; border-radius: 99px; background: #e9edf2; }
+        .upload-progress-bar { position: absolute; inset: 0 auto 0 0; width: 38%; border-radius: inherit; background: var(--gold-500); animation: uploadSweep 1.35s ease-in-out infinite; }
+        .upload-progress-message { margin: 12px 0 0; color: var(--ink-soft); font-size: 13px; }
+        @keyframes uploadSweep { 0% { transform: translateX(-110%); } 100% { transform: translateX(275%); } }
+        @keyframes uploadSpin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { .upload-progress-bar, .upload-file-item.uploading .upload-file-icon { animation-duration: 3s; } }
+
+        .draft-tools {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin: 0 0 18px;
+            padding: 11px 14px;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: rgba(255,255,255,0.72);
+            color: var(--ink-soft);
+            font-size: 13px;
+        }
+        .draft-clear-btn {
+            flex: 0 0 auto;
+            padding: 7px 10px;
+            border: 1px solid var(--line);
+            border-radius: 7px;
+            background: #fff;
+            color: var(--navy-900);
+            font-size: 12px;
+        }
+        .draft-clear-btn:hover { background: var(--gold-100); }
+        @media (max-width: 560px) {
+            .draft-tools { align-items: flex-start; flex-direction: column; }
+        }
+
         .btn-container {
             display: flex;
             justify-content: space-between;
@@ -402,6 +465,10 @@
     <div class="container">
         
         <div id="form-container">
+            <div class="draft-tools">
+                <div id="draftStatus" role="status" aria-live="polite">Your progress saves on this device, including selected files. Avoid saving on a shared device.</div>
+                <button type="button" class="draft-clear-btn" id="clearDraftBtn">Clear draft</button>
+            </div>
             <div class="progress-bar-container" id="progress-bar">
                 <div class="step-indicator active" id="indicator-1">
                     <div class="step-circle">1</div>
@@ -520,8 +587,9 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Available start date</label>
-                        <input type="text" id="availStart" placeholder="e.g. September 2025">
+                        <label for="availStart">Available start date (optional)</label>
+                        <input type="date" id="availStart">
+                        <p class="help-text">Choose a date including the year.</p>
                     </div>
                     <div class="form-group">
                         <label>Describe your teaching approach / philosophy*</label>
@@ -534,7 +602,9 @@
                     <h2>Personal Statement</h2>
                     <p class="help-text">Tell us why you want to teach at CKH International School and what makes you the right candidate. (Recommended: 300–500 words)</p>
                     <div class="form-group">
+                        <label for="coverLetter">Personal statement</label>
                         <textarea id="coverLetter" rows="10" required></textarea>
+                        <div id="coverLetterCount" class="help-text" role="status" aria-live="polite" style="text-align:right;margin-top:8px;">0 / 500 words</div>
                     </div>
                 </div>
 
@@ -669,6 +739,16 @@
     <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
     <script src="js/emailservice.js"></script>
 
+    <div id="uploadOverlay" class="upload-overlay" aria-hidden="true" aria-live="polite">
+        <div class="upload-card" role="status" aria-label="Uploading application files">
+            <h3>Uploading your documents</h3>
+            <p class="upload-card-intro">Please keep this page open while your files are securely uploaded.</p>
+            <ul id="uploadFileList" class="upload-file-list"></ul>
+            <div class="upload-progress-track" aria-hidden="true"><div class="upload-progress-bar"></div></div>
+            <p id="uploadProgressMessage" class="upload-progress-message">Preparing files…</p>
+        </div>
+    </div>
+
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
             let currentStep = 1;
@@ -677,7 +757,164 @@
 
             const btnNext = document.getElementById('btn-next');
             const btnPrev = document.getElementById('btn-prev');
-            
+            const applicationForm = document.getElementById('application-form');
+            const draftStatus = document.getElementById('draftStatus');
+            const coverLetterInput = document.getElementById('coverLetter');
+            const coverLetterCount = document.getElementById('coverLetterCount');
+            const maxStatementWords = 500;
+
+            function updateStatementWordCount() {
+                const text = coverLetterInput.value;
+                let words = Array.from(text.matchAll(/\S+/g));
+                if (words.length > maxStatementWords) {
+                    coverLetterInput.value = text.slice(0, words[maxStatementWords].index).trimEnd();
+                    words = Array.from(coverLetterInput.value.matchAll(/\S+/g));
+                }
+                const count = words.length;
+                coverLetterCount.textContent = `${count} / ${maxStatementWords} words`;
+                coverLetterCount.style.color = count >= maxStatementWords ? 'var(--error)' : 'var(--ink-soft)';
+                coverLetterCount.setAttribute('aria-label', `${count} of ${maxStatementWords} words`);
+            }
+            coverLetterInput.addEventListener('input', updateStatementWordCount);
+            updateStatementWordCount();
+
+            const DRAFT_DB_NAME = 'ckh-teacher-application-drafts';
+            const DRAFT_STORE = 'drafts';
+            const DRAFT_KEY = 'current';
+            let draftDbPromise = null;
+            let draftSaveTimer = null;
+            let isRestoringDraft = false;
+            let applicationSubmitted = false;
+
+            function openDraftDb() {
+                if (!('indexedDB' in window)) return Promise.reject(new Error('Local browser storage is unavailable.'));
+                if (!draftDbPromise) {
+                    draftDbPromise = new Promise((resolve, reject) => {
+                        const request = indexedDB.open(DRAFT_DB_NAME, 1);
+                        request.onupgradeneeded = () => {
+                            if (!request.result.objectStoreNames.contains(DRAFT_STORE)) request.result.createObjectStore(DRAFT_STORE);
+                        };
+                        request.onsuccess = () => resolve(request.result);
+                        request.onerror = () => reject(request.error || new Error('Could not open local draft storage.'));
+                    });
+                }
+                return draftDbPromise;
+            }
+
+            async function readLocalDraft() {
+                const db = await openDraftDb();
+                return new Promise((resolve, reject) => {
+                    const request = db.transaction(DRAFT_STORE, 'readonly').objectStore(DRAFT_STORE).get(DRAFT_KEY);
+                    request.onsuccess = () => resolve(request.result || null);
+                    request.onerror = () => reject(request.error || new Error('Could not read the saved draft.'));
+                });
+            }
+
+            async function writeLocalDraft(draft) {
+                const db = await openDraftDb();
+                return new Promise((resolve, reject) => {
+                    const transaction = db.transaction(DRAFT_STORE, 'readwrite');
+                    transaction.objectStore(DRAFT_STORE).put(draft, DRAFT_KEY);
+                    transaction.oncomplete = () => resolve();
+                    transaction.onerror = () => reject(transaction.error || new Error('Could not save the draft.'));
+                    transaction.onabort = () => reject(transaction.error || new Error('Draft save was interrupted.'));
+                });
+            }
+
+            async function deleteLocalDraft() {
+                const db = await openDraftDb();
+                return new Promise((resolve, reject) => {
+                    const transaction = db.transaction(DRAFT_STORE, 'readwrite');
+                    transaction.objectStore(DRAFT_STORE).delete(DRAFT_KEY);
+                    transaction.oncomplete = () => resolve();
+                    transaction.onerror = () => reject(transaction.error || new Error('Could not clear the saved draft.'));
+                });
+            }
+
+            function collectDraftValues() {
+                const values = {};
+                applicationForm.querySelectorAll('input[id], select[id], textarea[id]').forEach(field => {
+                    if (field.type === 'file' || field.type === 'checkbox') return;
+                    values[field.id] = field.value;
+                });
+                return values;
+            }
+
+            async function saveLocalDraft() {
+                if (isRestoringDraft || applicationSubmitted) return;
+                draftStatus.textContent = 'Saving your draft on this device…';
+                try {
+                    await writeLocalDraft({
+                        values: collectDraftValues(),
+                        step: currentStep,
+                        docs: formData.docs,
+                        secondReferenceVisible: document.getElementById('ref2-container').style.display !== 'none',
+                        savedAt: new Date().toISOString()
+                    });
+                    draftStatus.textContent = `Draft saved on this device at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+                } catch (error) {
+                    console.warn('Could not save teacher application draft locally:', error);
+                    draftStatus.textContent = 'Could not save locally. Keep this page open until your application is submitted.';
+                }
+            }
+
+            function scheduleDraftSave() {
+                if (isRestoringDraft || applicationSubmitted) return;
+                clearTimeout(draftSaveTimer);
+                draftSaveTimer = setTimeout(saveLocalDraft, 450);
+            }
+
+            async function restoreLocalDraft() {
+                try {
+                    const draft = await readLocalDraft();
+                    if (!draft) return;
+                    isRestoringDraft = true;
+                    Object.entries(draft.values || {}).forEach(([id, value]) => {
+                        const field = document.getElementById(id);
+                        if (field && field.type !== 'file' && field.type !== 'checkbox') field.value = value;
+                    });
+                    formData.docs = draft.docs || {};
+                    const fileDisplays = { cv: 'name-cv', certificate: 'name-cert', idPassport: 'name-id' };
+                    Object.entries(fileDisplays).forEach(([key, displayId]) => {
+                        const file = formData.docs[key];
+                        if (!file) return;
+                        document.getElementById(displayId).textContent = `${file.name} (saved on this device)`;
+                        if (key === 'cv') document.getElementById('fileCv').required = false;
+                    });
+                    if (draft.secondReferenceVisible) document.getElementById('ref2-container').style.display = 'block';
+                    currentStep = Math.max(1, Math.min(totalSteps, Number(draft.step) || 1));
+                    updateStatementWordCount();
+                    updateUI();
+                    draftStatus.textContent = `Draft restored from this device${draft.savedAt ? ` (saved ${new Date(draft.savedAt).toLocaleString()})` : ''}.`;
+                } catch (error) {
+                    console.warn('Could not restore teacher application draft:', error);
+                    draftStatus.textContent = 'A saved draft could not be opened in this browser.';
+                } finally {
+                    isRestoringDraft = false;
+                }
+            }
+
+            applicationForm.addEventListener('input', scheduleDraftSave);
+            applicationForm.addEventListener('change', scheduleDraftSave);
+            document.getElementById('clearDraftBtn').addEventListener('click', async () => {
+                if (!confirm('Clear this saved application and all selected files from this device?')) return;
+                try {
+                    await deleteLocalDraft();
+                    applicationForm.reset();
+                    formData.docs = {};
+                    ['name-cv', 'name-cert', 'name-id'].forEach(id => document.getElementById(id).textContent = '');
+                    document.getElementById('fileCv').required = true;
+                    document.getElementById('ref2-container').style.display = 'none';
+                    document.getElementById('ref2-container').querySelectorAll('input').forEach(input => input.value = '');
+                    currentStep = 1;
+                    updateStatementWordCount();
+                    updateUI();
+                    draftStatus.textContent = 'Saved draft cleared from this device.';
+                } catch (error) {
+                    draftStatus.textContent = 'Could not clear the saved draft from this device.';
+                }
+            });
+
             // Load currently open certificate courses for applicants.
             const courseSelect = document.getElementById('certCourseId');
             try {
@@ -705,6 +942,7 @@
             document.getElementById('btn-add-ref').addEventListener('click', (e) => {
                 document.getElementById('ref2-container').style.display = 'block';
                 e.target.style.display = 'none';
+                scheduleDraftSave();
             });
 
             // File inputs logic
@@ -718,12 +956,65 @@
                         nameDisplay.textContent = input.files[0].name;
                         formData.docs[key] = input.files[0];
                         if (id === 'cv') document.getElementById('err-cv').style.display = 'none';
+                        scheduleDraftSave();
                     }
                 });
             };
             setupDropZone('cv', 'cv');
             setupDropZone('cert', 'certificate');
             setupDropZone('id', 'idPassport');
+            await restoreLocalDraft();
+
+            const uploadOverlay = document.getElementById('uploadOverlay');
+            const uploadFileList = document.getElementById('uploadFileList');
+            const uploadProgressMessage = document.getElementById('uploadProgressMessage');
+            const uploadRows = new Map();
+
+            function showUploadProgress(files) {
+                uploadRows.clear();
+                uploadFileList.innerHTML = '';
+                files.forEach(fileEntry => {
+                    const row = document.createElement('li');
+                    row.className = 'upload-file-item';
+                    const icon = document.createElement('span');
+                    icon.className = 'upload-file-icon';
+                    icon.textContent = '↑';
+                    const copy = document.createElement('div');
+                    copy.className = 'upload-file-copy';
+                    const name = document.createElement('div');
+                    name.className = 'upload-file-name';
+                    name.textContent = fileEntry.file.name;
+                    const state = document.createElement('div');
+                    state.className = 'upload-file-state';
+                    state.textContent = 'Waiting to upload';
+                    copy.append(name, state);
+                    row.append(icon, copy);
+                    uploadFileList.appendChild(row);
+                    uploadRows.set(fileEntry.key, { row, icon, state });
+                });
+                uploadOverlay.classList.add('open');
+                uploadOverlay.setAttribute('aria-hidden', 'false');
+                uploadProgressMessage.textContent = 'Starting secure upload…';
+            }
+
+            function updateUploadFile(key, status, position, total) {
+                const row = uploadRows.get(key);
+                if (!row) return;
+                row.row.className = `upload-file-item ${status}`;
+                if (status === 'uploading') {
+                    row.icon.textContent = '↻';
+                    row.state.textContent = 'Uploading…';
+                    uploadProgressMessage.textContent = `Uploading file ${position} of ${total}…`;
+                } else if (status === 'complete') {
+                    row.icon.textContent = '✓';
+                    row.state.textContent = 'Uploaded';
+                }
+            }
+
+            function hideUploadProgress() {
+                uploadOverlay.classList.remove('open');
+                uploadOverlay.setAttribute('aria-hidden', 'true');
+            }
 
             btnNext.addEventListener('click', async () => {
                 // Validate current step
@@ -757,12 +1048,14 @@
 
                 currentStep++;
                 updateUI();
+                scheduleDraftSave();
             });
 
             btnPrev.addEventListener('click', () => {
                 if (currentStep > 1) {
                     currentStep--;
                     updateUI();
+                    scheduleDraftSave();
                 }
             });
 
@@ -868,7 +1161,7 @@
                 }
 
                 btnNext.disabled = true;
-                btnNext.textContent = "Submitting...";
+                btnNext.textContent = "Uploading files...";
                 btnPrev.disabled = true;
                 
                 try {
@@ -880,15 +1173,22 @@
                         { key: 'idPassport', label: 'National ID / Passport' }
                     ];
 
-                    for (const df of docFields) {
-                        const file = formData.docs[df.key];
-                        if (!file) continue;
+                    const filesToUpload = docFields
+                        .map(df => ({ ...df, file: formData.docs[df.key] }))
+                        .filter(df => df.file);
+                    if (filesToUpload.length) showUploadProgress(filesToUpload);
+
+                    for (let i = 0; i < filesToUpload.length; i++) {
+                        const df = filesToUpload[i];
+                        const file = df.file;
                         const path = `teachers/${ref}/${df.key}/${file.name}`;
+                        updateUploadFile(df.key, 'uploading', i + 1, filesToUpload.length);
                         const { error } = await sb.storage.from('applications').upload(path, file, { upsert: true });
-                        if (!error) {
-                            uploadedDocs.push({ name: df.label, path, type: file.type });
-                        }
+                        if (error) throw new Error(`${df.label} upload failed: ${error.message}`);
+                        uploadedDocs.push({ name: df.label, path, type: file.type });
+                        updateUploadFile(df.key, 'complete', i + 1, filesToUpload.length);
                     }
+                    uploadProgressMessage.textContent = 'Files uploaded. Saving your application…';
 
                     let course = null;
                     if (formData.certCourseId) {
@@ -934,6 +1234,10 @@
                         extraDetails:    `Position: ${courseLabel} | Experience: ${formData.yearsExperience || 'N/A'} years`
                     }).catch(e => console.warn('[EmailJS] Teacher email error:', e));
 
+                    hideUploadProgress();
+                    applicationSubmitted = true;
+                    clearTimeout(draftSaveTimer);
+                    await deleteLocalDraft().catch(() => {});
                     document.getElementById('form-container').style.display = 'none';
                     document.getElementById('success-ref').textContent = ref;
                     document.getElementById('success-screen').style.display = 'block';
@@ -941,6 +1245,7 @@
 
                 } catch (e) {
                     console.error(e);
+                    hideUploadProgress();
                     document.getElementById('err-submit').textContent = e.message || "An error occurred during submission.";
                     document.getElementById('err-submit').style.display = 'block';
                     btnNext.disabled = false;
