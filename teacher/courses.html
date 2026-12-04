@@ -145,6 +145,12 @@
               <option>Past paper</option>
             </select>
           </div>
+          <div class="field">
+            <label for="materialFile">Choose file</label>
+            <input id="materialFile" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.jpg,.jpeg,.png,.mp4,.mov" required>
+            <small style="color:var(--ink-soft);">Maximum file size: 50 MB.</small>
+          </div>
+          <div id="materialError" class="error-message" role="alert"></div>
           <button type="submit" class="btn btn-gold full-btn">Add to course</button>
         </form>
       </div>
@@ -207,27 +213,51 @@
       grid.innerHTML = '<div class="empty-state">No courses have been assigned to you yet. The school will add your classes after assigning your subjects.</div>';
       return;
     }
-    courses.forEach(c => {
-      const materials = c.materials || [];
+    for (const c of courses) {
+      const materials = Array.isArray(c.materials) ? c.materials : [];
+      const materialRows = await Promise.all(materials.map(async material => {
+        let fileLink = '';
+        if (material.path) {
+          const fileResult = await getTeacherContentFileUrl(material.path);
+          fileLink = fileResult.success
+            ? `<a href="${escapeHtml(fileResult.url)}" target="_blank" rel="noopener">Download ${escapeHtml(material.fileName || 'file')}</a>`
+            : `<span style="color:#a33;">File link unavailable: ${escapeHtml(fileResult.message)}</span>`;
+        }
+        return `<div class="list-row"><div><div class="t">${escapeHtml(material.title)}</div><div class="d">${escapeHtml(material.type)}</div>${fileLink ? `<div class="d">${fileLink}</div>` : ''}</div></div>`;
+      }));
       const card = document.createElement('div');
       card.className = 'card';
       card.innerHTML = `
-        <h3>${c.name}</h3>
-        <p style="color:var(--ink-soft);font-size:13px;margin:-8px 0 12px;">${c.room}</p>
+        <h3>${escapeHtml(c.name)}</h3>
+        ${c.room ? `<p style="color:var(--ink-soft);font-size:13px;margin:-8px 0 12px;">${escapeHtml(c.room)}</p>` : ''}
         <div id="materials_${c.id}">
-          ${materials.length ? materials.map(m => `<div class="list-row"><div><div class="t">${m.title}</div><div class="d">${m.type}</div></div></div>`).join('') : '<div class="empty-state" style="padding:12px 0;">No materials uploaded yet.</div>'}
+          ${materials.length ? materialRows.join('') : '<div class="empty-state" style="padding:12px 0;">No materials uploaded yet.</div>'}
         </div>
         <div style="display:flex;gap:10px;margin-top:14px;">
-          <button class="btn btn-outline btn-sm" onclick="openMaterialModal('${c.id}', '${c.name.replace(/'/g, "\\'")}')">+ Upload material</button>
+          <button class="btn btn-outline btn-sm" onclick="openMaterialModal('${c.id}')">+ Upload material</button>
         </div>
       `;
       grid.appendChild(card);
-    });
+    }
   }
 
-  function openMaterialModal(courseId, courseName) {
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, character => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
+  }
+
+  async function openMaterialModal(courseId) {
+    const course = (await myCourses()).find(item => item.id === courseId);
+    if (!course) {
+      alert('This course is no longer assigned to your account.');
+      return;
+    }
+    document.querySelector('#materialModal form').reset();
     document.getElementById('materialCourseId').value = courseId;
-    document.getElementById('materialModalTitle').textContent = 'Add material to ' + courseName;
+    document.getElementById('materialModalTitle').textContent = 'Add material to ' + course.name;
+    document.getElementById('materialError').textContent = '';
+    document.querySelector('#materialModal button[type="submit"]').disabled = false;
     document.getElementById('materialModal').classList.add('open');
   }
   function closeMaterialModal() {
@@ -237,17 +267,55 @@
   async function submitNewMaterial(e) {
     e.preventDefault();
     const courseId = document.getElementById('materialCourseId').value;
-    const title = document.getElementById('materialTitle').value;
+    const title = document.getElementById('materialTitle').value.trim();
     const type = document.getElementById('materialType').value;
-    const courses = await getDB(DB_KEYS.COURSES) || [];
-    const course = courses.find(c => c.id === courseId);
-    if (course) {
-      const materials = course.materials || [];
-      materials.unshift({ title, type });
-      await updateInList(DB_KEYS.COURSES, c => c.id === courseId, { materials });
+    const file = document.getElementById('materialFile').files[0];
+    const errorEl = document.getElementById('materialError');
+    const submitButton = e.target.querySelector('button[type="submit"]');
+    errorEl.textContent = '';
+    submitButton.disabled = true;
+
+    const upload = await uploadTeacherContentFile(courseId, 'materials', file);
+    if (!upload.success) {
+      errorEl.textContent = upload.message;
+      submitButton.disabled = false;
+      return false;
     }
+
+    const { data: course, error: courseError } = await sb.from('courses')
+      .select('materials')
+      .eq('id', courseId)
+      .eq('teacher_id', currentUser.id)
+      .single();
+    if (courseError) {
+      const cleanup = await removeTeacherContentFile(upload.path);
+      errorEl.textContent = `Could not load this course: ${courseError.message}${cleanup.success ? '' : ` The uploaded file could not be removed: ${cleanup.message}`}`;
+      submitButton.disabled = false;
+      return false;
+    }
+
+    const material = {
+      title,
+      type,
+      path: upload.path,
+      fileName: file.name,
+      fileSize: file.size,
+      uploadedAt: new Date().toISOString()
+    };
+    const { error: updateError } = await sb.from('courses')
+      .update({ materials: [material, ...(Array.isArray(course.materials) ? course.materials : [])] })
+      .eq('id', courseId)
+      .eq('teacher_id', currentUser.id)
+      .select('id')
+      .single();
+    if (updateError) {
+      const cleanup = await removeTeacherContentFile(upload.path);
+      errorEl.textContent = `Could not save this material: ${updateError.message}${cleanup.success ? '' : ` The uploaded file could not be removed: ${cleanup.message}`}`;
+      submitButton.disabled = false;
+      return false;
+    }
+
     closeMaterialModal();
-    document.getElementById('materialTitle').value = '';
     await renderCourses();
     return false;
   }

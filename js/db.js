@@ -418,6 +418,46 @@ async function getSignedDocumentUrl(path, expiresInSeconds = 3600) {
   return data.signedUrl;
 }
 
+const TEACHER_CONTENT_BUCKET = 'teacher-uploads';
+const TEACHER_CONTENT_MAX_BYTES = 50 * 1024 * 1024;
+
+async function uploadTeacherContentFile(courseId, category, file) {
+  if (!file) return { success: false, message: 'Choose a file to upload.' };
+  if (file.size > TEACHER_CONTENT_MAX_BYTES) {
+    return { success: false, message: 'Files must be 50 MB or smaller.' };
+  }
+  if (!['materials', 'assignments'].includes(category)) {
+    return { success: false, message: 'Invalid upload type.' };
+  }
+
+  const { data: authData, error: authError } = await sb.auth.getUser();
+  if (authError) return { success: false, message: authError.message };
+  if (!authData.user) return { success: false, message: 'Sign in again before uploading.' };
+
+  const safeName = String(file.name || 'upload').replace(/[^A-Za-z0-9._-]/g, '_').slice(-120) || 'upload';
+  const uniqueName = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}_${safeName}`;
+  const path = `${authData.user.id}/${courseId}/${category}/${uniqueName}`;
+  const { data, error } = await sb.storage.from(TEACHER_CONTENT_BUCKET).upload(path, file, {
+    cacheControl: '3600',
+    contentType: file.type || 'application/octet-stream',
+    upsert: false
+  });
+  if (error) return { success: false, message: error.message };
+  return { success: true, path: data.path };
+}
+
+async function getTeacherContentFileUrl(path, expiresInSeconds = 3600) {
+  const { data, error } = await sb.storage.from(TEACHER_CONTENT_BUCKET).createSignedUrl(path, expiresInSeconds);
+  if (error) return { success: false, message: error.message };
+  return { success: true, url: data.signedUrl };
+}
+
+async function removeTeacherContentFile(path) {
+  const { error } = await sb.storage.from(TEACHER_CONTENT_BUCKET).remove([path]);
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
 // ---------------------------------------------------------------------
 // Admissions: programmes on offer + admission applications
 // ---------------------------------------------------------------------

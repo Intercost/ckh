@@ -235,18 +235,39 @@
       return;
     }
 
-    container.innerHTML = courses.map(c => `
+    const courseCards = await Promise.all(courses.map(async c => {
+      const materials = Array.isArray(c.materials) ? c.materials : [];
+      const materialRows = await Promise.all(materials.map(async material => {
+        let fileContent = '';
+        if (material.path) {
+          const fileResult = await getTeacherContentFileUrl(material.path);
+          fileContent = fileResult.success
+            ? `<a href="${escapeHtml(fileResult.url)}" target="_blank" rel="noopener">Download ${escapeHtml(material.fileName || 'file')}</a>`
+            : `<span style="color:#a33;">File unavailable: ${escapeHtml(fileResult.message)}</span>`;
+        }
+        return `<div style="padding:10px 0;border-top:1px solid var(--line);"><strong>${escapeHtml(material.title)}</strong><div style="font-size:12px;color:var(--ink-soft);">${escapeHtml(material.type)}${fileContent ? ` · ${fileContent}` : ''}</div></div>`;
+      }));
+      return `
       <div class="course-card">
         <div class="course-header">
-          <h2 class="course-title">${c.name}</h2>
+          <h2 class="course-title">${escapeHtml(c.name)}</h2>
           ${c.room ? `<a href="${c.room}" target="_blank" class="btn btn-gold btn-sm">Join online session</a>` : ''}
         </div>
         <div class="course-meta">
-          <span>Teacher: <strong>${c.teacher || 'Unassigned'}</strong></span>
-          ${c.room ? `<span>Online: <a href="${c.room}" target="_blank" style="color:var(--gold-600);">${c.room}</a></span>` : '<span style="color:var(--ink-soft);">No link yet</span>'}
+          <span>Teacher: <strong>${escapeHtml(c.teacher || 'Unassigned')}</strong></span>
+          ${c.room ? `<span>Online: <a href="${escapeHtml(c.room)}" target="_blank" rel="noopener" style="color:var(--gold-600);">${escapeHtml(c.room)}</a></span>` : '<span style="color:var(--ink-soft);">No link yet</span>'}
         </div>
-      </div>`).join('');
+        ${materials.length ? `<div style="margin-top:14px;"><h3 style="margin:0 0 8px;font-size:16px;">Learning materials</h3>${materialRows.join('')}</div>` : ''}
+      </div>`;
+    }));
+    container.innerHTML = courseCards.join('');
   };
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, character => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
+  }
 </script>
 
 </body>

@@ -153,7 +153,64 @@
     document.getElementById('userAvatar').textContent = initials;
     document.getElementById('userName').textContent = user.name;
     document.getElementById('userRole').textContent = user.role;
+
+    const container = document.getElementById('assignmentsContainer');
+    const [coursesResult, assignmentsResult, enrollment] = await Promise.all([
+      getDBResult(DB_KEYS.COURSES),
+      getDBResult(DB_KEYS.ASSIGNMENTS),
+      getMyEnrolledCourseIds(user.id)
+    ]);
+    if (!coursesResult.success || !assignmentsResult.success || !enrollment.success) {
+      container.textContent = `Could not load assignments: ${coursesResult.message || assignmentsResult.message || enrollment.message}`;
+      return;
+    }
+
+    const enrolledIds = new Set(enrollment.ids);
+    const isTuition = String(user.learningType || '').toLowerCase() === 'tuition';
+    const visibleCourses = coursesResult.data.filter(course => {
+      if (enrolledIds.has(course.id)) return true;
+      return isTuition
+        && learningLabelsMatch(course.curriculum, user.curriculum)
+        && (!String(course.grade || '').trim() || learningLabelsMatch(course.grade, user.grade));
+    });
+    const visibleCourseIds = new Set(visibleCourses.map(course => course.id));
+    const courseNames = new Set(visibleCourses.map(course => course.name));
+    const courseById = new Map(visibleCourses.map(course => [course.id, course]));
+    const assignments = assignmentsResult.data.filter(assignment =>
+      assignment.courseId
+        ? visibleCourseIds.has(assignment.courseId)
+        : courseNames.has(assignment.course)
+    );
+
+    if (!assignments.length) {
+      container.innerHTML = '<p style="color:var(--ink-soft);font-size:13.5px;">No assignments have been posted for your courses yet.</p>';
+      return;
+    }
+
+    const assignmentCards = await Promise.all(assignments.map(async assignment => {
+      const course = assignment.courseId ? courseById.get(assignment.courseId) : null;
+      let attachment = '';
+      if (assignment.attachmentPath) {
+        const fileResult = await getTeacherContentFileUrl(assignment.attachmentPath);
+        attachment = fileResult.success
+          ? `<a href="${escapeHtml(fileResult.url)}" target="_blank" rel="noopener">Download ${escapeHtml(assignment.attachmentName || 'assignment file')}</a>`
+          : `<span style="color:#a33;">File unavailable: ${escapeHtml(fileResult.message)}</span>`;
+      }
+      return `<div class="card" style="margin-bottom:14px;">
+        <h2 style="margin-top:0;">${escapeHtml(assignment.title)}</h2>
+        <p style="color:var(--ink-soft);margin:0 0 10px;">${escapeHtml(course ? course.name : assignment.course)}${assignment.dueDate ? ` · Due ${escapeHtml(assignment.dueDate)}` : ''}</p>
+        ${assignment.instructions ? `<p>${escapeHtml(assignment.instructions)}</p>` : ''}
+        ${attachment ? `<div style="margin-top:12px;">${attachment}</div>` : ''}
+      </div>`;
+    }));
+    container.innerHTML = assignmentCards.join('');
   };
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, character => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
+  }
 </script>
 
 </body>

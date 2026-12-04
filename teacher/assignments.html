@@ -124,7 +124,7 @@
     <div class="card" style="margin-bottom:24px;">
       <div style="overflow-x:auto;">
         <table class="data-table">
-          <thead><tr><th>Title</th><th>Course</th><th>Due date</th><th>Status</th></tr></thead>
+          <thead><tr><th>Title</th><th>Course</th><th>Due date</th><th>Attachment</th><th>Status</th></tr></thead>
           <tbody id="assignmentRows"></tbody>
         </table>
       </div>
@@ -167,6 +167,12 @@
             <label for="assignDesc">Instructions</label>
             <textarea id="assignDesc" placeholder="What should students do?" required></textarea>
           </div>
+          <div class="field">
+            <label for="assignFile">Attach a file (optional)</label>
+            <input id="assignFile" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.jpg,.jpeg,.png,.mp4,.mov">
+            <small style="color:var(--ink-soft);">Maximum file size: 50 MB.</small>
+          </div>
+          <div id="assignmentError" class="error-message" role="alert"></div>
           <button type="submit" class="btn btn-gold full-btn">Set assignment</button>
         </form>
       </div>
@@ -237,10 +243,10 @@
 
   async function myCourses() {
     const courses = await getDB(DB_KEYS.COURSES) || [];
-    const subjects = currentUser.subjects && currentUser.subjects.length ? currentUser.subjects : [];
-    let mine = courses.filter(c => subjects.includes(c.name));
-    if (mine.length === 0) mine = courses;
-    return mine;
+    const assigned = courses.filter(course => course.teacherId === currentUser.id);
+    if (assigned.length) return assigned;
+    const subjects = currentUser.subjects || [];
+    return courses.filter(course => !course.teacherId && subjects.includes(course.name));
   }
 
   function statusPillClass(status) {
@@ -251,8 +257,12 @@
   }
 
   async function renderAssignments() {
-    const courseNames = (await myCourses()).map(c => c.name);
-    const assignments = (await getDB(DB_KEYS.ASSIGNMENTS) || []).filter(a => courseNames.includes(a.course));
+    const courses = await myCourses();
+    const courseNames = courses.map(course => course.name);
+    const courseIds = new Set(courses.map(course => course.id));
+    const assignments = (await getDB(DB_KEYS.ASSIGNMENTS) || []).filter(assignment =>
+      assignment.courseId ? courseIds.has(assignment.courseId) : courseNames.includes(assignment.course)
+    );
     const rows = document.getElementById('assignmentRows');
     const empty = document.getElementById('assignmentEmpty');
     rows.innerHTML = '';
@@ -260,11 +270,18 @@
       empty.style.display = 'block';
     } else {
       empty.style.display = 'none';
-      assignments.forEach(a => {
+      for (const a of assignments) {
+        let attachment = '—';
+        if (a.attachmentPath) {
+          const fileResult = await getTeacherContentFileUrl(a.attachmentPath);
+          attachment = fileResult.success
+            ? `<a href="${escapeHtml(fileResult.url)}" target="_blank" rel="noopener">Download ${escapeHtml(a.attachmentName || 'file')}</a>`
+            : `<span style="color:#a33;">Unavailable: ${escapeHtml(fileResult.message)}</span>`;
+        }
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td data-label="Title">${a.title}</td><td data-label="Course">${a.course}</td><td data-label="Due date">${a.dueDate}</td><td data-label="Status"><span class="status-pill ${statusPillClass(a.status)}">${a.status.replace('-', ' ')}</span></td>`;
+        tr.innerHTML = `<td data-label="Title">${escapeHtml(a.title)}</td><td data-label="Course">${escapeHtml(a.course)}</td><td data-label="Due date">${escapeHtml(a.dueDate || '-')}</td><td data-label="Attachment">${attachment}</td><td data-label="Status"><span class="status-pill ${statusPillClass(a.status)}">${escapeHtml((a.status || 'upcoming').replace('-', ' '))}</span></td>`;
         rows.appendChild(tr);
-      });
+      }
     }
 
     const submissions = (await getDB(DB_KEYS.SUBMISSIONS) || []).filter(s => courseNames.includes(s.course));
@@ -288,7 +305,11 @@
 
   async function openAssignmentModal() {
     const select = document.getElementById('assignCourse');
-    select.innerHTML = (await myCourses()).map(c => `<option>${c.name}</option>`).join('');
+    const courses = await myCourses();
+    document.getElementById('assignmentError').textContent = courses.length ? '' : 'You do not currently have an assigned course.';
+    document.querySelector('#assignmentModal form').reset();
+    select.innerHTML = courses.map(course => `<option value="${escapeHtml(course.id)}">${escapeHtml(course.name)}</option>`).join('');
+    document.querySelector('#assignmentModal button[type="submit"]').disabled = courses.length === 0;
     document.getElementById('assignmentModal').classList.add('open');
   }
   function closeAssignmentModal() {
@@ -297,14 +318,54 @@
 
   async function submitAssignment(e) {
     e.preventDefault();
+    const errorEl = document.getElementById('assignmentError');
+    const submitButton = e.target.querySelector('button[type="submit"]');
+    errorEl.textContent = '';
+    submitButton.disabled = true;
     const title = document.getElementById('assignTitle').value;
-    const course = document.getElementById('assignCourse').value;
+    const courseId = document.getElementById('assignCourse').value;
+    const course = (await myCourses()).find(item => item.id === courseId);
     const dueDate = document.getElementById('assignDue').value;
-    await addToList(DB_KEYS.ASSIGNMENTS, {
-      id: 'assign_' + Date.now(),
-      title, course, dueDate,
+    const instructions = document.getElementById('assignDesc').value.trim();
+    const file = document.getElementById('assignFile').files[0];
+    if (!course || !title.trim()) {
+      errorEl.textContent = course ? 'Enter an assignment title.' : 'Select one of your assigned courses.';
+      submitButton.disabled = false;
+      return false;
+    }
+
+    let attachmentPath = null;
+    if (file) {
+      const upload = await uploadTeacherContentFile(course.id, 'assignments', file);
+      if (!upload.success) {
+        errorEl.textContent = upload.message;
+        submitButton.disabled = false;
+        return false;
+      }
+      attachmentPath = upload.path;
+    }
+
+    const { error } = await sb.from('assignments').insert({
+      title: title.trim(),
+      course: course.name,
+      course_id: course.id,
+      due_date: dueDate || null,
+      instructions,
+      attachment_path: attachmentPath,
+      attachment_name: file ? file.name : null,
       status: 'upcoming'
     });
+    if (error) {
+      let cleanupMessage = '';
+      if (attachmentPath) {
+        const cleanup = await removeTeacherContentFile(attachmentPath);
+        if (!cleanup.success) cleanupMessage = ` The uploaded file could not be removed: ${cleanup.message}`;
+      }
+      errorEl.textContent = `Could not create the assignment: ${error.message}${cleanupMessage}`;
+      submitButton.disabled = false;
+      return false;
+    }
+
     closeAssignmentModal();
     e.target.reset();
     await renderAssignments();
@@ -329,6 +390,12 @@
     e.target.reset();
     await renderAssignments();
     return false;
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, character => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
   }
 
   window.onload = async function() {
