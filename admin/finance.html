@@ -12,6 +12,18 @@
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
+  <style>
+    .fee-group { border:1px solid #e3e7ee; border-radius:12px; margin-bottom:10px; background:#fff; overflow:hidden; }
+    .fee-group > summary { list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:14px 16px; font-weight:600; background:#f7f5ef; user-select:none; }
+    .fee-group > summary::-webkit-details-marker { display:none; }
+    .fee-group > summary::before { content:'\25B8'; margin-right:10px; transition:transform .15s; display:inline-block; }
+    .fee-group[open] > summary::before { transform:rotate(90deg); }
+    .fee-group > summary:hover { background:#f1ede1; }
+    .fee-group-title { flex:1; font-size:15px; }
+    .fee-group-meta { font-size:12.5px; font-weight:400; color:var(--ink-soft); }
+    .fee-group[open] > summary { border-bottom:1px solid #e3e7ee; }
+    .fee-group .data-table { margin:0; }
+  </style>
 </head>
 <body>
 
@@ -152,12 +164,7 @@
     </div>
     <div class="card">
       <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Fees are set once per curriculum and Key Stage as an <strong>annual</strong> amount, the same for full-time and tuition students. Each semester is half. Tuition students pay per lesson pack: 60 planned lessons per semester means 12 packs of five, and the final pack adjusts to the semester fee.</p>
-      <div style="overflow-x:auto;">
-        <table class="data-table">
-          <thead><tr><th>Curriculum</th><th>Key Stage</th><th>Annual fee (KES)</th><th>Semester fee (KES)</th><th>Deposit (%)</th><th>Tuition lessons / semester</th><th>Tuition 5-lesson pack</th><th>Actions</th></tr></thead>
-          <tbody id="feeStructureRows"></tbody>
-        </table>
-      </div>
+      <div id="feeStructureGroups"></div>
       <div id="feeStructureEmpty" class="empty-state" style="display:none;">No curriculum fee rates found. Run migration_14_curriculum_term_fees.sql.</div>
     </div>
 
@@ -412,28 +419,47 @@
   async function renderFeeStructure() {
     const fees = await getCurriculumTermFees();
     const feeBy = new Map(fees.map(fee => [`${fee.curriculumKey}:${fee.keyStage}`, fee]));
-    const rows = document.getElementById('feeStructureRows');
+    const groups = document.getElementById('feeStructureGroups');
     const empty = document.getElementById('feeStructureEmpty');
-    rows.innerHTML = '';
+    // Remember which curricula were open so saving a row does not collapse them.
+    const wasOpen = new Set([...groups.querySelectorAll('details[open]')].map(d => d.dataset.key));
+    const firstRender = !groups.children.length;
+    groups.innerHTML = '';
     if (!fees.length) { empty.style.display = 'block'; return; }
     empty.style.display = 'none';
-    Object.entries(FEE_CURRICULA).forEach(([key, curriculum]) => FEE_STAGES.forEach(stage => {
-      const fee = feeBy.get(`${key}:${stage}`);
-      if (!fee) return;
-      const id = feeRowId(key, stage);
-      const row = document.createElement('tr');
-      row.innerHTML = `
-        <td data-label="Curriculum">${feeEsc(curriculum)}</td>
-        <td data-label="Key Stage"><strong>${stage}</strong></td>
-        <td data-label="Annual fee"><input type="number" min="0" step="1000" id="annualFee_${id}" value="${Number(fee.termFeeKes)}" oninput="refreshTermFeeCell('${key}','${stage}')" style="width:150px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
-        <td data-label="Semester fee" id="semesterFee_${id}"></td>
-        <td data-label="Deposit (%)"><input type="number" min="0" max="100" id="pct_${id}" value="${Number(fee.depositPercent)}" style="width:80px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
-        <td data-label="Tuition lessons / semester"><input type="number" min="5" step="5" id="lessons_${id}" value="${fee.lessonsPerTerm || 60}" oninput="refreshTermFeeCell('${key}','${stage}')" style="width:120px;padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;"></td>
-        <td data-label="Tuition 5-lesson pack" id="fiveLessons_${id}"></td>
-        <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="saveFeeRow('${key}','${stage}',this)">Save</button></td>`;
-      rows.appendChild(row);
-      refreshTermFeeCell(key, stage);
-    }));
+    const inputStyle = 'padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;';
+    Object.entries(FEE_CURRICULA).forEach(([key, curriculum]) => {
+      const stageFees = FEE_STAGES.map(stage => ({ stage, fee: feeBy.get(`${key}:${stage}`) })).filter(item => item.fee);
+      if (!stageFees.length) return;
+      const amounts = stageFees.map(item => Number(item.fee.termFeeKes) || 0);
+      const range = `KES ${Math.min(...amounts).toLocaleString()} – ${Math.max(...amounts).toLocaleString()} / year`;
+      const details = document.createElement('details');
+      details.className = 'fee-group';
+      details.dataset.key = key;
+      if (wasOpen.has(key) || (firstRender && key === Object.keys(FEE_CURRICULA)[0])) details.open = true;
+      details.innerHTML = `
+        <summary><span class="fee-group-title">${feeEsc(curriculum)}</span><span class="fee-group-meta">${stageFees.length} key stages · ${range}</span></summary>
+        <div style="overflow-x:auto;"><table class="data-table">
+          <thead><tr><th>Key Stage</th><th>Annual fee (KES)</th><th>Semester fee (KES)</th><th>Deposit (%)</th><th>Tuition lessons / semester</th><th>Tuition 5-lesson pack</th><th>Actions</th></tr></thead>
+          <tbody></tbody>
+        </table></div>`;
+      const body = details.querySelector('tbody');
+      stageFees.forEach(({ stage, fee }) => {
+        const id = feeRowId(key, stage);
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td data-label="Key Stage"><strong>${stage}</strong></td>
+          <td data-label="Annual fee"><input type="number" min="0" step="1000" id="annualFee_${id}" value="${Number(fee.termFeeKes)}" oninput="refreshTermFeeCell('${key}','${stage}')" style="width:150px;${inputStyle}"></td>
+          <td data-label="Semester fee" id="semesterFee_${id}"></td>
+          <td data-label="Deposit (%)"><input type="number" min="0" max="100" id="pct_${id}" value="${Number(fee.depositPercent)}" style="width:80px;${inputStyle}"></td>
+          <td data-label="Tuition lessons / semester"><input type="number" min="5" step="5" id="lessons_${id}" value="${fee.lessonsPerTerm || 60}" oninput="refreshTermFeeCell('${key}','${stage}')" style="width:120px;${inputStyle}"></td>
+          <td data-label="Tuition 5-lesson pack" id="fiveLessons_${id}"></td>
+          <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="saveFeeRow('${key}','${stage}',this)">Save</button></td>`;
+        body.appendChild(row);
+      });
+      groups.appendChild(details);
+      stageFees.forEach(({ stage }) => refreshTermFeeCell(key, stage));
+    });
   }
 
   async function saveFeeRow(curriculumKey, keyStage, btn) {
