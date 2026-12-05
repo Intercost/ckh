@@ -128,7 +128,6 @@ async function sendTeacherCredentialsEmail({ toName, toEmail, tempPassword, port
         ? 'Your CKH Teacher Portal password has been reset'
         : 'Your CKH Teacher Portal account is ready';
     const body =
-        `Hello ${toName},\n\n` +
         (isReset
             ? `Your CKH International School Teacher Portal password has been reset.\n\n`
             : `Welcome to CKH International School! Your Teacher Portal account has been created.\n\n`) +
@@ -209,7 +208,6 @@ async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '',
         subject = `Update on your CKH admission application (${refNumber})`;
         applicationType = 'Admission Decision: Unsuccessful';
         body =
-            `Dear ${toName},\n\n` +
             `Thank you for your interest in CKH International School and for the time you put into your application${forProgramme}. ` +
             `After careful review, we are unable to offer a place at this time.` +
             (reason ? `\n\nNote from our admissions team: ${reason}` : '') + `\n\n` +
@@ -266,7 +264,6 @@ async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewA
     });
 
     const body =
-        `Dear ${toName},\n\n` +
         `Good news: your teacher application (${refNumber}) has passed the first phase of our review.\n\n` +
         `You are now scheduled for an interview and teaching demo:\n\n` +
         `Date and time: ${whenText}\n` +
