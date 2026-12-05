@@ -52,6 +52,14 @@ async function getSemesterFeeQuote(application, semester, studentId) {
   }
   return { ...quote, registrationFee, semesterAmount: baseSemesterAmount + registrationFee };
 }
+// Shared HTML escaper. Several portal pages (teacher attendance, gradebook,
+// assessments, lessons, communication) call escapeHtml() without defining it,
+// which crashed their onload handlers as soon as there was data to render.
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 function snakeToCamel(s) {
   return s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
 }
