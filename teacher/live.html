@@ -282,6 +282,10 @@
     .rem-note { font-size: 12px; color: var(--ink-soft, #4a5674); margin: 0; line-height: 1.5; }
     .tip-strip { background: #eef4ff; border: 1px solid #c7dafc; color: #1e3a8a; border-radius: 12px; padding: 12px 16px; font-size: 13.5px; line-height: 1.55; margin-bottom: 18px; }
     .tip-strip a { color: #1e3a8a; font-weight: 700; }
+    .tip-strip-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 8px; }
+    .tip-strip-actions button { border: 0; background: transparent; color: #1e3a8a; font: 600 12px Inter, sans-serif; cursor: pointer; }
+    .tip-strip-actions .tip-never { text-decoration: underline; }
+    .tip-strip-actions .tip-dismiss { border: 1px solid #c7dafc; border-radius: 999px; width: 28px; height: 28px; font-size: 20px; line-height: 1; }
     #afterBanner { display: none; background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; border-radius: 12px; padding: 14px 16px; font-size: 13.5px; line-height: 1.55; margin-bottom: 18px; }
     #afterBanner .ab-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
     #afterBanner a { background: #92400e; color: #fff; text-decoration: none; padding: 7px 14px; border-radius: 8px; font-weight: 700; font-size: 13px; }
@@ -408,10 +412,14 @@
       </button>
     </div>
 
-    <div class="tip-strip">
+    <div class="tip-strip" id="liveRecordingTip">
       <strong>Every lesson:</strong> 1) start recording in Jitsi when class begins &nbsp;→&nbsp; 2) stop it and
       <a href="attendance.html">take attendance</a> when class ends &nbsp;→&nbsp; 3) upload the file in
       <a href="lessons-tracker.html">Lessons Tracker</a>.
+      <div class="tip-strip-actions">
+        <button type="button" class="tip-never" data-tip-never>Don't show again</button>
+        <button type="button" class="tip-dismiss" data-tip-dismiss aria-label="Dismiss this reminder for now" title="Dismiss for now">×</button>
+      </div>
     </div>
     <div id="afterBanner" role="status"></div>
 
@@ -783,5 +791,19 @@
   };
 </script>
 
+<script>
+(function () {
+  var tip = document.getElementById('liveRecordingTip');
+  if (!tip) return;
+  var key = 'ckh_live_recording_tip_never_show';
+  function read(store, name) { try { return store.getItem(name) === '1'; } catch (_) { return false; } }
+  function write(store, name) { try { store.setItem(name, '1'); } catch (_) {} }
+  if (read(localStorage, key) || read(sessionStorage, key + '_session')) tip.classList.add('live-tip-dismissed');
+  var dismiss = tip.querySelector('[data-tip-dismiss]');
+  var never = tip.querySelector('[data-tip-never]');
+  if (dismiss) dismiss.addEventListener('click', function () { write(sessionStorage, key + '_session'); tip.classList.add('live-tip-dismissed'); });
+  if (never) never.addEventListener('click', function () { write(localStorage, key); tip.classList.add('live-tip-dismissed'); });
+})();
+</script>
 </body>
 </html>
