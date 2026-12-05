@@ -113,6 +113,11 @@
     </div>
 
     <div class="card" style="margin-bottom:20px;">
+      <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 20px 0;">Profile photo</h2>
+      <div id="avatarBox"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px;">
       <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 24px 0;">Profile Information</h2>
       <form id="profileForm" onsubmit="saveProfile(event)" novalidate>
         <div class="profile-field">
@@ -223,6 +228,7 @@
     document.getElementById('userAvatar').textContent = initials;
     document.getElementById('userName').textContent = user.name;
     document.getElementById('userRole').textContent = user.role;
+    renderAvatarUploader(document.getElementById('avatarBox'), user);
 
     // Set profile fields
     document.getElementById('profileNameInput').value = user.name || '';

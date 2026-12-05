@@ -224,6 +224,7 @@ async function getCurrentUser() {
   const { data: profile, error } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
   if (error || !profile) return null;
   const user = rowToCamel(profile);
+  setTimeout(() => showUserAvatar(user), 0);
   if (document.querySelector('.dash-topbar')) {
     setTimeout(() => initPortalNotificationBell(user), 0);
   }
@@ -332,6 +333,161 @@ async function updateMyProfile(updates) {
     return null;
   }
   return rowToCamel(data);
+}
+
+// =====================================================================
+// Profile photo (migration_29). A photo lives in the private `avatars` bucket as
+// <user id>/<random>.jpg and profiles.avatar_path points at the current one. Anyone
+// without a photo shows the school crest, which styles.css draws behind every
+// .dash-user-avatar, so nothing needs loading for them.
+// =====================================================================
+const AVATAR_BUCKET = 'avatars';
+const AVATAR_CACHE_KEY = 'ckh-avatar-cache';
+const avatarState = { url: null, seq: 0, el: null, observer: null };
+
+// A short-lived signed link for a photo, remembered for this browser tab.
+async function getAvatarUrl(path) {
+  if (!path) return null;
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(AVATAR_CACHE_KEY) || 'null');
+    if (cached && cached.path === path && cached.exp > Date.now()) return cached.url;
+  } catch (e) { /* ignore a broken cache */ }
+  const { data, error } = await sb.storage.from(AVATAR_BUCKET).createSignedUrl(path, 3600);
+  if (error || !data) { console.error('getAvatarUrl error:', error && error.message); return null; }
+  try { sessionStorage.setItem(AVATAR_CACHE_KEY, JSON.stringify({ path, url: data.signedUrl, exp: Date.now() + 50 * 60 * 1000 })); } catch (e) { /* ignore */ }
+  return data.signedUrl;
+}
+
+// Put the photo over the crest in one avatar circle (or take it off when url is empty).
+function paintAvatar(el, url) {
+  if (!el) return;
+  const current = el.querySelector('img.avatar-img');
+  if (!url || el.dataset.avatarFailed === url) { if (current) current.remove(); return; }
+  if (current && current.getAttribute('src') === url) return;
+  if (current) current.remove();
+  const img = document.createElement('img');
+  img.className = 'avatar-img';
+  img.alt = 'Profile photo';
+  img.onerror = () => { el.dataset.avatarFailed = url; img.remove(); };
+  img.src = url;
+  el.appendChild(img);
+}
+
+// Shows the signed-in user's photo in the sidebar circle (#userAvatar). Pages write initials
+// into that circle after loading, so it is watched and the photo is put back if it is wiped.
+async function showUserAvatar(user) {
+  const el = document.getElementById('userAvatar');
+  if (!el || !user) return;
+  const seq = ++avatarState.seq;
+  const url = await getAvatarUrl(user.avatarPath);
+  if (seq !== avatarState.seq) return;
+  avatarState.url = url;
+  if (avatarState.el !== el) {
+    if (avatarState.observer) avatarState.observer.disconnect();
+    avatarState.el = el;
+    avatarState.observer = new MutationObserver(() => paintAvatar(el, avatarState.url));
+    avatarState.observer.observe(el, { childList: true });
+  }
+  paintAvatar(el, url);
+}
+
+// Crops to a centred square and shrinks it, so uploads stay small whatever the camera produced.
+async function resizeToSquareJpeg(file, size) {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
+  if (bitmap.close) bitmap.close();
+  return await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+}
+
+async function uploadMyAvatar(user, file) {
+  if (!file) return { success: false, message: 'Choose a photo first.' };
+  if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) return { success: false, message: 'Please choose a JPG, PNG or WebP image.' };
+  if (file.size > 15 * 1024 * 1024) return { success: false, message: 'That photo is too large. Please choose one under 15 MB.' };
+  let blob = null;
+  try { blob = await resizeToSquareJpeg(file, 512); } catch (e) { blob = null; }
+  if (!blob) return { success: false, message: 'We could not read that image. Please try another photo.' };
+  const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
+  const upload = await sb.storage.from(AVATAR_BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '3600', upsert: false });
+  if (upload.error) return { success: false, message: 'Could not upload the photo: ' + upload.error.message };
+  const updated = await updateMyProfile({ avatarPath: path });
+  if (!updated) {
+    await sb.storage.from(AVATAR_BUCKET).remove([path]);
+    return { success: false, message: 'Could not save your photo. Please try again, or ask the school to check the latest database update.' };
+  }
+  if (user.avatarPath && user.avatarPath !== path) await sb.storage.from(AVATAR_BUCKET).remove([user.avatarPath]);
+  user.avatarPath = path;
+  try { sessionStorage.removeItem(AVATAR_CACHE_KEY); } catch (e) { /* ignore */ }
+  await showUserAvatar(user);
+  return { success: true, path };
+}
+
+async function removeMyAvatar(user) {
+  const oldPath = user.avatarPath;
+  const updated = await updateMyProfile({ avatarPath: null });
+  if (!updated) return { success: false, message: 'Could not remove your photo. Please try again.' };
+  if (oldPath) await sb.storage.from(AVATAR_BUCKET).remove([oldPath]);
+  user.avatarPath = null;
+  try { sessionStorage.removeItem(AVATAR_CACHE_KEY); } catch (e) { /* ignore */ }
+  await showUserAvatar(user);
+  return { success: true };
+}
+
+// The "Profile photo" control for a My Account page: preview, upload / change, remove.
+async function renderAvatarUploader(container, user) {
+  if (!container || !user) return;
+  container.innerHTML = `
+    <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
+      <div class="dash-user-avatar avatar-lg" id="avatarPreview" aria-label="Your profile picture"></div>
+      <div style="flex:1;min-width:220px;">
+        <p style="margin:0 0 12px;font-size:13.5px;color:var(--ink-soft);">Add a photo of yourself. Until you do, the school crest is used as your picture. JPG, PNG or WebP; it is cropped to a square.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn btn-gold btn-sm" id="avatarPick"></button>
+          <button type="button" class="btn btn-outline btn-sm" id="avatarRemove" style="display:none;">Remove photo</button>
+          <input type="file" id="avatarFile" accept="image/png,image/jpeg,image/webp" style="display:none;">
+        </div>
+        <div id="avatarMsg" role="status" style="font-size:13.5px;margin-top:10px;"></div>
+      </div>
+    </div>`;
+  const preview = container.querySelector('#avatarPreview');
+  const pick = container.querySelector('#avatarPick');
+  const remove = container.querySelector('#avatarRemove');
+  const input = container.querySelector('#avatarFile');
+  const msg = container.querySelector('#avatarMsg');
+  const say = (text, ok) => { msg.style.color = ok ? '#1a7f45' : '#b42318'; msg.textContent = text; };
+  const refresh = async () => {
+    paintAvatar(preview, await getAvatarUrl(user.avatarPath));
+    pick.textContent = user.avatarPath ? 'Change photo' : 'Upload photo';
+    remove.style.display = user.avatarPath ? '' : 'none';
+  };
+  pick.addEventListener('click', () => input.click());
+  input.addEventListener('change', async () => {
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    pick.disabled = remove.disabled = true;
+    msg.style.color = 'var(--ink-soft)'; msg.textContent = 'Uploading...';
+    const result = await uploadMyAvatar(user, file);
+    pick.disabled = remove.disabled = false;
+    if (!result.success) { say(result.message, false); return; }
+    say('Photo updated.', true);
+    await refresh();
+  });
+  remove.addEventListener('click', async () => {
+    if (!confirm('Remove your profile photo? The school crest will be used instead.')) return;
+    pick.disabled = remove.disabled = true;
+    const result = await removeMyAvatar(user);
+    pick.disabled = remove.disabled = false;
+    if (!result.success) { say(result.message, false); return; }
+    say('Photo removed.', true);
+    await refresh();
+  });
+  await refresh();
 }
 
 async function getAllTeachers() {

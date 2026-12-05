@@ -195,6 +195,7 @@
     const parts = String(user.name || 'Parent').trim().split(/\s+/);
     $('userAvatar').textContent = (parts[0][0] + (parts[1] ? parts[1][0] : '')).toUpperCase();
     $('userName').textContent = user.name;
+    showUserAvatar(user);
 
     state.user = user;
     state.page = pageKey;
@@ -581,7 +582,8 @@
     skipChildCheck: true,
     async render(el, s) {
       const u = s.user;
-      el.innerHTML = `<div class="pp-card"><h2>Your details</h2>
+      el.innerHTML = `<div class="pp-card"><h2>Profile photo</h2><div id="avatarBox"></div></div>
+        <div class="pp-card"><h2>Your details</h2>
           <div class="pp-field"><label for="accName">Full name</label><input id="accName" value="${esc(u.name)}"></div>
           <div class="pp-field"><label for="accPhone">Phone number</label><input id="accPhone" value="${esc(u.phone || '')}"></div>
           <div class="pp-field"><label>Email (used to sign in)</label><input value="${esc(u.email)}" disabled></div>
@@ -594,6 +596,7 @@
           ? s.children.map(c => `<div class="list-row"><div><div class="t">${esc(c.name)}</div><div class="d">${[c.grade, c.curriculum, learningTypeOf(c)].filter(Boolean).map(esc).join(' &middot; ')}</div></div></div>`).join('')
           : '<p class="pp-muted">No student is linked to this account yet.</p>'}</div>`;
 
+      renderAvatarUploader($('avatarBox'), u);
       $('saveProfile').addEventListener('click', async () => {
         const name = $('accName').value.trim();
         if (!name) { $('profileMsg').textContent = 'Please enter your name.'; return; }

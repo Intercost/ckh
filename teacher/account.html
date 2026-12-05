@@ -124,6 +124,13 @@
 
     <div class="card" style="max-width:640px;margin-bottom:24px;">
       <div class="section-head">
+        <h2>Profile photo</h2>
+      </div>
+      <div id="avatarBox"></div>
+    </div>
+
+    <div class="card" style="max-width:640px;margin-bottom:24px;">
+      <div class="section-head">
         <h2>Profile</h2>
       </div>
       <div class="profile-field">
@@ -252,6 +259,7 @@
     attachPasswordStrength('newPass');
     currentUser = await requireTeacher();
     if (!currentUser) return;
+    renderAvatarUploader(document.getElementById('avatarBox'), currentUser);
     document.getElementById('profName').textContent = currentUser.name;
     document.getElementById('profEmail').textContent = currentUser.email;
     document.getElementById('profPhone').textContent = currentUser.phone || 'Not set - ask the admin to add it';
