@@ -120,7 +120,7 @@ async function getAttendanceRoster(courseId, date) {
     console.error('getAttendanceRoster error:', error.message);
     return await getCourseRoster(courseId);
   }
-  return { success: true, students: (data || []).map(rowToCamel).map(s => ({ id: s.studentId, name: s.name, learningType: s.learningType })) };
+  return { success: true, students: (data || []).map(rowToCamel).map(s => ({ id: s.studentId, name: s.name, learningType: s.learningType, demoAvailable: !!s.demoAvailable })) };
 }
 
 // The signed-in student's own attendance: [{ date, course, status }], newest first.
@@ -1206,13 +1206,21 @@ async function getMyAdmissionAccess(user) {
     ? await getTuitionPrepaymentQuote(latest, tuitionPackages, semester.academicYearStart, semester.feeSemester)
     : null;
   const lessonCreditsRemaining = tuitionPackages.reduce((sum, item) => sum + Number(item.lessonsRemaining || 0), 0);
-  // Tuition students are unlocked while they have prepaid lessons left this semester.
+  // Every tuition student gets one free 30-minute demo lesson before they pay (migration_28).
+  // If that table is not installed yet, the demo is treated as unavailable.
+  let demoAvailable = false;
+  if (approved && tuition) {
+    const { data: demoRows, error: demoError } = await sb.from('tuition_demo_lessons').select('student_id').eq('student_id', user.id).limit(1);
+    demoAvailable = !demoError && !(demoRows && demoRows.length);
+  }
+  // Tuition students are unlocked while they have prepaid lessons left this semester,
+  // or until they have had their free demo lesson.
   const semesterPaymentPaid = approved && (tuition
-    ? lessonCreditsRemaining > 0
+    ? lessonCreditsRemaining > 0 || demoAvailable
     : !!payment && payment.status === 'paid');
   return {
     latest, approved, semester, payment, tuition, tuitionPackages, tuitionQuote,
-    lessonCreditsRemaining, semesterPaymentPaid, unlocked: approved && semesterPaymentPaid
+    lessonCreditsRemaining, demoAvailable, semesterPaymentPaid, unlocked: approved && semesterPaymentPaid
   };
 }
 

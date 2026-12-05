@@ -50,6 +50,7 @@
       <section id="bookingSection" class="card" style="display:none;margin-bottom:20px">
         <h2 style="margin-top:0">Book a tuition lesson</h2>
         <p class="schedule-note" style="margin-bottom:14px">Choose a subject and an open one-hour slot. A booking repeats weekly for the selected semester. Only teacher-approved availability is shown; weekends are included when offered.</p>
+        <p id="demoNote" class="schedule-note" style="display:none;margin-bottom:14px;color:#176b3a;"></p>
         <div class="schedule-controls"><label for="courseSelect">Subject</label><select id="courseSelect" onchange="renderOpenSlots()"></select></div>
         <div id="openSlots" class="slot-list"></div>
       </section>
@@ -259,7 +260,7 @@
       const notice = document.getElementById('lockedNotice');
       notice.style.display = 'block';
       notice.innerHTML = access.latest && access.latest.status === 'approved'
-        ? `<p>Your timetable and lessons unlock after the school confirms your ${esc(term.label)} fee.</p><a class="btn btn-gold btn-sm" href="dashboard.html">View payment details</a>`
+        ? `<p>${access.tuition ? 'Your free demo lesson has been used. Prepay a pack of five lessons to book and attend more.' : 'Your timetable and lessons unlock after the school confirms your ' + esc(term.label) + ' fee.'}</p><a class="btn btn-gold btn-sm" href="dashboard.html">View payment details</a>`
         : '<p>Your timetable will be available after your admission is approved and the semester fee is confirmed.</p>';
       return;
     }
@@ -268,6 +269,11 @@
       ? 'This shows the school timetable for subjects matching your grade and curriculum. Choose your own available weekly slot below.'
       : 'Your enrolled full-time classes for this semester.';
     if (tuition) {
+      if (access.demoAvailable) {
+        const note = document.getElementById('demoNote');
+        note.textContent = 'Your first lesson is a free 30-minute demo. Book a slot below; after the demo, lessons are paid in packs of five.';
+        note.style.display = 'block';
+      }
       document.getElementById('bookingSection').style.display = 'block';
       document.getElementById('bookingsSection').style.display = 'block';
     }

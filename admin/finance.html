@@ -547,9 +547,10 @@
       const rows = document.getElementById('semesterPaymentRows');
       const empty = document.getElementById('semesterPaymentEmpty');
       rows.innerHTML = '';
-      const [apps, payments, students, tuitionPackages, tuitionBalances] = await Promise.all([
-        getAdmissionApplications(), getDB('semester_fee_payments'), getAllStudents(), getDB('tuition_lesson_packages'), getDB('tuition_semester_balance_payments')
+      const [apps, payments, students, tuitionPackages, tuitionBalances, tuitionDemos] = await Promise.all([
+        getAdmissionApplications(), getDB('semester_fee_payments'), getAllStudents(), getDB('tuition_lesson_packages'), getDB('tuition_semester_balance_payments'), getDB('tuition_demo_lessons')
       ]);
+      const demoUsed = new Set((tuitionDemos || []).map(d => d.studentId));
       const studentById = new Map(students.map(student => [student.id, student]));
       const balanceByStudent = {};
       (tuitionBalances || []).forEach(item => {
@@ -594,7 +595,7 @@
             <td data-label="Student">${feeEsc(app.name)}</td>
             <td data-label="Programme">${feeEsc(app.programmeName || '')}</td>
             <td data-label="Fee due">${feeCell}</td>
-            <td data-label="Status"><span class="status-pill ${lessonsRemaining > 0 ? 'good' : 'warn'}">${lessonsRemaining} lesson${lessonsRemaining === 1 ? '' : 's'} available &middot; ${studentPackages.length} pack${studentPackages.length === 1 ? '' : 's'} paid</span></td>
+            <td data-label="Status"><span class="status-pill ${lessonsRemaining > 0 ? 'good' : 'warn'}">${lessonsRemaining} lesson${lessonsRemaining === 1 ? '' : 's'} available &middot; ${studentPackages.length} pack${studentPackages.length === 1 ? '' : 's'} paid${demoUsed.has(app.studentId) ? '' : ' &middot; free demo available'}</span></td>
             <td class="table-actions" data-label="Actions">${action}</td>`;
         } else {
           const annual = quote.annualFee || Number(quote.termFee || 0) * 2;

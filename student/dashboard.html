@@ -257,9 +257,12 @@
       box.innerHTML = `<div style="background:${bg};border:1px solid ${border};border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">${html}</div>`;
       box.style.display = 'block';
     };
-    const status = left > 0
-      ? `<div style="margin-bottom:8px;"><strong>${left} prepaid lesson${left === 1 ? '' : 's'} left.</strong> A lesson is used each time your teacher marks you present.</div>`
+    const demo = access.demoAvailable
+      ? `<div style="margin-bottom:8px;"><strong>Your first lesson is a free 30-minute demo.</strong> Book a slot from your timetable. After the demo, lessons are paid in packs of five.</div>`
       : '';
+    const status = demo + (left > 0
+      ? `<div style="margin-bottom:8px;"><strong>${left} prepaid lesson${left === 1 ? '' : 's'} left.</strong> A lesson is used each time your teacher marks you present.</div>`
+      : '');
     if (!quote.hasFee) { note('#fff8df', '#f1d98c', `${status}${esc(quote.message || 'The school has not set the tuition rates yet. Please contact the school.')}`); return; }
     if (quote.semesterEnded) { note('#fff8df', '#f1d98c', `${status}This semester has ended. You can prepay lessons again when the next semester starts.`); return; }
 
@@ -284,7 +287,7 @@ Name: ${app.name || ''}`;
       <div style="background:#eff9f1;border:1px solid #9bcba8;border-radius:12px;padding:18px 20px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><span aria-label="M-Pesa" style="background:#168a50;color:white;font-weight:800;font-size:12px;letter-spacing:.5px;padding:6px 9px;border-radius:5px;">M-PESA</span><span style="font-family:'Fraunces',serif;font-size:19px;font-weight:600;">${left > 0 ? 'Buy your next five lessons' : 'Pay for your next five lessons'}</span></div>
         ${status}
-        <div>Tuition is paid per lesson, in packs of five. Pay for the pack that matches your lessons, then send the confirmation to the school.${left > 0 ? '' : ' Your portal unlocks as soon as the school confirms payment.'}</div>
+        <div>Tuition is paid per lesson, in packs of five. Pay for the pack that matches your lessons, then send the confirmation to the school.${left > 0 || access.demoAvailable ? '' : ' Your portal unlocks as soon as the school confirms payment.'}</div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 14px;">${packs}</div>
         <div style="background:#fff;border:1px solid #b7dfc6;border-radius:10px;padding:12px 14px;"><div style="font-weight:600;margin-bottom:8px;">Pay by M-Pesa or direct bank transfer</div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 18px;">

@@ -287,7 +287,7 @@
     const sem = access.semester;
     if (access.tuition) {
       const q = access.tuitionQuote || { hasFee: false };
-      return { state: 'tuition', application: app, quote: q, left: access.lessonCreditsRemaining };
+      return { state: 'tuition', application: app, quote: q, left: access.lessonCreditsRemaining, demo: !!access.demoAvailable };
     }
     const quote = await getSemesterFeeQuote(app, sem.feeSemester, child.id);
     const paid = !!access.payment && access.payment.status === 'paid';
@@ -299,7 +299,7 @@
     if (fee.state === 'not-approved') return '<span class="pp-pill warn">Awaiting admission decision</span>';
     if (fee.state === 'tuition') {
       if (!fee.quote || !fee.quote.hasFee) return '<span class="pp-pill warn">Fee not set yet</span>';
-      return fee.left > 0 ? `<span class="pp-pill ok">${fee.left} prepaid lesson${fee.left === 1 ? '' : 's'} left</span>` : '<span class="pp-pill warn">Prepay next lessons</span>';
+      return fee.left > 0 ? `<span class="pp-pill ok">${fee.left} prepaid lesson${fee.left === 1 ? '' : 's'} left</span>` : (fee.demo ? '<span class="pp-pill ok">Free demo available</span>' : '<span class="pp-pill warn">Prepay next lessons</span>');
     }
     if (fee.due === null) return '<span class="pp-pill warn">Fee not set yet</span>';
     return fee.paid ? '<span class="pp-pill ok">Semester fee paid</span>' : `<span class="pp-pill warn">${kes(fee.due)} due</span>`;
@@ -336,7 +336,7 @@
             ${statCard('Attendance', att.pct === null ? '--' : att.pct + '%', att.total ? `${att.present} of ${att.total} lessons attended` : 'No attendance recorded yet')}
             ${statCard('Average score', gr.average === null ? '--' : gr.average, gr.count ? `across ${gr.count} subject${gr.count === 1 ? '' : 's'}` : 'No scores recorded yet')}
             ${statCard('Fees', feePill(fee), '')}
-            ${access.tuition ? statCard('Prepaid lessons left', access.lessonCreditsRemaining, 'Tuition lessons') : ''}
+            ${access.tuition ? statCard('Prepaid lessons left', access.lessonCreditsRemaining, access.demoAvailable ? 'Plus a free 30-minute demo lesson' : 'Tuition lessons') : ''}
           </div>
           <div class="pp-actions">
             <button class="btn btn-outline btn-sm" onclick="${go('attendance.html')}">Attendance</button>
@@ -464,7 +464,7 @@
           html += `<div class="pp-grid">
             ${['group', 'one_on_one'].filter(t => q.types[t]).map(t => statCard(TUITION_SESSION_TYPES[t] + ' - pack of 5', formatUsd(q.types[t].packUsd), `${formatUsd(q.types[t].sessionUsd)} a lesson, about ${kes(q.types[t].packKes)}`)).join('')}
             ${statCard('Paid so far', kes(q.amountPaid), `${q.packagesPurchased} lesson pack${q.packagesPurchased === 1 ? '' : 's'} this semester`)}
-            ${statCard('Prepaid lessons left', access.lessonCreditsRemaining, 'A lesson is used when the teacher marks attendance')}</div>`;
+            ${statCard('Prepaid lessons left', access.lessonCreditsRemaining, (access.demoAvailable ? 'Plus a free 30-minute demo lesson. ' : '') + 'A lesson is used when the teacher marks attendance')}</div>`;
         }
         html += `</div>`;
       }

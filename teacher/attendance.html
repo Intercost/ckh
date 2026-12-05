@@ -237,7 +237,7 @@
       row.dataset.learningType = s.learningType || '';
       const savedStatus = savedStatusByStudent.get(s.id) || 'present';
       row.innerHTML = `
-        <span>${escapeHtml(s.name)}${String(s.learningType || '').toLowerCase() === 'tuition' ? ' <small style="color:var(--ink-soft);">(tuition)</small>' : ''}</span>
+        <span>${escapeHtml(s.name)}${String(s.learningType || '').toLowerCase() === 'tuition' ? ' <small style="color:var(--ink-soft);">(tuition' + (s.demoAvailable ? ' &middot; free 30-min demo' : '') + ')</small>' : ''}</span>
         <div class="attendance-toggle">
           <button type="button" class="present ${savedStatus === 'present' ? 'active' : ''}" onclick="setAttendanceStatus(this, 'present')">Present</button>
           <button type="button" class="absent ${savedStatus === 'absent' ? 'active' : ''}" onclick="setAttendanceStatus(this, 'absent')">Absent</button>

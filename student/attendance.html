@@ -177,6 +177,7 @@
       parts.push(`${sum.present} of ${sum.total} lessons attended`);
     }
     if (access.tuition) {
+      if (access.demoAvailable) parts.push('free 30-minute demo available');
       const left = access.lessonCreditsRemaining;
       parts.push(`${left} prepaid lesson${left === 1 ? '' : 's'} left`);
     }
