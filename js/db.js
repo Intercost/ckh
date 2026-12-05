@@ -688,6 +688,15 @@ async function submitTeacherApplication({ name, email, phone, certCourseId, qual
   return rowToCamel(data);
 }
 
+// Public tracking lookup for teacher applicants. Needs the reference AND the email used to apply.
+async function trackTeacherApplication(ref, email) {
+  const { data, error } = await sb.rpc('track_teacher_application', { p_ref: ref, p_email: email });
+  if (error) return { success: false, message: error.message };
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) return { success: false, notFound: true };
+  return { success: true, application: rowToCamel(row) };
+}
+
 async function getTeacherApplications() {
   return await getDB('teacher_applications');
 }
@@ -751,6 +760,17 @@ async function approveTeacherApplication(applicationId) {
 async function rejectTeacherApplication(applicationId, reason) {
   const { data, error } = await sb.from('teacher_applications')
     .update({ status: 'rejected', admin_note: reason || '', reviewed_at: new Date().toISOString() })
+    .eq('id', applicationId).select().single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, application: rowToCamel(data) };
+}
+
+// Moves a teacher application to the "Interview & Demo" stage and records when it is.
+async function inviteTeacherApplicationToInterview(applicationId, interviewAt, details) {
+  const when = new Date(interviewAt);
+  if (isNaN(when.getTime())) return { success: false, message: 'Choose a valid interview date and time.' };
+  const { data, error } = await sb.from('teacher_applications')
+    .update({ status: 'interview', interview_at: when.toISOString(), interview_details: details || '', reviewed_at: new Date().toISOString() })
     .eq('id', applicationId).select().single();
   if (error) return { success: false, message: error.message };
   return { success: true, application: rowToCamel(data) };

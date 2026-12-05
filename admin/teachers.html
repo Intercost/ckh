@@ -230,15 +230,37 @@
             <div class="profile-value" id="jobModalAdminNote"></div>
           </div>
         </div>
+        <div id="jobModalInterviewWrap" style="display:none;">
+          <div class="profile-field">
+            <label>Interview &amp; Demo</label>
+            <div class="profile-value" id="jobModalInterview"></div>
+          </div>
+        </div>
         <!-- Uploaded documents -->
         <div class="profile-field" id="jobModalDocsWrap" style="display:none;">
           <label>Uploaded documents</label>
           <div class="doc-btn-list" id="jobModalDocs"></div>
         </div>
         <div id="jobModalActions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
-          <button class="btn btn-gold btn-sm" onclick="handleJobApprove()">Approve & auto-schedule class</button>
+          <button class="btn btn-gold btn-sm" id="jobInviteBtn" onclick="showJobInvitePanel()">Invite for interview</button>
+          <button class="btn btn-gold btn-sm" id="jobApproveBtn" onclick="handleJobApprove()" style="display:none;">Approve & auto-schedule class</button>
           <button class="btn btn-outline btn-sm" onclick="handleJobRequestInfo()">Request more info</button>
           <button class="btn btn-outline btn-sm" onclick="handleJobReject()">Reject</button>
+        </div>
+        <div id="jobInvitePanel" style="display:none;margin-top:14px;padding:14px;border:1px solid rgba(128,128,128,0.35);border-radius:10px;">
+          <div class="field">
+            <label for="jobInviteDateTime">Interview date &amp; time</label>
+            <input id="jobInviteDateTime" type="datetime-local">
+          </div>
+          <div class="field">
+            <label for="jobInviteDetails">Venue, meeting link or instructions (optional)</label>
+            <input id="jobInviteDetails" type="text" placeholder="e.g. Zoho Meeting link, or school office">
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+            <button class="btn btn-gold btn-sm" id="jobInviteConfirmBtn" onclick="confirmJobInvite()">OK, send invitation email</button>
+            <button class="btn btn-outline btn-sm" onclick="hideJobInvitePanel()">Cancel</button>
+          </div>
+          <div style="font-size:12px;margin-top:8px;opacity:0.7;">The applicant is emailed straight away to say they passed the first phase and are scheduled for this interview.</div>
         </div>
       </div>
     </div>
@@ -712,13 +734,15 @@
     pending: 'Pending review',
     approved: 'Approved',
     rejected: 'Rejected',
-    more_info: 'Info requested'
+    more_info: 'Info requested',
+    interview: 'Interview &amp; Demo'
   };
   const JOB_STATUS_CLASS = {
     pending: 'warn',
     approved: 'good',
     rejected: 'bad',
-    more_info: 'warn'
+    more_info: 'warn',
+    interview: 'warn'
   };
 
   async function renderJobApplications() {
@@ -768,7 +792,22 @@
     }
 
     const actions = document.getElementById('jobModalActions');
+    // Stages: review -> interview & demo -> final review & approval.
+    // Final approval is only offered once the applicant has been invited to interview.
+    const inInterviewStage = application.status === 'interview';
     actions.style.display = application.status === 'approved' ? 'none' : 'flex';
+    document.getElementById('jobInviteBtn').textContent = inInterviewStage ? 'Reschedule interview' : 'Invite for interview';
+    document.getElementById('jobApproveBtn').style.display = inInterviewStage ? '' : 'none';
+    hideJobInvitePanel();
+    const interviewWrap = document.getElementById('jobModalInterviewWrap');
+    if (application.interviewAt) {
+      interviewWrap.style.display = 'block';
+      document.getElementById('jobModalInterview').textContent =
+        new Date(application.interviewAt).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) +
+        (application.interviewDetails ? ' - ' + application.interviewDetails : '');
+    } else {
+      interviewWrap.style.display = 'none';
+    }
 
     // Uploaded documents
     const docsWrap = document.getElementById('jobModalDocsWrap');
@@ -854,6 +893,53 @@
     document.getElementById('docViewerExpandBtn').setAttribute('aria-pressed', 'false');
     document.getElementById('docViewerFrame').src = '';
     document.getElementById('docViewerImg').src = '';
+  }
+
+  function showJobInvitePanel() {
+    document.getElementById('jobInvitePanel').style.display = 'block';
+    document.getElementById('jobInviteDateTime').focus();
+  }
+
+  function hideJobInvitePanel() {
+    document.getElementById('jobInvitePanel').style.display = 'none';
+    document.getElementById('jobInviteDateTime').value = '';
+    document.getElementById('jobInviteDetails').value = '';
+  }
+
+  // Admin picks the interview time, presses OK: application moves to "Interview & Demo"
+  // and the applicant gets an automatic email with that date and time.
+  async function confirmJobInvite() {
+    const applicationId = activeJobApplicationId;
+    if (!applicationId) return;
+    const when = document.getElementById('jobInviteDateTime').value;
+    const details = document.getElementById('jobInviteDetails').value.trim();
+    if (!when) { alert('Pick the interview date and time first.'); return; }
+    if (new Date(when).getTime() < Date.now()) { alert('The interview time must be in the future.'); return; }
+
+    const btn = document.getElementById('jobInviteConfirmBtn');
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+    try {
+      const application = (await getTeacherApplications()).find(a => a.id === applicationId);
+      if (!application) { alert('Application not found.'); return; }
+      const result = await inviteTeacherApplicationToInterview(applicationId, when, details);
+      if (!result.success) { alert(result.message || 'Could not save the interview.'); return; }
+      const mail = await sendInterviewInviteEmail({
+        toName: application.name,
+        toEmail: application.email,
+        refNumber: application.id,
+        interviewAt: when,
+        details
+      });
+      closeJobApplicationModal();
+      await renderJobApplications();
+      alert(mail.success
+        ? 'Interview scheduled. An invitation email has been sent to ' + application.email + '.'
+        : 'Interview scheduled, but the email could not be sent (' + (mail.message || 'unknown error') + '). Please contact the applicant directly.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'OK, send invitation email';
+    }
   }
 
   async function handleJobApprove() {

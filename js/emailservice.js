@@ -17,6 +17,8 @@ const EMAILJS_SERVICE_ID  = 'service_q74cetv';
 const EMAILJS_TEMPLATE_ID = 'template_7reiyko';
 // Separate template for admission decisions (approved / rejected): its subject is {{subject}}
 const EMAILJS_DECISION_TEMPLATE_ID = 'template_r7d8tvu';
+// Public page where teacher applicants follow their application (reference + email)
+const TRACK_URL = 'https://www.ckhinternationalschool.com/track-application.html';
 // Application notices go to the admissions team mailbox; also the reply-to on outgoing emails
 const ADMIN_EMAIL         = 'admissions@ckhinternationalschool.com';
 
@@ -60,12 +62,17 @@ async function sendApplicationEmails({ toName, toEmail, refNumber, applicationTy
     }
 
     // ── 1. Applicant confirmation ──────────────────────────────────────────────
+    const isTeacherApp = /teacher/i.test(applicationType);
+    const applicantMessage = isTeacherApp
+        ? `Thank you for applying to teach at CKH International School! We have received your teacher application and our team will review it shortly.\n\nWhat happens next:\n1. Application review: our team goes through your application and documents.\n2. Interview & Demo: if your application goes through, we will invite you for an interview and a short teaching demo. You will receive an email with the date and time.\n3. Final review & approval: after the interview and demo, your application goes to final review and, if successful, approval.\n\nYou can expect to hear from us Track your application at any time: ${TRACK_URL}?ref=${refNumber}\nYou will need your reference number and the email address you applied with. Please make sure that email address is correct, because we use it to send updates and to track your application.\n\nYou can expect to hear from us within 5 working days.`
+        : `Thank you for applying to CKH International School! We have received your ${applicationType.toLowerCase()} and our admissions team will review it shortly. You can expect to hear from us within 3 working days.`;
+
     const applicantParams = {
         to_name:          toName,
         to_email:         toEmail,
         ref_number:       refNumber,
         application_type: applicationType,
-        message:          `Thank you for applying to CKH International School! We have received your ${applicationType.toLowerCase()} and our admissions team will review it shortly. You can expect to hear from us within 3 working days.`,
+        message:          applicantMessage,
         extra_details:    extraDetails,
         reply_to:         ADMIN_EMAIL
     };
@@ -232,3 +239,58 @@ async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '',
     return result;
 }
 
+/**
+ * Emails a teacher applicant that they passed the first phase and are now
+ * scheduled for an interview and teaching demo at the time the admin chose.
+ * Uses the decision template (its subject is {{subject}}).
+ * Never throws. Returns { success: boolean, message?: string }.
+ *
+ * @param {object} opts
+ * @param {string} opts.toName
+ * @param {string} opts.toEmail
+ * @param {string} opts.refNumber
+ * @param {string} opts.interviewAt  - date/time value the admin picked (datetime-local string or ISO)
+ * @param {string} [opts.details]    - venue, meeting link or instructions
+ */
+async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewAt, details = '' }) {
+    if (!toEmail) return { success: false, message: 'This applicant has no email address saved.' };
+    if (typeof emailjs === 'undefined') {
+        console.warn('[EmailJS] SDK not available - skipping interview invitation.');
+        return { success: false, message: 'The email service did not load. Check your internet connection and refresh.' };
+    }
+
+    const when = new Date(interviewAt);
+    const whenText = when.toLocaleString('en-GB', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+        hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short'
+    });
+
+    const body =
+        `Dear ${toName},\n\n` +
+        `Good news: your teacher application (${refNumber}) has passed the first phase of our review.\n\n` +
+        `You are now scheduled for an interview and teaching demo:\n\n` +
+        `Date and time: ${whenText}\n` +
+        (details ? `Details: ${details}\n` : '') + `\n` +
+        `Please reply to this email to confirm that you can attend, or to ask for another time if this one does not work for you.\n\n` +
+        `After the interview and demo, your application goes to final review and approval. We will email you the outcome.\n\nTrack your progress here: ${TRACK_URL}?ref=${refNumber}`;
+
+    const params = {
+        to_name:          toName,
+        to_email:         toEmail,
+        ref_number:       refNumber,
+        application_type: 'Teacher Application: Interview & Demo',
+        subject:          `Interview invitation: your CKH teacher application (${refNumber})`,
+        message:          body,
+        extra_details:    `Reference: ${refNumber} | Interview: ${whenText}`,
+        reply_to:         ADMIN_EMAIL
+    };
+
+    try {
+        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
+        console.log(`[EmailJS] Interview invitation sent to: ${toEmail}`);
+        return { success: true };
+    } catch (err) {
+        console.error(`[EmailJS] Failed to send interview invitation to ${toEmail}:`, err);
+        return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
+    }
+}

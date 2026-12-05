@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Track Your Application | CKH International School</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --navy-950: #071b3a;
+            --navy-900: #0a274f;
+            --gold-700: #8a6a1f;
+            --gold-600: #a97c22;
+            --gold-500: #c9a13a;
+            --gold-100: #f3e6c4;
+            --ivory: #f8f4ea;
+            --ink: #14213d;
+            --ink-soft: #4a5674;
+            --line: rgba(10,39,79,0.14);
+            --radius: 14px;
+            --error: #d32f2f;
+            --good: #1f7a45;
+        }
+        * { box-sizing: border-box; }
+        body { font-family: 'Inter', sans-serif; background: var(--ivory); color: var(--ink); margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+        h1, h2, h3 { font-family: 'Fraunces', serif; color: var(--navy-950); margin-top: 0; }
+        .header { background: var(--navy-950); padding: 20px 12px; text-align: center; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .header img { height: 60px; margin-bottom: 10px; }
+        .header h1 { color: #fff; margin: 0; font-size: 22px; }
+        .container { max-width: 640px; margin: 36px auto; padding: 0 20px; width: 100%; flex-grow: 1; }
+        .card { background: #fff; border-radius: var(--radius); padding: 32px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .muted { color: var(--ink-soft); font-size: 14.5px; line-height: 1.55; }
+        .form-group { margin-bottom: 16px; }
+        label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+        input { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: #fff; color: var(--ink); }
+        input:focus { outline: 2px solid var(--gold-500); outline-offset: 1px; }
+        .btn-primary { background: var(--navy-900); color: #fff; border: 0; border-radius: 10px; padding: 13px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+        .btn-primary:hover { background: var(--navy-950); }
+        .btn-primary:disabled { opacity: 0.6; cursor: default; }
+        .btn-link { background: none; border: 0; color: var(--gold-700); font: inherit; font-weight: 600; cursor: pointer; padding: 0; text-decoration: underline; }
+        .error { color: var(--error); font-size: 14px; margin-top: 12px; min-height: 18px; }
+        .banner { border-radius: 12px; padding: 16px 18px; margin-bottom: 22px; border: 1px solid var(--line); background: #fbf8ef; }
+        .banner h3 { margin: 0 0 6px; font-size: 19px; }
+        .banner p { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink-soft); }
+        .banner.good { background: #eef8f1; border-color: rgba(31,122,69,0.3); }
+        .banner.warn { background: #fff7e6; border-color: rgba(201,161,58,0.5); }
+        .banner.bad { background: #fbeeee; border-color: rgba(211,47,47,0.25); }
+        .interview-box { margin-top: 12px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 10px; font-size: 14.5px; color: var(--ink); }
+        .interview-box strong { display: block; margin-bottom: 2px; }
+        .steps { list-style: none; margin: 0; padding: 0; }
+        .steps li { display: flex; gap: 14px; padding: 10px 0; position: relative; }
+        .steps li:not(:last-child)::after { content: ''; position: absolute; left: 15px; top: 44px; bottom: -4px; width: 2px; background: var(--line); }
+        .circle { flex: 0 0 32px; height: 32px; border-radius: 50%; border: 2px solid var(--line); background: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; color: var(--ink-soft); z-index: 1; }
+        .steps li.done .circle { background: var(--gold-500); border-color: var(--gold-500); color: #fff; }
+        .steps li.current .circle { background: var(--navy-900); border-color: var(--navy-900); color: #fff; box-shadow: 0 0 0 4px rgba(10,39,79,0.12); }
+        .steps li.next .circle { border: 2px dashed var(--gold-500); color: var(--gold-700); }
+        .steps li.stopped { opacity: 0.5; }
+        .step-title { font-weight: 600; color: var(--navy-950); font-size: 15px; }
+        .step-desc { font-size: 13px; color: var(--ink-soft); margin-top: 2px; }
+        .step-tag { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--gold-100); color: var(--gold-700); vertical-align: middle; }
+        .help { font-size: 14px; color: var(--ink-soft); text-align: center; margin-top: 8px; }
+        .help a { color: var(--gold-700); font-weight: 600; }
+        .ref-line { font-size: 13px; color: var(--ink-soft); margin: -4px 0 18px; }
+        @media (max-width: 600px) { .card { padding: 22px; } .header h1 { font-size: 19px; } }
+    </style>
+</head>
+<body>
+
+    <header class="header">
+        <img src="ckh-nobg.png" alt="CKH Logo">
+        <h1>CKH International School &mdash; Track Your Application</h1>
+    </header>
+
+    <main class="container">
+
+        <div class="card" id="lookupCard">
+            <h2>Check your application</h2>
+            <p class="muted">Enter your application reference number and the email address you used when you applied.</p>
+            <form id="trackForm" novalidate>
+                <div class="form-group">
+                    <label for="refInput">Reference number</label>
+                    <input id="refInput" type="text" placeholder="e.g. JOB-4821" autocomplete="off" required>
+                </div>
+                <div class="form-group">
+                    <label for="emailInput">Email address</label>
+                    <input id="emailInput" type="email" autocomplete="email" required>
+                </div>
+                <button class="btn-primary" id="trackBtn" type="submit">Track application</button>
+                <div class="error" id="trackError" role="alert"></div>
+            </form>
+        </div>
+
+        <div class="card" id="resultCard" style="display:none;">
+            <h2 id="resultGreeting"></h2>
+            <div class="ref-line" id="resultRef"></div>
+            <div class="banner" id="resultBanner">
+                <h3 id="bannerTitle"></h3>
+                <p id="bannerText"></p>
+                <div class="interview-box" id="interviewBox" style="display:none;">
+                    <strong id="interviewWhen"></strong>
+                    <span id="interviewDetails"></span>
+                </div>
+            </div>
+            <ol class="steps" id="stepsList"></ol>
+            <p style="margin:18px 0 0;"><button type="button" class="btn-link" id="checkAnotherBtn">Check another application</button></p>
+        </div>
+
+        <p class="help">Questions? <a href="https://wa.me/254791197950?text=Hello%20CKH%20support%2C%20I%20have%20a%20question%20about%20my%20teacher%20application." target="_blank" rel="noopener">WhatsApp us on +254 791 197 950</a></p>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/supabaseClient.js"></script>
+    <script src="js/db.js"></script>
+    <script>
+        // Steps 1-7 mirror the application form. Steps 8 and 9 happen on the school's side.
+        const STEPS = [
+            { t: 'Personal', d: 'Your personal details' },
+            { t: 'Qualifications', d: 'Your qualifications and experience' },
+            { t: 'Position', d: 'The subjects you applied to teach' },
+            { t: 'Statement', d: 'Your cover letter' },
+            { t: 'Documents', d: 'Your uploaded documents' },
+            { t: 'References', d: 'Your two referees' },
+            { t: 'Review', d: 'Application submitted' },
+            { t: 'Interview & Demo', d: 'A short interview and a teaching demo' },
+            { t: 'Final review & approval', d: 'The final decision on your application' }
+        ];
+
+        const form = document.getElementById('trackForm');
+        const errorBox = document.getElementById('trackError');
+        const trackBtn = document.getElementById('trackBtn');
+
+        function formatWhen(value) {
+            return new Date(value).toLocaleString('en-GB', {
+                weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+                hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short'
+            });
+        }
+
+        // Works out which steps are done / current / next for the application's status.
+        function describe(app) {
+            const s = app.status;
+            if (s === 'approved') return {
+                done: 9, current: 0, next: 0, stopped: false, tone: 'good',
+                title: 'Congratulations, your application has been approved',
+                text: 'Check your email for your Teacher Portal login details. You can sign in with them straight away.'
+            };
+            if (s === 'interview') return {
+                done: 7, current: 8, next: 0, stopped: false, tone: 'warn',
+                title: 'You are scheduled for an interview and demo',
+                text: 'Your application passed the first phase. After the interview and demo it goes to final review and approval.'
+            };
+            if (s === 'more_info') return {
+                done: 7, current: 0, next: 0, stopped: false, tone: 'warn',
+                title: 'We need a little more information',
+                text: app.adminNote || 'Please reply to the email we sent you with the extra details we asked for.'
+            };
+            if (s === 'rejected') return {
+                done: 7, current: 0, next: 0, stopped: true, tone: 'bad',
+                title: 'Your application was not successful this time',
+                text: 'Thank you for your interest in teaching at CKH International School. You are welcome to apply again in future.'
+            };
+            return {
+                done: 7, current: 0, next: 8, stopped: false, tone: '',
+                title: 'Your application is under review',
+                text: 'Steps 1 to 7 are complete and our team is reviewing your application. If it goes through, you will be invited for an interview and demo (step 8) and we will email you the date and time.'
+            };
+        }
+
+        function render(app) {
+            const info = describe(app);
+            document.getElementById('resultGreeting').textContent = 'Hello, ' + (app.name || 'applicant');
+            document.getElementById('resultRef').textContent = 'Application reference: ' + app.id;
+
+            const banner = document.getElementById('resultBanner');
+            banner.className = 'banner' + (info.tone ? ' ' + info.tone : '');
+            document.getElementById('bannerTitle').textContent = info.title;
+            document.getElementById('bannerText').textContent = info.text;
+
+            const box = document.getElementById('interviewBox');
+            if (app.status === 'interview' && app.interviewAt) {
+                box.style.display = 'block';
+                document.getElementById('interviewWhen').textContent = formatWhen(app.interviewAt);
+                document.getElementById('interviewDetails').textContent = app.interviewDetails || '';
+            } else {
+                box.style.display = 'none';
+            }
+
+            const list = document.getElementById('stepsList');
+            list.innerHTML = '';
+            STEPS.forEach((step, i) => {
+                const n = i + 1;
+                const li = document.createElement('li');
+                let tag = '';
+                if (n <= info.done) li.className = 'done';
+                else if (n === info.current) { li.className = 'current'; tag = 'In progress'; }
+                else if (n === info.next) { li.className = 'next'; tag = 'Up next'; }
+                else if (info.stopped) li.className = 'stopped';
+
+                const circle = document.createElement('div');
+                circle.className = 'circle';
+                circle.textContent = n <= info.done ? '\u2713' : String(n);
+
+                const body = document.createElement('div');
+                const title = document.createElement('div');
+                title.className = 'step-title';
+                title.textContent = n + '. ' + step.t;
+                if (tag) {
+                    const badge = document.createElement('span');
+                    badge.className = 'step-tag';
+                    badge.textContent = tag;
+                    title.appendChild(badge);
+                }
+                const desc = document.createElement('div');
+                desc.className = 'step-desc';
+                desc.textContent = step.d;
+                body.appendChild(title);
+                body.appendChild(desc);
+
+                li.appendChild(circle);
+                li.appendChild(body);
+                list.appendChild(li);
+            });
+
+            document.getElementById('lookupCard').style.display = 'none';
+            document.getElementById('resultCard').style.display = 'block';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorBox.textContent = '';
+            const ref = document.getElementById('refInput').value.trim();
+            const email = document.getElementById('emailInput').value.trim();
+            if (!ref || !email) { errorBox.textContent = 'Please enter both your reference number and your email address.'; return; }
+
+            trackBtn.disabled = true;
+            trackBtn.textContent = 'Checking...';
+            try {
+                const result = await trackTeacherApplication(ref, email);
+                if (!result.success) {
+                    errorBox.textContent = result.notFound
+                        ? 'We could not find an application with that reference number and email. Please check both and try again.'
+                        : 'Something went wrong while checking your application. Please try again in a moment.';
+                    return;
+                }
+                render(result.application);
+            } catch (err) {
+                console.error(err);
+                errorBox.textContent = 'Something went wrong while checking your application. Please try again in a moment.';
+            } finally {
+                trackBtn.disabled = false;
+                trackBtn.textContent = 'Track application';
+            }
+        });
+
+        document.getElementById('checkAnotherBtn').addEventListener('click', () => {
+            document.getElementById('resultCard').style.display = 'none';
+            document.getElementById('lookupCard').style.display = 'block';
+            document.getElementById('emailInput').value = '';
+        });
+
+        // The link in the emails pre-fills the reference number (?ref=JOB-1234).
+        const presetRef = new URLSearchParams(window.location.search).get('ref');
+        if (presetRef) {
+            document.getElementById('refInput').value = presetRef;
+            document.getElementById('emailInput').focus();
+        }
+    </script>
+</body>
+</html>
