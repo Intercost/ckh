@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lessons Tracker - CKH Teacher Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../js/supabaseClient.js"></script>
+  <script src="../js/db.js"></script>
+  <link rel="icon" type="image/png" href="../ckh-nobg.png">
+
+  <style>
+    .lt-card { margin-bottom: 22px; }
+    .lt-card > h2 { font-family: 'Fraunces', serif; color: var(--navy-900); margin: 0 0 6px; font-size: 20px; }
+    .lt-sub { color: var(--ink-soft); font-size: 13.5px; margin: 0 0 16px; line-height: 1.55; }
+
+    .lt-banner { padding: 12px 16px; border-radius: 10px; font-size: 13.5px; line-height: 1.5; margin-bottom: 18px; }
+    .lt-banner.warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+    .lt-banner.good { background: rgba(21,128,61,.1); color: #15803d; border: 1px solid rgba(21,128,61,.25); }
+
+    .lt-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 18px; padding: 0; list-style: none; }
+    .lt-steps li { background: var(--ivory); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.5; color: var(--ink); }
+    .lt-steps b { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold-700); margin-bottom: 3px; }
+
+    .lt-drop { border: 2px dashed var(--line); border-radius: 14px; background: var(--ivory); padding: 22px 16px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s; margin-bottom: 16px; }
+    .lt-drop:hover, .lt-drop.drag, .lt-drop:focus-visible { border-color: var(--gold-500); background: var(--gold-100); outline: none; }
+    .lt-drop .big { font-weight: 700; color: var(--navy-900); font-size: 14.5px; }
+    .lt-drop .small { font-size: 12.5px; color: var(--ink-soft); margin-top: 4px; }
+    .lt-file { display: none; align-items: center; justify-content: space-between; gap: 12px; margin: -6px 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 13.5px; }
+    .lt-file .nm { font-weight: 600; word-break: break-all; }
+    .lt-file .sz { color: var(--ink-soft); white-space: nowrap; }
+    .lt-file button { border: none; background: none; color: #b3423a; font-weight: 700; cursor: pointer; font-size: 13px; }
+
+    .lt-preview { font-size: 12.5px; color: var(--ink-soft); margin: -8px 0 16px; word-break: break-word; }
+    .lt-preview b { color: var(--ink); }
+
+    .lt-error { display: none; background: #fee2e2; color: #b91c1c; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; line-height: 1.5; }
+    .lt-ok { display: none; background: rgba(21,128,61,.1); color: #15803d; padding: 10px 14px; border-radius: 8px; font-size: 13.5px; margin-bottom: 14px; line-height: 1.5; font-weight: 600; }
+
+    .lt-progress { display: none; margin-bottom: 14px; }
+    .lt-bar { height: 10px; border-radius: 999px; background: var(--line); overflow: hidden; }
+    .lt-bar > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--gold-500), var(--gold-600)); transition: width .2s; }
+    .lt-progress .txt { font-size: 12.5px; color: var(--ink-soft); margin-top: 6px; }
+
+    .lt-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .lt-btn { background: var(--navy-900); color: #fff; border: none; padding: 11px 22px; border-radius: 10px; font-weight: 700; font-size: 14px; cursor: pointer; font-family: inherit; }
+    .lt-btn:hover { background: var(--navy-800); }
+    .lt-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .lt-btn.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+
+    .lt-week { display: grid; gap: 8px; }
+    .lt-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+    .lt-row .when { min-width: 118px; font-size: 12.5px; color: var(--ink-soft); font-weight: 600; }
+    .lt-row .what { flex: 1; min-width: 160px; font-weight: 600; font-size: 14px; color: var(--ink); }
+    .lt-chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+    .lt-chip.done { background: rgba(21,128,61,.12); color: #15803d; }
+    .lt-chip.need { background: #fef3c7; color: #92400e; }
+    .lt-chip.idle { background: #f1f5f9; color: #64748b; }
+    .lt-chip.soon { background: #e0ecff; color: #1d4ed8; }
+    .lt-mini { border: 1.5px solid var(--navy-900); background: transparent; color: var(--navy-900); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; text-decoration: none; font-family: inherit; display: inline-block; }
+    .lt-mini:hover { background: var(--navy-900); color: #fff; }
+    .lt-mini.danger { border-color: #b3423a; color: #b3423a; }
+    .lt-mini.danger:hover { background: #b3423a; color: #fff; }
+
+    .lt-search { width: 100%; max-width: 340px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; font-size: 14px; font-family: inherit; background: var(--ivory); margin-bottom: 14px; }
+    .lt-search:focus { outline: none; border-color: var(--gold-500); }
+    .lt-rowbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .lt-video { position: relative; padding-top: 56.25%; background: #000; border-radius: 10px; overflow: hidden; }
+    .lt-video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    .lt-note { font-size: 12.5px; color: var(--ink-soft); margin: 12px 0 0; line-height: 1.55; }
+
+    #otherDateWrap { display: none; }
+    @media (max-width: 720px) { .lt-steps { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+
+<!-- Mobile Header -->
+<div class="mobile-header">
+  <button class="hamburger-btn" onclick="toggleSidebar()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M4 6h16M4 12h16M4 18h16"/>
+    </svg>
+  </button>
+  <div class="mobile-brand">
+    <img src="../ckh-nobg.png" alt="CKH Crest">
+    <span class="name">CKH Teacher Portal</span>
+  </div>
+  <div style="width:40px;"></div>
+</div>
+
+<!-- Overlay -->
+<div class="overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+
+<div class="dash-shell">
+  <aside class="dash-sidebar" id="sidebar">
+    <div class="dash-brand">
+      <div class="dash-brand-mark">
+        <img src="../ckh-nobg.png" alt="CKH Crest">
+        <span class="name">CKH Teacher Portal</span>
+      </div>
+      <button class="sidebar-close-btn" onclick="toggleSidebar()" aria-label="Close menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+    <div class="dash-nav-container">
+      <a href="dashboard.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        Dashboard
+      </a>
+      <a href="courses.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z"/><path d="M4 19V5.5"/></svg>
+        My Courses
+      </a>
+      <a href="timetable.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        Timetable
+      </a>
+      <a href="lessons.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3Z"/><path d="M9 8h7M9 12h7"/></svg>
+        Lesson Planning
+      </a>
+      <a href="live.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4"/></svg>
+        Live Classes
+      </a>
+      <a href="lessons-tracker.html" class="dash-nav-item active">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>
+        Lessons Tracker
+      </a>
+      <a href="assignments.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3h6l1 3h3v15H5V6h3l1-3Z"/><path d="M9 12h6M9 16h6"/></svg>
+        Assignments
+      </a>
+      <a href="assessments.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v16H4z"/><path d="M9 9h6v6H9z"/></svg>
+        Assessments
+      </a>
+      <a href="attendance.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        Attendance
+      </a>
+      <a href="gradebook.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M11 19V4M18 19v-6"/></svg>
+        Gradebook
+      </a>
+      <a href="communication.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
+        Communication
+      </a>
+      <a href="reports.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 21V10M10 21V3M16 21v-7M22 21H2"/></svg>
+        Reports &amp; Analytics
+      </a>
+      <a href="account.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+        My Account
+      </a>
+    </div>
+    <a href="https://wa.me/254791197950?text=Hello%20CKH%20support%2C%20I%20need%20help%20with%20the%20teacher%20portal." target="_blank" rel="noopener" class="dash-nav-item" style="margin:10px 0 4px;border:1px solid var(--line-on-navy);">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20.5l1.7-5.2A8.5 8.5 0 1 1 21 11.5Z"/></svg>
+      Help (WhatsApp)
+    </a>
+    <div class="dash-bottom-section">
+      <div class="dash-user-info">
+        <div class="dash-user-avatar" id="userAvatar">JO</div>
+        <div class="dash-user-details">
+          <p class="dash-user-name" id="userName">Teacher</p>
+          <p class="dash-user-role" id="userRole">Teacher</p>
+        </div>
+      </div>
+      <button class="dash-logout-btn" onclick="logout(event)">Sign Out</button>
+    </div>
+  </aside>
+
+  <main class="dash-main">
+    <div class="dash-topbar">
+      <div>
+        <h1>Lessons Tracker</h1>
+        <div class="who">Upload each lesson's recording and revisit your previous lessons</div>
+      </div>
+      <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
+    </div>
+
+    <div id="setupBanner" class="lt-banner warn" style="display:none;"></div>
+
+    <!-- ===== Upload ===== -->
+    <div class="card lt-card" id="uploadCard">
+      <h2>Upload a lesson</h2>
+      <p class="lt-sub">Every lesson should be recorded and uploaded here. Students watch these recordings in their Resources Library.</p>
+
+      <div class="lt-banner warn">Recordings are shared through a Google Drive link so students can watch them. Anyone who receives that link may be able to open it. Please upload only lessons that are approved for student sharing.</div>
+
+      <ol class="lt-steps">
+        <li><b>1 · Start of class</b>In the Jitsi room open <strong>⋯ More actions → Start recording → Record on this device</strong>, then teach as normal.</li>
+        <li><b>2 · End of class</b>Stop the recording (the file saves to your Downloads folder), then <a href="attendance.html" style="color:var(--navy-900);font-weight:700;">take attendance</a>.</li>
+        <li><b>3 · Upload here</b>Come back to this page, choose the file below and press <strong>Upload lesson</strong>. Keep this page open until it finishes.</li>
+      </ol>
+
+      <div class="field">
+        <label for="classSelect">Which class was this?</label>
+        <select id="classSelect"></select>
+      </div>
+
+      <div class="lt-drop" id="dropZone" tabindex="0" role="button" aria-label="Choose the recording file">
+        <div class="big">Choose the recording file</div>
+        <div class="small">or drag and drop it here · .webm or .mp4 · it is usually in your Downloads folder</div>
+        <input type="file" id="fileInput" accept="video/*,.webm,.mp4,.mkv,.mov" hidden>
+      </div>
+      <div class="lt-file" id="fileInfo">
+        <span class="nm" id="fileName"></span>
+        <span class="sz" id="fileSize"></span>
+        <button type="button" id="fileClear">Remove</button>
+      </div>
+
+      <div class="field">
+        <label for="lessonName">Lesson name (students will see this)</label>
+        <input id="lessonName" type="text" maxlength="120" placeholder="e.g. Year 8 Mathematics — Algebra">
+      </div>
+      <div class="field" id="otherDateWrap">
+        <label for="otherDate">Lesson date</label>
+        <input id="otherDate" type="date">
+      </div>
+      <div class="field">
+        <label for="lessonNotes">Topic covered (optional)</label>
+        <input id="lessonNotes" type="text" maxlength="300" placeholder="e.g. Solving quadratic equations by factorising">
+      </div>
+      <p class="lt-preview" id="namePreview"></p>
+
+      <div class="lt-error" id="uploadError"></div>
+      <div class="lt-ok" id="uploadOk"></div>
+      <div class="lt-progress" id="progressWrap">
+        <div class="lt-bar"><div id="progressBar"></div></div>
+        <div class="txt" id="progressText"></div>
+      </div>
+
+      <div class="lt-actions">
+        <button class="lt-btn" id="uploadBtn" type="button">Upload lesson</button>
+        <button class="lt-btn ghost" id="cancelBtn" type="button" style="display:none;">Cancel upload</button>
+      </div>
+    </div>
+
+    <!-- ===== This week ===== -->
+    <div class="card lt-card">
+      <h2>This week's lessons</h2>
+      <p class="lt-sub">A quick check that every class you held has its recording uploaded.</p>
+      <div class="lt-week" id="weekList"><p class="lt-sub">Loading…</p></div>
+    </div>
+
+    <!-- ===== Previous ===== -->
+    <div class="card lt-card">
+      <h2>Previous lessons</h2>
+      <p class="lt-sub">Everything you have uploaded.</p>
+      <input class="lt-search" id="searchBox" type="search" placeholder="Search by title, subject, grade or date…">
+      <div style="overflow-x:auto;">
+        <table class="data-table">
+          <thead><tr><th>Date</th><th>Lesson</th><th>Class</th><th>Size</th><th>Actions</th></tr></thead>
+          <tbody id="recRows"></tbody>
+        </table>
+      </div>
+      <div id="recEmpty" class="empty-state" style="display:none;">No lessons uploaded yet.</div>
+    </div>
+  </main>
+</div>
+
+<!-- Watch modal -->
+<div class="modal-overlay" id="watchModal">
+  <div class="modal-box" style="max-width:920px;">
+    <div class="modal-close"><button type="button" onclick="closeWatch()" aria-label="Close">✕</button></div>
+    <h2 id="watchTitle">Lesson</h2>
+    <div class="lt-video"><iframe id="watchFrame" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
+    <p class="lt-note">If the video says it is still processing, wait a few minutes and reopen it (Google prepares new videos for playback). <a id="watchOpen" href="#" target="_blank" rel="noopener" style="color:var(--navy-900);font-weight:700;">Open in Google Drive</a></p>
+  </div>
+</div>
+
+<script>
+  let currentUser = null;
+  let myClasses = [];
+  let myRecordings = [];
+  let chosenFile = null;
+  let uploading = false;
+  let cancelled = false;
+  let currentXhr = null;
+  let nameTouched = false;
+  let storageReady = true;
+
+  const CHUNK = 8 * 1024 * 1024;   // must be a multiple of 256 KiB (Google Drive rule)
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const hm  = d => `${pad(d.getHours())}${pad(d.getMinutes())}`;
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+  function toggleSidebar() {
+    $('sidebar').classList.toggle('open');
+    $('sidebarOverlay').classList.toggle('open');
+  }
+  async function logout(e) {
+    e.preventDefault();
+    await sb.auth.signOut();
+    window.location.href = '../index.html';
+  }
+
+  function fmtSize(b) {
+    b = Number(b) || 0;
+    if (b >= 1024 ** 3) return (b / 1024 ** 3).toFixed(2) + ' GB';
+    if (b >= 1024 ** 2) return (b / 1024 ** 2).toFixed(1) + ' MB';
+    if (b >= 1024) return Math.round(b / 1024) + ' KB';
+    return b + ' B';
+  }
+  function fmtDateStr(s) {            // 'YYYY-MM-DD' -> '5 Dec 2026' (no timezone shifts)
+    const [y, m, d] = String(s).split('-').map(Number);
+    return `${d} ${MONTHS[m - 1]} ${y}`;
+  }
+  function guessMime(name) {
+    const e = (/\.([a-z0-9]+)$/i.exec(name) || [])[1];
+    return ({ webm: 'video/webm', mp4: 'video/mp4', mkv: 'video/x-matroska', mov: 'video/quicktime' })[(e || '').toLowerCase()] || 'video/webm';
+  }
+
+  // ---- Edge Function helper ------------------------------------------------
+  async function lessonApi(action, payload) {
+    const { data, error } = await sb.functions.invoke('lesson-uploads', { body: { action, ...(payload || {}) } });
+    if (error) {
+      let msg = error.message || 'Request failed';
+      try { const j = await error.context.json(); if (j && j.message) msg = j.message; } catch (_) {}
+      throw new Error(msg);
+    }
+    if (!data || data.success === false) throw new Error((data && data.message) || 'Request failed');
+    return data;
+  }
+
+  // ---- Data ------------------------------------------------------------------
+  async function loadClasses() {
+    const since = new Date(Date.now() - 7 * 86400000).toISOString();
+    const endToday = new Date(); endToday.setHours(23, 59, 59, 999);
+    const { data } = await sb.from('virtual_classes').select('*')
+      .eq('teacher_id', currentUser.id)
+      .gte('scheduled_at', since).lte('scheduled_at', endToday.toISOString())
+      .order('scheduled_at', { ascending: false });
+    myClasses = data || [];
+  }
+
+  async function loadRecordings() {
+    const { data } = await sb.from('lesson_recordings').select('*')
+      .eq('teacher_id', currentUser.id)
+      .order('lesson_date', { ascending: false }).order('created_at', { ascending: false });
+    myRecordings = data || [];
+  }
+
+  const uploadedClassIds = () => new Set(myRecordings.filter(r => r.class_id).map(r => String(r.class_id)));
+  const classEnd = c => new Date(c.scheduled_at).getTime() + (Number(c.duration_minutes) || 60) * 60000;
+  const selectedClass = () => myClasses.find(c => String(c.id) === $('classSelect').value) || null;
+
+  // ---- Class picker ----------------------------------------------------------
+  function classLabel(c) {
+    const d = new Date(c.scheduled_at);
+    const today = ymd(d) === ymd(new Date());
+    const day = today ? 'Today' : `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    const done = uploadedClassIds().has(String(c.id)) ? '  ✓ uploaded' : '';
+    return `${day} · ${pad(d.getHours())}:${pad(d.getMinutes())} · ${c.title}${done}`;
+  }
+
+  function renderClassSelect(keep) {
+    const sel = $('classSelect');
+    const prev = keep ? sel.value : '';
+    // Show today's classes and classes that have already started first.
+    sel.innerHTML = '<option value="">Choose the class…</option>' +
+      myClasses.map(c => `<option value="${esc(c.id)}">${esc(classLabel(c))}</option>`).join('') +
+      '<option value="__other">Other (not in this list)</option>';
+    if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+    onClassChange(false);
+  }
+
+  function onClassChange(userInitiated) {
+    const v = $('classSelect').value;
+    $('otherDateWrap').style.display = v === '__other' ? 'block' : 'none';
+    if (v === '__other' && !$('otherDate').value) {
+      $('otherDate').value = chosenFile ? ymd(new Date(chosenFile.lastModified)) : ymd(new Date());
+    }
+    const cls = selectedClass();
+    if (cls && (!nameTouched || userInitiated && !$('lessonName').value.trim())) {
+      $('lessonName').value = cls.title || '';
+      nameTouched = false;
+    }
+    updatePreview();
+  }
+
+  // The name the file will have in Drive (the server cleans it and adds the extension).
+  function driveBaseName() {
+    const cls = selectedClass();
+    const lesson = $('lessonName').value.trim() || (cls ? cls.title : 'Lesson');
+    let when;
+    if (cls) { const d = new Date(cls.scheduled_at); when = `${ymd(d)} ${hm(d)}`; }
+    else { when = $('otherDate').value || ymd(new Date()); }
+    return `${when} - ${lesson} - ${currentUser ? currentUser.name : ''}`;
+  }
+  function updatePreview() {
+    const el = $('namePreview');
+    if (!$('classSelect').value) { el.innerHTML = ''; return; }
+    el.innerHTML = 'Will be saved as: <b>' + esc(driveBaseName()) + '</b>';
+  }
+
+  // ---- File picking ----------------------------------------------------------
+  function setFile(file) {
+    if (!file) return;
+    if (!/^video\//i.test(file.type) && !/\.(webm|mp4|mkv|mov)$/i.test(file.name)) {
+      showError('That does not look like a video. Please choose the .webm or .mp4 file Jitsi saved.');
+      return;
+    }
+    chosenFile = file;
+    hideMessages();
+    $('fileName').textContent = file.name;
+    $('fileSize').textContent = fmtSize(file.size);
+    $('fileInfo').style.display = 'flex';
+    $('dropZone').style.display = 'none';
+
+    // Jitsi names the file after the room, so we can usually pick the class for them.
+    if (!$('classSelect').value) {
+      const lower = file.name.toLowerCase();
+      let match = myClasses.find(c => c.room_name && lower.includes(String(c.room_name).toLowerCase()));
+      if (!match) {
+        const sameDay = myClasses.filter(c => ymd(new Date(c.scheduled_at)) === ymd(new Date(file.lastModified)));
+        if (sameDay.length === 1) match = sameDay[0];
+      }
+      if (match) { $('classSelect').value = String(match.id); onClassChange(true); }
+    }
+    updatePreview();
+  }
+  function clearFile() {
+    chosenFile = null;
+    $('fileInput').value = '';
+    $('fileInfo').style.display = 'none';
+    $('dropZone').style.display = 'block';
+  }
+
+  // ---- Messages / progress ---------------------------------------------------
+  function showError(msg) { const e = $('uploadError'); e.textContent = msg; e.style.display = 'block'; $('uploadOk').style.display = 'none'; }
+  function hideMessages() { $('uploadError').style.display = 'none'; $('uploadOk').style.display = 'none'; }
+  function setProgress(pct, text) {
+    $('progressWrap').style.display = 'block';
+    $('progressBar').style.width = Math.max(0, Math.min(100, pct)) + '%';
+    $('progressText').textContent = text || '';
+  }
+  function setUploading(on) {
+    uploading = on;
+    $('uploadBtn').disabled = on || !storageReady;
+    $('cancelBtn').style.display = on ? 'inline-block' : 'none';
+    $('classSelect').disabled = on;
+    if (!on) $('progressWrap').style.display = 'none';
+  }
+
+  // ---- Chunked resumable upload straight to Google Drive ---------------------
+  function xhrPut(url, headers, body, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      currentXhr = xhr;
+      xhr.open('PUT', url);
+      Object.keys(headers).forEach(k => xhr.setRequestHeader(k, headers[k]));
+      if (onProgress) xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded); };
+      xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText, range: xhr.getResponseHeader('Range') });
+      xhr.onerror = () => reject(new Error('network'));
+      xhr.ontimeout = () => reject(new Error('network'));
+      xhr.onabort = () => reject(new Error('cancelled'));
+      xhr.send(body);
+    });
+  }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  async function sendChunk(url, file, start, end, total, onProgress) {
+    let attempt = 0;
+    let from = start;
+    for (;;) {
+      if (cancelled) throw new Error('cancelled');
+      try {
+        const blob = file.slice(from, end);
+        const res = await xhrPut(url, { 'Content-Range': `bytes ${from}-${end - 1}/${total}` }, blob,
+          loaded => onProgress(from + loaded));
+        if (res.status === 200 || res.status === 201) return res;
+        if (res.status === 308) {
+          const accepted = /bytes=0-(\d+)/.exec(res.range || '');
+          const nextOffset = accepted ? Number(accepted[1]) + 1 : end;
+          if (nextOffset >= end) return res;
+          from = Math.max(from, nextOffset);
+          continue;
+        }
+        if (res.status === 404 || res.status === 410) throw new Error('The upload link expired. Please start the upload again.');
+        if (res.status >= 500 || res.status === 429) throw new Error('network');
+        throw new Error('Google Drive rejected the upload (error ' + res.status + '). Please try again.');
+      } catch (e) {
+        if (e.message === 'cancelled') throw e;
+        if (e.message !== 'network') throw e;
+        if (++attempt > 6) throw new Error('The connection kept dropping. Check your internet and try again.');
+        setProgress(Math.round(start / total * 100), 'Connection problem - retrying… (' + attempt + '/6)');
+        await sleep(Math.min(1000 * 2 ** attempt, 15000));
+        // Ask Drive how much of this chunk it already has, so we do not resend it.
+        try {
+          const st = await xhrPut(url, { 'Content-Range': `bytes */${total}` }, null);
+          if (st.status === 200 || st.status === 201) return st;
+          const m = /bytes=0-(\d+)/.exec(st.range || '');
+          from = m ? Math.max(start, Math.min(end, Number(m[1]) + 1)) : start;
+          if (from >= end) return st;
+        } catch (_) { from = start; }
+      }
+    }
+  }
+
+  async function putFile(url, file) {
+    const total = file.size;
+    const t0 = Date.now();
+    let offset = 0;
+    while (offset < total) {
+      const end = Math.min(offset + CHUNK, total);
+      const res = await sendChunk(url, file, offset, end, total, done => {
+        const secs = Math.max(1, (Date.now() - t0) / 1000);
+        const speed = done / secs;
+        const left = speed > 0 ? Math.round((total - done) / speed) : 0;
+        const eta = left > 90 ? Math.round(left / 60) + ' min left' : left + ' s left';
+        setProgress(done / total * 100, `${fmtSize(done)} of ${fmtSize(total)} · ${fmtSize(speed)}/s · ${eta}`);
+      });
+      if (res.status === 200 || res.status === 201) {
+        try { return JSON.parse(res.text); } catch (_) { return null; }
+      }
+      offset = end;
+    }
+    return null;
+  }
+
+  async function startUpload() {
+    if (uploading) return;
+    hideMessages();
+    const sel = $('classSelect').value;
+    const cls = selectedClass();
+    if (!sel) return showError('Choose which class this recording is for.');
+    if (!chosenFile) return showError('Choose the recording file first.');
+    const lessonName = $('lessonName').value.trim();
+    if (!lessonName) return showError('Give the lesson a name.');
+    if (cls && uploadedClassIds().has(String(cls.id)) &&
+        !confirm('A recording is already uploaded for this class. Upload another one (for example part 2)?')) return;
+
+    const lessonDate = cls ? ymd(new Date(cls.scheduled_at)) : ($('otherDate').value || ymd(new Date()));
+    cancelled = false;
+    setUploading(true);
+    try {
+      setProgress(0, 'Preparing…');
+      const start = await lessonApi('start_upload', {
+        class_id: cls ? cls.id : null,
+        name: driveBaseName(),
+        original_file_name: chosenFile.name,
+        mime_type: chosenFile.type || guessMime(chosenFile.name),
+        size_bytes: chosenFile.size
+      });
+      const result = await putFile(start.session_url, chosenFile);
+      setProgress(100, 'Finishing…');
+      await lessonApi('finish_upload', {
+        drive_file_id: result && result.id ? result.id : '',
+        file_name: start.drive_name,
+        class_id: cls ? cls.id : null,
+        title: lessonName,
+        subject: cls ? cls.subject : null,
+        grade: cls ? cls.grade : null,
+        lesson_date: lessonDate,
+        scheduled_at: cls ? cls.scheduled_at : null,
+        duration_minutes: cls ? cls.duration_minutes : null,
+        notes: $('lessonNotes').value.trim() || null,
+        size_bytes: chosenFile.size
+      });
+      const ok = $('uploadOk');
+      ok.textContent = '✓ Uploaded. Students can now watch “' + lessonName + '”. Google may take a few minutes to prepare the video for playback.';
+      ok.style.display = 'block';
+      clearFile();
+      $('lessonName').value = ''; $('lessonNotes').value = ''; nameTouched = false;
+      $('classSelect').value = '';
+      await loadRecordings();
+      renderAll();
+    } catch (e) {
+      if (e.message === 'cancelled') showError('Upload cancelled.');
+      else showError(e.message || 'The upload failed. Please try again.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function cancelUpload() {
+    if (!uploading) return;
+    if (!confirm('Cancel this upload?')) return;
+    cancelled = true;
+    if (currentXhr) currentXhr.abort();
+  }
+
+  // ---- Lists -----------------------------------------------------------------
+  function renderWeek() {
+    const box = $('weekList');
+    if (!myClasses.length) { box.innerHTML = '<p class="lt-sub" style="margin:0;">No classes in the last 7 days.</p>'; return; }
+    const done = uploadedClassIds();
+    const now = Date.now();
+    box.innerHTML = myClasses.map(c => {
+      const d = new Date(c.scheduled_at);
+      const today = ymd(d) === ymd(new Date());
+      const when = (today ? 'Today' : `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`) + ` · ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      const ended = now > classEnd(c);
+      let chip, btn = '';
+      if (done.has(String(c.id))) chip = '<span class="lt-chip done">✓ Uploaded</span>';
+      else if (c.started_at || (ended && false)) {
+        chip = '<span class="lt-chip need">Needs upload</span>';
+        btn = `<button type="button" class="lt-mini" data-upload="${esc(c.id)}">Upload</button>`;
+      } else if (ended) chip = '<span class="lt-chip idle">Not held</span>';
+      else chip = '<span class="lt-chip soon">Upcoming</span>';
+      const att = (c.started_at || ended) ? '<a class="lt-mini" href="attendance.html">Attendance</a>' : '';
+      return `<div class="lt-row"><div class="when">${esc(when)}</div><div class="what">${esc(c.title)}</div>${chip}${btn}${att}</div>`;
+    }).join('');
+  }
+
+  function renderRecordings() {
+    const q = $('searchBox').value.trim().toLowerCase();
+    const rows = myRecordings.filter(r => !q ||
+      [r.title, r.subject, r.grade, r.notes, r.lesson_date, fmtDateStr(r.lesson_date)].join(' ').toLowerCase().includes(q));
+    $('recEmpty').style.display = rows.length ? 'none' : 'block';
+    $('recEmpty').textContent = myRecordings.length ? 'No lessons match your search.' : 'No lessons uploaded yet.';
+    $('recRows').innerHTML = rows.map(r => `
+      <tr>
+        <td data-label="Date">${esc(fmtDateStr(r.lesson_date))}</td>
+        <td data-label="Lesson"><strong>${esc(r.title)}</strong>${r.notes ? `<div style="font-size:12px;color:var(--ink-soft);margin-top:2px;">${esc(r.notes)}</div>` : ''}</td>
+        <td data-label="Class">${esc([r.subject, r.grade].filter(Boolean).join(' · ') || '-')}</td>
+        <td data-label="Size">${esc(fmtSize(r.size_bytes))}</td>
+        <td class="table-actions" data-label="Actions"><div class="lt-rowbtns">
+          <button type="button" class="lt-mini" data-watch="${esc(r.id)}">Watch</button>
+          <a class="lt-mini" href="${esc(r.drive_url)}" target="_blank" rel="noopener">Open in Drive</a>
+          <button type="button" class="lt-mini danger" data-del="${esc(r.id)}">Delete</button>
+        </div></td>
+      </tr>`).join('');
+  }
+
+  function renderAll() {
+    renderClassSelect(true);
+    renderWeek();
+    renderRecordings();
+  }
+
+  // ---- Watch / delete ----------------------------------------------------------
+  function openWatch(id) {
+    const r = myRecordings.find(x => x.id === id);
+    if (!r) return;
+    $('watchTitle').textContent = r.title;
+    $('watchFrame').src = `https://drive.google.com/file/d/${encodeURIComponent(r.drive_file_id)}/preview`;
+    $('watchOpen').href = r.drive_url;
+    $('watchModal').classList.add('open');
+  }
+  function closeWatch() {
+    $('watchModal').classList.remove('open');
+    $('watchFrame').src = 'about:blank';
+  }
+  async function deleteRecording(id) {
+    const r = myRecordings.find(x => x.id === id);
+    if (!r) return;
+    if (!confirm('Delete “' + r.title + '”? The video is removed from Google Drive and students will no longer see it. This cannot be undone.')) return;
+    try {
+      await lessonApi('delete', { id });
+      await loadRecordings();
+      renderAll();
+    } catch (e) { alert(e.message || 'Could not delete the lesson.'); }
+  }
+
+  // ---- Wiring -----------------------------------------------------------------
+  function wire() {
+    $('classSelect').addEventListener('change', () => onClassChange(true));
+    $('lessonName').addEventListener('input', () => { nameTouched = true; updatePreview(); });
+    $('otherDate').addEventListener('change', updatePreview);
+    $('uploadBtn').addEventListener('click', startUpload);
+    $('cancelBtn').addEventListener('click', cancelUpload);
+    $('searchBox').addEventListener('input', renderRecordings);
+    $('fileClear').addEventListener('click', clearFile);
+
+    const dz = $('dropZone'), fi = $('fileInput');
+    dz.addEventListener('click', () => fi.click());
+    dz.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fi.click(); } });
+    fi.addEventListener('change', () => setFile(fi.files[0]));
+    ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
+    ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
+    dz.addEventListener('drop', e => { if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]); });
+
+    document.addEventListener('click', e => {
+      const up = e.target.closest('[data-upload]');
+      if (up) {
+        $('classSelect').value = up.getAttribute('data-upload');
+        onClassChange(true);
+        $('uploadCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      const w = e.target.closest('[data-watch]');
+      if (w) { openWatch(w.getAttribute('data-watch')); return; }
+      const d = e.target.closest('[data-del]');
+      if (d) { deleteRecording(d.getAttribute('data-del')); return; }
+      if (e.target === $('watchModal')) closeWatch();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeWatch(); });
+
+    window.addEventListener('beforeunload', e => {
+      if (uploading) { e.preventDefault(); e.returnValue = ''; }
+    });
+  }
+
+  async function checkStorage() {
+    const banner = $('setupBanner');
+    try {
+      const s = await lessonApi('status');
+      storageReady = !!s.configured;
+    } catch (_) { storageReady = false; }
+    if (!storageReady) {
+      banner.textContent = 'Lesson storage is not connected yet, so uploads are switched off for now. The school admin is finishing the Google Drive setup.';
+      banner.style.display = 'block';
+      $('uploadBtn').disabled = true;
+    }
+  }
+
+  window.onload = async function () {
+    const user = await getCurrentUser();
+    if (!user) { window.location.href = '../index.html'; return; }
+    if (user.role !== 'teacher') {
+      window.location.href = user.role === 'student' ? '../student/dashboard.html' : '../admin/dashboard.html';
+      return;
+    }
+    if (!user.agreementSigned) { window.location.href = 'agreement.html'; return; }
+    currentUser = user;
+
+    const parts = user.name.split(' ');
+    $('userAvatar').textContent = parts.length >= 2 ? parts[0][0].toUpperCase() + parts[1][0].toUpperCase() : parts[0][0].toUpperCase();
+    $('userName').textContent = user.name;
+    $('userRole').textContent = 'Teacher';
+
+    wire();
+    await Promise.all([loadClasses(), loadRecordings(), checkStorage()]);
+    renderAll();
+
+    // Honour a link like lessons-tracker.html?class=<id> (used by the Live Classes page).
+    const wanted = new URLSearchParams(location.search).get('class');
+    if (wanted && [...$('classSelect').options].some(o => o.value === wanted)) {
+      $('classSelect').value = wanted;
+      onClassChange(true);
+    }
+  };
+</script>
+
+</body>
+</html>

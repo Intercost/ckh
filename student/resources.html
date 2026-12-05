@@ -12,6 +12,15 @@
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
+
+  <style>
+    .lesson-resource-list{display:grid;gap:10px}
+    .lesson-resource{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#fff}
+    .lesson-resource h3{margin:0 0 4px;font-size:15px;color:var(--navy-900)}
+    .lesson-resource p{margin:0;color:var(--ink-soft);font-size:12.5px}
+    .lesson-watch{display:inline-block;padding:8px 14px;border-radius:999px;background:var(--gold-500);color:var(--navy-900);font-weight:700;text-decoration:none}
+    @media(max-width:600px){.lesson-watch{width:100%;text-align:center}}
+  </style>
 </head>
 <body>
 
@@ -122,6 +131,12 @@
       <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 16px 0;">Study Guides</h2>
       <p style="color:var(--ink-soft);font-size:13.5px;">No study guides available yet.</p>
     </div>
+    <div class="card" style="margin-top:20px;">
+      <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 8px;">Recorded Lessons</h2>
+      <p style="color:var(--ink-soft);font-size:13.5px;margin:0 0 16px;">Watch recordings shared by your teachers for revision.</p>
+      <div class="lesson-resource-list" id="recordedLessons"><p style="color:var(--ink-soft);font-size:13.5px;">Loading lessons…</p></div>
+    </div>
+
   </main>
 </div>
 
@@ -137,6 +152,17 @@
     e.preventDefault();
     await sb.auth.signOut();
     window.location.href = '../index.html';
+  }
+
+  function escHtml(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  async function loadRecordedLessons() {
+    const box=document.getElementById('recordedLessons');
+    const {data,error}=await sb.from('lesson_recordings').select('id,title,subject,grade,lesson_date,notes,drive_url').order('lesson_date',{ascending:false}).order('created_at',{ascending:false});
+    if(error){box.innerHTML='<p style="color:#b91c1c;">Recorded lessons could not be loaded. Please try again later.</p>';return;}
+    if(!data || !data.length){box.innerHTML='<p style="color:var(--ink-soft);font-size:13.5px;">No recorded lessons are available yet.</p>';return;}
+    const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    box.innerHTML=data.map(r=>{const parts=String(r.lesson_date||'').split('-').map(Number);const date=parts.length===3?parts[2]+' '+months[parts[1]-1]+' '+parts[0]:'';const meta=[r.subject,r.grade,date].filter(Boolean).map(escHtml).join(' · ');return '<article class="lesson-resource"><div><h3>'+escHtml(r.title)+'</h3><p>'+meta+(r.notes?' · '+escHtml(r.notes):'')+'</p></div><a class="lesson-watch" href="'+escHtml(r.drive_url)+'" target="_blank" rel="noopener">Watch lesson</a></article>';}).join('');
   }
 
   window.onload = async function() {
@@ -160,6 +186,7 @@
     document.getElementById('userAvatar').textContent = initials;
     document.getElementById('userName').textContent = user.name;
     document.getElementById('userRole').textContent = user.role;
+    await loadRecordedLessons();
   };
 </script>
 

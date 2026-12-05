@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Class Recordings - CKH Admin Portal</title>
+  <title>Lesson Recordings - CKH Admin Portal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -116,7 +116,7 @@
       </a>
       <a href="recordings.html" class="dash-nav-item active">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4"/></svg>
-        Class Recordings
+        Lesson Recordings
       </a>
       <a href="finance.html" class="dash-nav-item">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9h.01M18 15h.01"/></svg>
@@ -148,338 +148,30 @@
   </aside>
 
   <main class="dash-main">
-    <div class="dash-topbar">
-      <div>
-        <h1>Class recordings</h1>
-        <div class="who">Review recorded live classes and see which lessons were not recorded</div>
-      </div>
-      <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
-    </div>
-
-    <div class="rec-notice" id="recNotice">
-      Recordings are confidential and visible to administrators only. They are deleted automatically
-      <strong id="retentionDays">after a few days</strong> unless you press <strong>Keep</strong>.
-      Use <strong>Keep</strong> for any lesson linked to a complaint or safeguarding concern.
-    </div>
-
-    <div id="recMsg"></div>
-
-    <div class="rec-stats" id="recStats"></div>
-
-    <div id="attentionBlock" style="display:none;">
-      <div class="rec-section-title">Needs attention</div>
-      <div class="rec-table-wrap">
-        <table class="rec-table">
-          <thead><tr><th>Class</th><th>Teacher</th><th>When</th><th>Problem</th></tr></thead>
-          <tbody id="attentionRows"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="rec-section-title">Recordings</div>
-    <div class="rec-table-wrap">
-      <table class="rec-table">
-        <thead>
-          <tr><th>Class</th><th>Teacher</th><th>When</th><th>Recorded</th><th>Status</th><th>Expires</th><th></th></tr>
-        </thead>
-        <tbody id="recRows"></tbody>
-      </table>
-      <div class="rec-empty" id="recEmpty" style="display:none;">No recordings yet. They appear here once a teacher starts a recorded class.</div>
-      <div class="rec-empty" id="recLoading">Loading recordings…</div>
-    </div>
+    <div class="dash-topbar"><div><h1>Lesson Recordings</h1><div class="who">Lessons uploaded by teachers for student revision</div></div><a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a></div>
+    <div class="card" style="margin-bottom:18px;"><p style="margin:0;color:var(--ink-soft);line-height:1.55;">Teachers record lessons in Jitsi, then upload the saved video to the school's Drive. Students can open available lessons from Resources Library. Use Delete to remove a lesson from Drive and the portal.</p></div>
+    <div id="lessonMessage" role="status" style="display:none;padding:12px 16px;border-radius:10px;margin-bottom:16px;background:#fee2e2;color:#991b1b;"></div>
+    <div class="card"><div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Date</th><th>Lesson</th><th>Class</th><th>Teacher</th><th>Size</th><th>Actions</th></tr></thead><tbody id="lessonRows"></tbody></table></div><div id="lessonEmpty" class="empty-state" style="display:none;">No lesson recordings have been uploaded yet.</div></div>
   </main>
 </div>
 
-<!-- Player -->
-<div class="modal-backdrop" id="playerModal">
-  <div class="modal-box">
-    <div class="modal-head">
-      <div>
-        <h2 id="playerTitle">Recording</h2>
-        <div class="rec-sub" id="playerSub"></div>
-      </div>
-      <button class="rec-btn" onclick="closePlayer()">Close</button>
-    </div>
-    <div class="player">
-      <video id="playerVideo" controls playsinline></video>
-      <div class="player-bar">
-        <button class="rec-btn" onclick="stepPart(-1)">⏮ Previous part</button>
-        <button class="rec-btn" onclick="stepPart(1)">Next part ⏭</button>
-        <span id="partLabel"></span>
-        <label style="margin-left:auto;">Speed
-          <select id="speedSel" onchange="setSpeed(this.value)">
-            <option value="1">1x</option><option value="1.25">1.25x</option>
-            <option value="1.5">1.5x</option><option value="2">2x</option>
-          </select>
-        </label>
-      </div>
-      <div class="part-chips" id="partChips"></div>
-      <div class="rec-section-title" style="margin-top:6px;">Class log</div>
-      <ul class="timeline" id="playerEvents"></ul>
-    </div>
-  </div>
-</div>
-
 <script>
-  let currentUser = null;
-  let retentionDays = 7;
-  let allRecordings = [];
-  let playerParts = [];
-  let playerIndex = 0;
-  let playerSpeed = 1;
-
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
-    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const el = id => document.getElementById(id);
-
-  function toggleSidebar() {
-    el('sidebar').classList.toggle('open');
-    el('sidebarOverlay').classList.toggle('open');
+  function toggleSidebar(){document.getElementById('sidebar').classList.toggle('open');document.getElementById('sidebarOverlay').classList.toggle('open');}
+  async function logout(e){e.preventDefault();await sb.auth.signOut();window.location.href='../index.html';}
+  const escHtml=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmtBytes=value=>{const n=Number(value)||0;return n>=1024**3?(n/1024**3).toFixed(2)+' GB':n>=1024**2?(n/1024**2).toFixed(1)+' MB':n>=1024?Math.round(n/1024)+' KB':n+' B';};
+  const fmtLessonDate=value=>{const a=String(value||'').split('-').map(Number);const m=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];return a.length===3&&a[1]?a[2]+' '+m[a[1]-1]+' '+a[0]:'—';};
+  function showLessonMessage(text){const el=document.getElementById('lessonMessage');el.textContent=text;el.style.display='block';}
+  async function loadLessons(){
+    const body=document.getElementById('lessonRows'),empty=document.getElementById('lessonEmpty');body.innerHTML='<tr><td colspan="6">Loading lessons…</td></tr>';
+    const {data,error}=await sb.from('lesson_recordings').select('*').order('lesson_date',{ascending:false}).order('created_at',{ascending:false});
+    if(error){body.innerHTML='';showLessonMessage('Could not load lessons: '+error.message);return;}
+    empty.style.display=data&&data.length?'none':'block';
+    body.innerHTML=(data||[]).map(r=>'<tr><td>'+escHtml(fmtLessonDate(r.lesson_date))+'</td><td><strong>'+escHtml(r.title)+'</strong>'+(r.notes?'<div style="font-size:12px;color:var(--ink-soft);">'+escHtml(r.notes)+'</div>':'')+'</td><td>'+escHtml([r.subject,r.grade].filter(Boolean).join(' · ')||'—')+'</td><td>'+escHtml(r.teacher_name||'—')+'</td><td>'+escHtml(fmtBytes(r.size_bytes))+'</td><td><div style="display:flex;gap:8px;flex-wrap:wrap;"><a class="btn-outline" href="'+escHtml(r.drive_url)+'" target="_blank" rel="noopener">Open</a><button type="button" class="btn-outline" data-delete-lesson="'+escHtml(r.id)+'" style="color:#b91c1c;">Delete</button></div></td></tr>').join('');
   }
-
-  async function logout(e) {
-    e.preventDefault();
-    await sb.auth.signOut();
-    window.location.href = '../index.html';
-  }
-
-  async function requireAdmin() {
-    const user = await getCurrentUser();
-    if (!user) { window.location.href = '../index.html'; return null; }
-    if (user.role !== 'admin') {
-      window.location.href = user.role === 'teacher' ? '../teacher/dashboard.html' : '../student/dashboard.html';
-      return null;
-    }
-    const parts = user.name.split(' ');
-    el('userAvatar').textContent = parts.length >= 2
-      ? parts[0][0].toUpperCase() + parts[1][0].toUpperCase()
-      : parts[0][0].toUpperCase();
-    el('userName').textContent = user.name;
-    el('userRole').textContent = 'Administrator';
-    return user;
-  }
-
-  // ---- backend ------------------------------------------------------------
-  async function callRecordings(action, payload) {
-    const { data, error } = await sb.functions.invoke('recordings', {
-      body: Object.assign({ action }, payload || {}),
-    });
-    if (error) {
-      let message = error.message || 'Request failed';
-      try {
-        const body = await error.context.json();
-        if (body && body.message) message = body.message;
-      } catch (e) { /* keep default */ }
-      throw new Error(message);
-    }
-    if (data && data.success === false) throw new Error(data.message || 'Request failed');
-    return data;
-  }
-
-  function showMessage(text) {
-    const box = el('recMsg');
-    if (!text) { box.style.display = 'none'; return; }
-    box.textContent = text;
-    box.style.display = 'block';
-  }
-
-  // ---- formatting ---------------------------------------------------------
-  function fmtDuration(seconds) {
-    const s = Math.max(0, Math.round(seconds || 0));
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    if (h > 0) return `${h}h ${m}m`;
-    if (m > 0) return `${m} min`;
-    return `${s}s`;
-  }
-
-  function fmtSize(bytes) {
-    const mb = (bytes || 0) / (1024 * 1024);
-    return mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(0) + ' MB';
-  }
-
-  function fmtWhen(iso) {
-    if (!iso) return '-';
-    const d = new Date(iso);
-    return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) +
-      ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }
-
-  function fmtExpiry(rec) {
-    if (rec.keep) return '<span class="pill info">Kept</span>';
-    if (!rec.expires_at) return '-';
-    const ms = new Date(rec.expires_at).getTime() - Date.now();
-    if (ms <= 0) return 'Deleting soon';
-    const days = Math.floor(ms / 86400000);
-    const hours = Math.floor((ms % 86400000) / 3600000);
-    return days > 0 ? `in ${days}d ${hours}h` : `in ${hours}h`;
-  }
-
-  function coverage(rec) {
-    const scheduled = (rec.duration_minutes || 0) * 60;
-    if (!scheduled) return null;
-    return rec.recorded_seconds / scheduled;
-  }
-
-  function statusPills(rec) {
-    const pills = [];
-    if (rec.status === 'recording') pills.push('<span class="pill ok">Recording</span>');
-    else if (rec.status === 'stopped') pills.push('<span class="pill bad">Stopped early</span>');
-    else pills.push('<span class="pill grey">Finished</span>');
-    if (rec.gap_count > 0) pills.push(`<span class="pill warn">${rec.gap_count} gap${rec.gap_count > 1 ? 's' : ''}</span>`);
-    const cov = coverage(rec);
-    if (cov !== null && cov < 0.7 && rec.status !== 'recording') {
-      pills.push(`<span class="pill warn">Partly recorded (${Math.round(cov * 100)}%)</span>`);
-    }
-    return pills.join('');
-  }
-
-  function needsAttention(rec) {
-    const cov = coverage(rec);
-    return rec.gap_count > 0 || (cov !== null && cov < 0.7 && rec.status !== 'recording') || rec.status === 'stopped';
-  }
-
-  // ---- rendering ----------------------------------------------------------
-  function render(recordings, unrecorded) {
-    el('recLoading').style.display = 'none';
-    el('retentionDays').textContent = `${retentionDays} day${retentionDays === 1 ? '' : 's'} after the class`;
-
-    const flagged = recordings.filter(needsAttention);
-    el('recStats').innerHTML =
-      `<div class="rec-stat"><div class="n">${recordings.length}</div><div class="l">Recorded classes</div></div>` +
-      `<div class="rec-stat ${flagged.length ? 'warn' : ''}"><div class="n">${flagged.length}</div><div class="l">Partly recorded or stopped</div></div>` +
-      `<div class="rec-stat ${unrecorded.length ? 'warn' : ''}"><div class="n">${unrecorded.length}</div><div class="l">Classes not recorded</div></div>` +
-      `<div class="rec-stat"><div class="n">${fmtSize(recordings.reduce((s, r) => s + (r.size_bytes || 0), 0))}</div><div class="l">Storage in use</div></div>`;
-
-    // Needs attention table
-    const rows = [];
-    unrecorded.forEach(c => rows.push(
-      `<tr><td><div class="rec-title">${esc(c.title)}</div></td><td>${esc(c.teacher_name || '-')}</td>` +
-      `<td>${fmtWhen(c.started_at || c.scheduled_at)}</td><td><span class="pill bad">Not recorded</span></td></tr>`));
-    flagged.forEach(r => rows.push(
-      `<tr><td><div class="rec-title">${esc(r.class_title || 'Class')}</div></td><td>${esc(r.teacher_name || '-')}</td>` +
-      `<td>${fmtWhen(r.scheduled_at || r.created_at)}</td><td>${statusPills(r)}</td></tr>`));
-    el('attentionRows').innerHTML = rows.join('');
-    el('attentionBlock').style.display = rows.length ? 'block' : 'none';
-
-    // Recordings table
-    el('recEmpty').style.display = recordings.length ? 'none' : 'block';
-    el('recRows').innerHTML = recordings.map(r => {
-      const sub = [r.subject, r.grade].filter(Boolean).map(esc).join(' · ');
-      return `<tr>
-        <td><div class="rec-title">${esc(r.class_title || 'Class')}</div>${sub ? `<div class="rec-sub">${sub}</div>` : ''}</td>
-        <td>${esc(r.teacher_name || '-')}</td>
-        <td>${fmtWhen(r.scheduled_at || r.created_at)}</td>
-        <td>${fmtDuration(r.recorded_seconds)}<div class="rec-sub">${r.part_count} part${r.part_count === 1 ? '' : 's'} · ${fmtSize(r.size_bytes)}</div></td>
-        <td>${statusPills(r)}</td>
-        <td>${fmtExpiry(r)}</td>
-        <td><div class="rec-actions">
-          <button class="rec-btn primary" ${r.part_count ? '' : 'disabled'} onclick="openPlayer('${r.id}')">▶ Watch</button>
-          <button class="rec-btn" onclick="toggleKeep('${r.id}', ${r.keep ? 'false' : 'true'})">${r.keep ? 'Unkeep' : 'Keep'}</button>
-          <button class="rec-btn danger" onclick="removeRecording('${r.id}')">Delete</button>
-        </div></td>
-      </tr>`;
-    }).join('');
-  }
-
-  async function loadRecordings() {
-    showMessage('');
-    try {
-      const data = await callRecordings('list');
-      retentionDays = data.retention_days || 7;
-      allRecordings = data.recordings || [];
-      render(allRecordings, data.unrecorded || []);
-    } catch (e) {
-      el('recLoading').style.display = 'none';
-      showMessage('Could not load recordings: ' + e.message);
-    }
-  }
-
-  // ---- actions ------------------------------------------------------------
-  async function toggleKeep(id, keep) {
-    try {
-      await callRecordings('set_keep', { recording_id: id, keep });
-      await loadRecordings();
-    } catch (e) { showMessage(e.message); }
-  }
-
-  async function removeRecording(id) {
-    if (!confirm('Delete this recording permanently? This cannot be undone.')) return;
-    try {
-      await callRecordings('delete_recording', { recording_id: id });
-      await loadRecordings();
-    } catch (e) { showMessage(e.message); }
-  }
-
-  // ---- player -------------------------------------------------------------
-  async function openPlayer(id) {
-    const rec = allRecordings.find(r => r.id === id);
-    if (!rec) return;
-    showMessage('');
-    try {
-      const data = await callRecordings('sign_playback', { recording_id: id });
-      playerParts = data.parts || [];
-      if (!playerParts.length) { showMessage('This recording has no uploaded parts yet.'); return; }
-    } catch (e) { showMessage(e.message); return; }
-
-    el('playerTitle').textContent = rec.class_title || 'Class recording';
-    el('playerSub').textContent = `${rec.teacher_name || ''} · ${fmtWhen(rec.scheduled_at || rec.created_at)}`;
-    el('playerEvents').innerHTML = (rec.events || []).map(ev =>
-      `<li>${new Date(ev.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} - ${esc(eventLabel(ev))}</li>`
-    ).join('') || '<li>No events logged.</li>';
-
-    const video = el('playerVideo');
-    video.onended = () => { if (playerIndex < playerParts.length - 1) playPart(playerIndex + 1); };
-    el('playerModal').classList.add('open');
-    playPart(0);
-  }
-
-  function eventLabel(ev) {
-    const names = {
-      started: 'Recording started', resumed: 'Recording resumed after a gap',
-      share_stopped: 'Teacher stopped sharing the class', share_resumed: 'Teacher shared again',
-      mic_lost: 'Microphone disconnected', page_closed: 'Teacher closed the portal page',
-      ended: 'Recording ended', upload_failed: 'A part failed to upload',
-      admin_keep: 'Marked as kept', admin_unkeep: 'Keep removed',
-    };
-    return (names[ev.event] || ev.event) + (ev.detail ? ` (${ev.detail})` : '');
-  }
-
-  function playPart(index) {
-    playerIndex = Math.max(0, Math.min(playerParts.length - 1, index));
-    const video = el('playerVideo');
-    video.src = playerParts[playerIndex].url;
-    video.playbackRate = playerSpeed;
-    video.play().catch(() => {});
-    el('partLabel').textContent = `Part ${playerIndex + 1} of ${playerParts.length}`;
-    el('partChips').innerHTML = playerParts.map((p, i) =>
-      `<button class="part-chip ${i === playerIndex ? 'active' : ''}" onclick="playPart(${i})">${i + 1}</button>`
-    ).join('');
-  }
-
-  function stepPart(delta) { playPart(playerIndex + delta); }
-
-  function setSpeed(value) {
-    playerSpeed = parseFloat(value) || 1;
-    el('playerVideo').playbackRate = playerSpeed;
-  }
-
-  function closePlayer() {
-    const video = el('playerVideo');
-    video.pause();
-    video.removeAttribute('src');
-    video.load();
-    playerParts = [];
-    el('playerModal').classList.remove('open');
-  }
-
-  el('playerModal').addEventListener('click', e => { if (e.target === el('playerModal')) closePlayer(); });
-
-  window.onload = async function () {
-    currentUser = await requireAdmin();
-    if (!currentUser) return;
-    await loadRecordings();
-  };
+  async function deleteLesson(id){const {data,error}=await sb.functions.invoke('lesson-uploads',{body:{action:'delete',id}});if(error||!data?.success){showLessonMessage((data&&data.message)||(error&&error.message)||'Could not delete the lesson.');return;}await loadLessons();}
+  document.addEventListener('click',e=>{const b=e.target.closest('[data-delete-lesson]');if(!b)return;const id=b.getAttribute('data-delete-lesson');if(confirm('Delete this lesson from Drive and remove it from student Resources?'))deleteLesson(id);});
+  window.onload=async function(){const user=await getCurrentUser();if(!user){location.href='../index.html';return;}if(user.role!=='admin'){location.href=user.role==='teacher'?'../teacher/dashboard.html':'../student/dashboard.html';return;}await loadLessons();};
 </script>
 
 </body>
