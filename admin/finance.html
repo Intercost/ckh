@@ -90,6 +90,10 @@
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1.2" fill="currentColor"/></svg>
         Password Retrieval
       </a>
+      <a href="communication.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
+        Messages
+      </a>
       <a href="account.html" class="dash-nav-item">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
         My Account
@@ -163,11 +167,22 @@
       <h2>Curriculum and Key Stage fees</h2>
     </div>
     <div class="card">
-      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Fees are set once per curriculum and Key Stage as an <strong>annual</strong> amount, the same for full-time and tuition students. Each semester is half. Tuition students pay per lesson pack: 60 planned lessons per semester means 12 packs of five, and the final pack adjusts to the semester fee.</p>
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Fees are set once per curriculum and Key Stage as an <strong>annual</strong> amount for full-time students. Each semester is half. Tuition students are priced separately, per lesson, in the table below.</p>
       <div id="feeStructureGroups"></div>
       <div id="feeStructureEmpty" class="empty-state" style="display:none;">No curriculum fee rates found. Run migration_14_curriculum_term_fees.sql.</div>
     </div>
 
+    <div class="section-head">
+      <h2>Tuition session rates</h2>
+    </div>
+    <div class="card">
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Tuition is paid per lesson in packs of five, at the rate for the student's Key Stage and session type (small group or one-on-one), following the school's fee structure. Rates are in USD and converted at KES 129 = USD 1. A lesson is used each time the teacher marks the student present.</p>
+      <div style="overflow-x:auto;"><table class="data-table">
+        <thead><tr><th>Key Stage</th><th>Small group ($ / lesson)</th><th>One-on-one ($ / lesson)</th><th>Actions</th></tr></thead>
+        <tbody id="tuitionRateRows"></tbody>
+      </table></div>
+      <div id="tuitionRateEmpty" class="empty-state" style="display:none;">No tuition rates found. Run migration_27_tuition_session_rates.sql.</div>
+    </div>
     <div class="section-head">
       <h2>Semester fee payments</h2>
     </div>
@@ -408,12 +423,45 @@
   function refreshTermFeeCell(key, stage) {
     const id = feeRowId(key, stage);
     const annualFee = Number(document.getElementById(`annualFee_${id}`).value) || 0;
-    const lessonCount = Number(document.getElementById(`lessons_${id}`).value) || 0;
-    const semesterFee = Math.round(annualFee / 2);
-    document.getElementById(`semesterFee_${id}`).textContent = 'KES ' + semesterFee.toLocaleString();
-    document.getElementById(`fiveLessons_${id}`).textContent = lessonCount >= 5 && lessonCount % 5 === 0
-      ? 'KES ' + Math.floor(semesterFee / (lessonCount / 5)).toLocaleString() + (semesterFee % (lessonCount / 5) ? ' · final pack adjusts' : '')
-      : 'Use a multiple of 5';
+    document.getElementById(`semesterFee_${id}`).textContent = 'KES ' + Math.round(annualFee / 2).toLocaleString();
+  }
+
+  // Tuition is priced per lesson (USD) for each Key Stage and session type; a pack is five lessons.
+  async function renderTuitionRates() {
+    const rates = await getTuitionSessionRates();
+    const by = new Map(rates.map(r => [`${r.keyStage}:${r.sessionType}`, r]));
+    const body = document.getElementById('tuitionRateRows');
+    const empty = document.getElementById('tuitionRateEmpty');
+    body.innerHTML = '';
+    if (!rates.length) { empty.style.display = 'block'; return; }
+    empty.style.display = 'none';
+    const inputStyle = 'padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;width:100px;';
+    const cell = (stage, type, label) => {
+      const r = by.get(`${stage}:${type}`);
+      const usd = r ? Number(r.rateUsd) : 0;
+      const kes = r ? Number(r.rateKes) : 0;
+      return `<td data-label="${label}"><input type="number" min="0" step="1" id="rate_${type}_${stage}" value="${usd}" style="${inputStyle}"><div style="font-size:12px;color:var(--ink-soft);">Pack of 5: ${formatUsd(usd * 5)} &middot; KES ${(kes * 5).toLocaleString()}</div></td>`;
+    };
+    FEE_STAGES.forEach(stage => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td data-label="Key Stage"><strong>${stage}</strong></td>${cell(stage, 'group', 'Small group')}${cell(stage, 'one_on_one', 'One-on-one')}<td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="saveTuitionRateRow('${stage}',this)">Save</button></td>`;
+      body.appendChild(tr);
+    });
+  }
+
+  async function saveTuitionRateRow(stage, btn) {
+    const group = Number(document.getElementById(`rate_group_${stage}`).value);
+    const one = Number(document.getElementById(`rate_one_on_one_${stage}`).value);
+    if (!(group >= 0) || !(one >= 0)) { alert('Enter non-negative USD rates.'); return; }
+    const original = btn.textContent;
+    btn.disabled = true;
+    const a = await saveTuitionSessionRate(stage, 'group', group);
+    const b = await saveTuitionSessionRate(stage, 'one_on_one', one);
+    btn.disabled = false;
+    if (!a.success || !b.success) { alert('Could not save: ' + ((a.message || b.message) || 'unknown error')); return; }
+    btn.textContent = 'Saved \u2713';
+    setTimeout(() => { btn.textContent = original; }, 1500);
+    await renderTuitionRates();
   }
 
   async function renderFeeStructure() {
@@ -440,7 +488,7 @@
       details.innerHTML = `
         <summary><span class="fee-group-title">${feeEsc(curriculum)}</span><span class="fee-group-meta">${stageFees.length} key stages · ${range}</span></summary>
         <div style="overflow-x:auto;"><table class="data-table">
-          <thead><tr><th>Key Stage</th><th>Annual fee (KES)</th><th>Semester fee (KES)</th><th>Deposit (%)</th><th>Tuition lessons / semester</th><th>Tuition 5-lesson pack</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Key Stage</th><th>Annual fee (KES)</th><th>Semester fee (KES)</th><th>Deposit (%)</th><th>Actions</th></tr></thead>
           <tbody></tbody>
         </table></div>`;
       const body = details.querySelector('tbody');
@@ -452,8 +500,6 @@
           <td data-label="Annual fee"><input type="number" min="0" step="1000" id="annualFee_${id}" value="${Number(fee.termFeeKes)}" oninput="refreshTermFeeCell('${key}','${stage}')" style="width:150px;${inputStyle}"></td>
           <td data-label="Semester fee" id="semesterFee_${id}"></td>
           <td data-label="Deposit (%)"><input type="number" min="0" max="100" id="pct_${id}" value="${Number(fee.depositPercent)}" style="width:80px;${inputStyle}"></td>
-          <td data-label="Tuition lessons / semester"><input type="number" min="5" step="5" id="lessons_${id}" value="${fee.lessonsPerTerm || 60}" oninput="refreshTermFeeCell('${key}','${stage}')" style="width:120px;${inputStyle}"></td>
-          <td data-label="Tuition 5-lesson pack" id="fiveLessons_${id}"></td>
           <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="saveFeeRow('${key}','${stage}',this)">Save</button></td>`;
         body.appendChild(row);
       });
@@ -466,13 +512,10 @@
     const id = feeRowId(curriculumKey, keyStage);
     const annualFee = Number(document.getElementById(`annualFee_${id}`).value);
     const pct = Number(document.getElementById(`pct_${id}`).value);
-    const lessons = Number(document.getElementById(`lessons_${id}`).value);
-    if (!(annualFee >= 0) || !(pct >= 0 && pct <= 100) || !Number.isInteger(lessons) || lessons < 5 || lessons % 5 !== 0) {
-      alert('Enter a non-negative annual fee, a deposit percentage from 0 to 100, and tuition lessons per semester in multiples of five.'); return;
-    }
+    if (!(annualFee >= 0) || !(pct >= 0 && pct <= 100)) { alert('Enter a non-negative annual fee and a deposit percentage from 0 to 100.'); return; }
     const original = btn.textContent;
     btn.disabled = true;
-    const res = await saveCurriculumTermFee(curriculumKey, keyStage, annualFee, pct, lessons);
+    const res = await saveCurriculumTermFee(curriculumKey, keyStage, annualFee, pct, null);
     btn.disabled = false;
     if (!res.success) { alert('Could not save: ' + (res.message || 'unknown error')); return; }
     btn.textContent = 'Saved ✓';
@@ -534,50 +577,52 @@
         const tuition = learningType === 'tuition';
         const studentPackages = tuition ? tuitionPackages.filter(item => item.studentId === app.studentId && item.academicYearStart === year && item.semester === semester && item.status === 'paid') : [];
         const quote = tuition ? await getTuitionPrepaymentQuote(app, studentPackages, year, semester) : await getSemesterFeeQuote(app, semester, app.studentId);
-        const annual = tuition ? Number(quote.annualFee || 0) : (quote.annualFee || Number(quote.termFee || 0) * 2);
-        const registrationDue = quote.registrationFee || 0;
-        const payment = paymentByStudent[app.studentId];
-        const balancePayment = balanceByStudent[app.studentId];
-        const lessonsRemaining = studentPackages.reduce((sum, item) => sum + Number(item.lessonsRemaining || 0), 0);
-        const tuitionBalanceDue = tuition && quote.semesterEnded && !balancePayment ? quote.semesterBalance : 0;
-        const due = tuition ? (tuitionBalanceDue > 0 ? tuitionBalanceDue : Number(quote.nextPackAmount || 0)) : Number(quote.semesterAmount || 0);
-        const paid = tuition ? !!balancePayment || quote.semesterBalance <= 0 : payment && payment.status === 'paid';
-        const amount = tuition ? due : payment ? Number(payment.amount) : due;
-        const canMarkPaid = annual > 0 && (!tuition || (tuitionBalanceDue > 0 || quote.nextPackAmount > 0));
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td data-label="Student">${feeEsc(app.name)}</td>
-          <td data-label="Programme">${feeEsc(app.programmeName || '')}</td>
-          <td data-label="Fee due">${annual > 0 ? (tuition
-            ? (balancePayment ? 'Semester balance paid' : quote.semesterBalance <= 0 ? 'Semester fee paid' : quote.semesterEnded ? 'KES ' + tuitionBalanceDue.toLocaleString() + '<div style="font-size:12px;color:var(--ink-soft);">semester-end balance</div>' : quote.nextPackAmount > 0 ? 'KES ' + quote.nextPackAmount.toLocaleString() + '<div style="font-size:12px;color:var(--ink-soft);">Pack ' + (quote.packagesPurchased + 1) + ' of ' + quote.totalPacks + '</div>' : 'No more packs · balance due at semester end')
-            : (paid ? 'KES ' + amount.toLocaleString() : 'KES ' + amount.toLocaleString() + (registrationDue ? '<div style="font-size:12px;color:var(--ink-soft);">includes KES 10,000 registration</div>' : ''))) : 'Fee not set'}</td>
-          <td data-label="Status"><span class="status-pill ${paid ? 'good' : 'warn'}">${tuition ? (balancePayment ? `Semester balance paid · ${lessonsRemaining} lessons available` : `${lessonsRemaining} lesson${lessonsRemaining === 1 ? '' : 's'} available · Pack ${quote.packagesPurchased} of ${quote.totalPacks} · Balance KES ${quote.semesterBalance.toLocaleString()}`) : paid ? 'Paid' : 'Awaiting payment'}</span></td>
-          <td class="table-actions" data-label="Actions">
-            ${tuition
-              ? (balancePayment ? '<span>Paid</span>' : tuitionBalanceDue > 0
-                ? `<button class="btn btn-outline btn-sm" onclick="confirmTuitionSemesterBalance('${feeEsc(app.studentId)}', ${year}, '${semester}', ${tuitionBalanceDue})">Confirm semester balance</button>`
-                : quote.nextPackAmount > 0
-                  ? `<button class="btn btn-outline btn-sm" onclick="confirmTuitionPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', ${quote.nextPackAmount}, ${quote.packagesPurchased + 1}, ${quote.totalPacks})">Confirm pack ${quote.packagesPurchased + 1} of ${quote.totalPacks}</button>`
-                  : '<span>—</span>')
-              : `<button class="btn btn-outline btn-sm" ${!canMarkPaid ? 'disabled title="Set the fee first"' : ''} onclick="toggleSemesterPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', ${due}, ${paid ? 'true' : 'false'}, ${registrationDue > 0 && !paid ? 'true' : 'false'})">${paid ? 'Undo payment' : 'Mark paid'}</button>`}
-          </td>`;
+        if (tuition) {
+          const lessonsRemaining = studentPackages.reduce((sum, item) => sum + Number(item.lessonsRemaining || 0), 0);
+          const selectId = `packType_${app.studentId}`;
+          const lastPack = studentPackages.slice().sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).pop();
+          const typeKeys = quote.hasFee ? ['group', 'one_on_one'].filter(t => quote.types[t]) : [];
+          const lastType = lastPack && typeKeys.includes(lastPack.sessionType) ? lastPack.sessionType : typeKeys[0];
+          const feeCell = quote.hasFee
+            ? typeKeys.map(t => `<div>${feeEsc(TUITION_SESSION_TYPES[t])}: <strong>${formatUsd(quote.types[t].packUsd)}</strong><span style="font-size:12px;color:var(--ink-soft);"> &middot; KES ${quote.types[t].packKes.toLocaleString()} for 5 lessons</span></div>`).join('')
+            : feeEsc(quote.message || 'Tuition rates not set');
+          const action = quote.hasFee && !quote.semesterEnded
+            ? `<select id="${selectId}" style="padding:6px 8px;border:1px solid #d8dde6;border-radius:8px;">${typeKeys.map(t => `<option value="${t}" ${t === lastType ? 'selected' : ''}>${feeEsc(TUITION_SESSION_TYPES[t])}</option>`).join('')}</select> <button class="btn btn-outline btn-sm" onclick="confirmTuitionPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', '${selectId}')">Confirm pack of 5</button>`
+            : '<span>\u2014</span>';
+          tr.innerHTML = `
+            <td data-label="Student">${feeEsc(app.name)}</td>
+            <td data-label="Programme">${feeEsc(app.programmeName || '')}</td>
+            <td data-label="Fee due">${feeCell}</td>
+            <td data-label="Status"><span class="status-pill ${lessonsRemaining > 0 ? 'good' : 'warn'}">${lessonsRemaining} lesson${lessonsRemaining === 1 ? '' : 's'} available &middot; ${studentPackages.length} pack${studentPackages.length === 1 ? '' : 's'} paid</span></td>
+            <td class="table-actions" data-label="Actions">${action}</td>`;
+        } else {
+          const annual = quote.annualFee || Number(quote.termFee || 0) * 2;
+          const registrationDue = quote.registrationFee || 0;
+          const payment = paymentByStudent[app.studentId];
+          const due = Number(quote.semesterAmount || 0);
+          const paid = payment && payment.status === 'paid';
+          const amount = payment ? Number(payment.amount) : due;
+          const canMarkPaid = annual > 0;
+          tr.innerHTML = `
+            <td data-label="Student">${feeEsc(app.name)}</td>
+            <td data-label="Programme">${feeEsc(app.programmeName || '')}</td>
+            <td data-label="Fee due">${annual > 0 ? (paid ? 'KES ' + amount.toLocaleString() : 'KES ' + amount.toLocaleString() + (registrationDue ? '<div style="font-size:12px;color:var(--ink-soft);">includes KES 10,000 registration</div>' : '')) : 'Fee not set'}</td>
+            <td data-label="Status"><span class="status-pill ${paid ? 'good' : 'warn'}">${paid ? 'Paid' : 'Awaiting payment'}</span></td>
+            <td class="table-actions" data-label="Actions">
+              <button class="btn btn-outline btn-sm" ${!canMarkPaid ? 'disabled title="Set the fee first"' : ''} onclick="toggleSemesterPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', ${due}, ${paid ? 'true' : 'false'}, ${registrationDue > 0 && !paid ? 'true' : 'false'})">${paid ? 'Undo payment' : 'Mark paid'}</button>
+            </td>`;
+        }
         rows.appendChild(tr);
       }
     }
 
-    async function confirmTuitionPayment(studentId, year, semester, amount, packNumber, packTotal) {
-      if (!(amount > 0)) return;
-      if (!confirm(`Confirm pack ${packNumber} of ${packTotal}: KES ${Number(amount).toLocaleString()} for five tuition lessons?`)) return;
-      const result = await addTuitionLessonPackage(studentId, year, semester);
+    async function confirmTuitionPayment(studentId, year, semester, selectId) {
+      const type = document.getElementById(selectId).value;
+      const label = type === 'one_on_one' ? 'one-on-one' : 'small group';
+      if (!confirm(`Confirm payment for a pack of five ${label} tuition lessons?`)) return;
+      const result = await addTuitionLessonPackage(studentId, year, semester, type);
       if (!result.success) { alert('Could not record tuition payment: ' + result.message); return; }
-      await Promise.all([renderSemesterPayments(), renderFinance()]);
-    }
-
-    async function confirmTuitionSemesterBalance(studentId, year, semester, amount) {
-      if (!(amount > 0) || !isSchoolSemesterEnded(year, semester)) return;
-      if (!confirm(`Confirm receipt of the semester-end tuition balance of KES ${Number(amount).toLocaleString()}?`)) return;
-      const result = await setTuitionSemesterBalancePayment(studentId, year, semester, amount);
-      if (!result.success) { alert('Could not record the semester balance: ' + result.message); return; }
       await Promise.all([renderSemesterPayments(), renderFinance()]);
     }
 
@@ -594,6 +639,7 @@
     await renderFinance();
     await renderPaymentDetails();
     await renderFeeStructure();
+    await renderTuitionRates();
     populateSemesterPaymentTerms();
     await renderSemesterPayments();
   };

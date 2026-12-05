@@ -18,10 +18,13 @@ create policy curriculum_term_fees_read on public.curriculum_term_fees
 create policy curriculum_term_fees_admin_write on public.curriculum_term_fees
   for all using (public.is_admin()) with check (public.is_admin());
 
--- Cambridge and Pearson use the agreed base rates shown in the fee schedule.
--- IB/American add KES 20,000 to each stage; CBC subtracts KES 30,000.
+-- Prices follow CKH_Fee_Structure.pdf. The schedule lists the fee PER SEMESTER (two a year),
+-- but term_fee_kes holds the ANNUAL fee (a semester is half; see migration_20), so each
+-- value below is the per-semester fee x 2.
+-- Per semester: Cambridge and Pearson use the base rate; IB/American add KES 20,000 to each
+-- stage; CBC subtracts KES 30,000.
 insert into public.curriculum_term_fees (curriculum_key, key_stage, term_fee_kes, deposit_percent)
-select curriculum_key, key_stage, base_fee + adjustment, 50
+select curriculum_key, key_stage, (base_fee + adjustment) * 2, 50
 from (values
   ('KS1',96000),('KS2',120000),('KS3',150000),('KS4',192000),('KS5',228000)
 ) as stages(key_stage,base_fee)

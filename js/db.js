@@ -109,6 +109,34 @@ async function getCourseRoster(courseId) {
   }
   return { success: true, students: (profiles || []).map(rowToCamel) };
 }
+// The teacher's register for one class on one date: students enrolled in the class, plus
+// tuition students who have booked that class on that weekday. Falls back to the plain
+// roster if the database function is not installed yet (migration_27).
+async function getAttendanceRoster(courseId, date) {
+  if (!courseId) return { success: true, students: [] };
+  const day = date || new Date().toISOString().slice(0, 10);
+  const { data, error } = await sb.rpc('teacher_attendance_roster', { p_course: courseId, p_date: day });
+  if (error) {
+    console.error('getAttendanceRoster error:', error.message);
+    return await getCourseRoster(courseId);
+  }
+  return { success: true, students: (data || []).map(rowToCamel).map(s => ({ id: s.studentId, name: s.name, learningType: s.learningType })) };
+}
+
+// The signed-in student's own attendance: [{ date, course, status }], newest first.
+async function getMyAttendance() {
+  const { data, error } = await sb.rpc('my_attendance');
+  if (error) { console.error('getMyAttendance error:', error.message); return { success: false, message: error.message, rows: [] }; }
+  return { success: true, rows: (data || []).map(r => ({ date: r.log_date, course: r.course, status: r.status })) };
+}
+
+function summariseAttendance(rows) {
+  const present = rows.filter(r => r.status === 'present').length;
+  const absent = rows.filter(r => r.status === 'absent').length;
+  const total = present + absent;
+  return { present, absent, total, pct: total ? Math.round(present / total * 100) : null };
+}
+
 function rowToSnake(obj) {
   const out = {};
   for (const k in obj) {
@@ -901,29 +929,50 @@ function isSchoolSemesterEnded(academicYearStart, semester) {
   return `${values.year}-${values.month}-${values.day}` > endDate;
 }
 
+// ---------------------------------------------------------------------
+// Tuition is paid per session, in packs of five lessons (CKH_Fee_Structure.pdf).
+// A pack costs 5 x the session rate for the student's Key Stage, and the rate depends
+// on the type of session: small group or one-on-one. Rates are in USD; KES is worked
+// out in the database (KES 129 = USD 1). Each lesson is used up when the teacher marks
+// the student present.
+// ---------------------------------------------------------------------
+const TUITION_PACK_LESSONS = 5;
+const TUITION_SESSION_TYPES = { group: 'Small group', one_on_one: 'One-on-one' };
+
+async function getTuitionSessionRates() {
+  const { data, error } = await sb.from('tuition_session_rates').select('*');
+  if (error) { console.error('getTuitionSessionRates error:', error.message); return []; }
+  return (data || []).map(rowToCamel);
+}
+
+async function saveTuitionSessionRate(keyStage, sessionType, rateUsd) {
+  const { error } = await sb.from('tuition_session_rates').upsert({
+    key_stage: keyStage, session_type: sessionType, rate_usd: Number(rateUsd) || 0, updated_at: new Date().toISOString()
+  }, { onConflict: 'key_stage,session_type' });
+  return error ? { success: false, message: error.message } : { success: true };
+}
+
+function formatUsd(n) { return '$' + Number(n || 0).toLocaleString('en-US'); }
+
+// What a tuition student pays for the next five lessons. `semesterPackages` is the list of
+// packs already paid this semester (used for the counts shown to the student and the admin).
 async function getTuitionPrepaymentQuote(application, semesterPackages = [], academicYearStart = null, semester = null) {
-  const rate = await getCurriculumTermFeeForApplication(application);
-  if (!rate) return { hasFee: false, message: 'The school has not set a fee for this curriculum and year yet.' };
-  // One annual fee for everyone; tuition students pay half per semester, in lesson packs.
-  const annualFee = Number(rate.termFeeKes) || 0;
-  const semesterFee = Math.round(annualFee / 2);
-  const lessonsPerTerm = Number(rate.lessonsPerTerm) || 60;
-  if (!Number.isInteger(lessonsPerTerm) || lessonsPerTerm < 5 || lessonsPerTerm % 5 !== 0) {
-    return { hasFee: true, needsLessonCount: true, annualFee, semesterFee, lessonsPerTerm, rate };
-  }
-  const totalPacks = lessonsPerTerm / 5;
+  const keyStage = keyStageForApplication(application);
+  if (!keyStage) return { hasFee: false, message: 'We could not work out the Key Stage from the year or grade on this application.' };
+  const rates = (await getTuitionSessionRates()).filter(rate => rate.keyStage === keyStage);
+  const types = {};
+  rates.forEach(rate => {
+    const usd = Number(rate.rateUsd) || 0;
+    const kes = Number(rate.rateKes) || 0;
+    if (usd > 0) types[rate.sessionType] = { sessionUsd: usd, sessionKes: kes, packUsd: usd * TUITION_PACK_LESSONS, packKes: kes * TUITION_PACK_LESSONS };
+  });
+  if (!Object.keys(types).length) return { hasFee: false, keyStage, message: 'The school has not set the tuition session rates for this Key Stage yet.' };
   const paidPackages = (semesterPackages || []).filter(item => item && item.status !== 'void');
-  const packagesPurchased = paidPackages.length;
-  const amountPaid = paidPackages.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-  const semesterBalance = Math.max(0, semesterFee - amountPaid);
-  const regularPackAmount = Math.floor(semesterFee / totalPacks);
-  const nextPackAmount = packagesPurchased >= totalPacks || semesterBalance <= 0 ? 0
-    : Math.min(semesterBalance, packagesPurchased === totalPacks - 1 ? semesterBalance : regularPackAmount);
   return {
-    hasFee: annualFee > 0, annualFee, semesterFee, termFee: semesterFee, lessonsPerTerm, totalPacks,
-    packagesPurchased, amountPaid, semesterBalance, nextPackAmount, fiveLessonAmount: nextPackAmount,
-    capReached: packagesPurchased >= totalPacks || semesterBalance <= 0,
-    semesterEnded: academicYearStart != null && !!semester ? isSchoolSemesterEnded(academicYearStart, semester) : false, rate
+    hasFee: true, keyStage, types, packLessons: TUITION_PACK_LESSONS,
+    packagesPurchased: paidPackages.length,
+    amountPaid: paidPackages.reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
+    semesterEnded: academicYearStart != null && !!semester ? isSchoolSemesterEnded(academicYearStart, semester) : false
   };
 }
 
@@ -1112,11 +1161,13 @@ async function getTuitionLessonPackages(studentId, academicYearStart, semester) 
   return (data || []).map(rowToCamel);
 }
 
-async function addTuitionLessonPackage(studentId, academicYearStart, semester) {
+// sessionType is 'group' (small group) or 'one_on_one'; the database prices the pack from it.
+async function addTuitionLessonPackage(studentId, academicYearStart, semester, sessionType) {
   const { data, error } = await sb.rpc('record_tuition_lesson_package', {
     p_student_id: studentId,
     p_academic_year_start: Number(academicYearStart),
-    p_semester: semester
+    p_semester: semester,
+    p_session_type: sessionType
   });
   if (error) return { success: false, message: error.message };
   const row = Array.isArray(data) ? data[0] : data;
@@ -1151,18 +1202,16 @@ async function getMyAdmissionAccess(user) {
   const tuitionPackages = approved && tuition
     ? await getTuitionLessonPackages(user.id, semester.academicYearStart, semester.feeSemester)
     : [];
-  const [tuitionQuote, tuitionBalancePayment] = approved && tuition
-    ? await Promise.all([
-        getTuitionPrepaymentQuote(latest, tuitionPackages, semester.academicYearStart, semester.feeSemester),
-        getTuitionSemesterBalancePayment(user.id, semester.academicYearStart, semester.feeSemester)
-      ])
-    : [null, null];
+  const tuitionQuote = approved && tuition
+    ? await getTuitionPrepaymentQuote(latest, tuitionPackages, semester.academicYearStart, semester.feeSemester)
+    : null;
   const lessonCreditsRemaining = tuitionPackages.reduce((sum, item) => sum + Number(item.lessonsRemaining || 0), 0);
+  // Tuition students are unlocked while they have prepaid lessons left this semester.
   const semesterPaymentPaid = approved && (tuition
-    ? lessonCreditsRemaining > 0 || !!tuitionBalancePayment || !!tuitionQuote && tuitionQuote.semesterBalance <= 0
+    ? lessonCreditsRemaining > 0
     : !!payment && payment.status === 'paid');
   return {
-    latest, approved, semester, payment, tuition, tuitionPackages, tuitionQuote, tuitionBalancePayment,
+    latest, approved, semester, payment, tuition, tuitionPackages, tuitionQuote,
     lessonCreditsRemaining, semesterPaymentPaid, unlocked: approved && semesterPaymentPaid
   };
 }

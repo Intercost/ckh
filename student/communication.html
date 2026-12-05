@@ -107,24 +107,18 @@
   <main class="dash-main">
     <div class="dash-topbar">
       <div>
-        <h1>Communication</h1>
-        <div class="who">Messages and announcements</div>
+        <h1>Messages</h1>
+        <div class="who">Message your teachers and classmates</div>
       </div>
       <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
     </div>
 
-    <div class="card" style="margin-bottom:20px;">
-      <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 16px 0;">Announcements</h2>
-      <p style="color:var(--ink-soft);font-size:13.5px;">No announcements yet.</p>
-    </div>
+    <div id="messagingRoot"></div>
 
-    <div class="card">
-      <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 16px 0;">Messages</h2>
-      <p style="color:var(--ink-soft);font-size:13.5px;">No messages yet.</p>
-    </div>
   </main>
 </div>
 
+<script src="../js/messaging.js"></script>
 <script>
   function toggleSidebar() {
     const sidebar = document.getElementById('sidebar');
@@ -146,7 +140,7 @@
       return;
     }
     if (user.role !== 'student') {
-      window.location.href = user.role === 'teacher' ? '../teacher/dashboard.html' : '../admin/dashboard.html';
+      window.location.href = user.role === 'teacher' ? '../teacher/dashboard.html' : (user.role === 'parent' ? '../parent/dashboard.html' : '../admin/dashboard.html');
       return;
     }
 
@@ -160,6 +154,8 @@
     document.getElementById('userAvatar').textContent = initials;
     document.getElementById('userName').textContent = user.name;
     document.getElementById('userRole').textContent = user.role;
+
+    await Messaging.mount(document.getElementById('messagingRoot'), { role: 'student' });
   };
 </script>
 

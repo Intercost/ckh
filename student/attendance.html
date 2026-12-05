@@ -115,14 +115,14 @@
 
     <div style="display:flex;justify-content:center;margin-bottom:30px;">
       <div style="text-align:center;">
-        <div class="attend-ring" style="width:180px;height:180px;"><span style="font-size:36px;">--</span></div>
-        <p style="color:var(--ink-soft);margin-top:16px;">No attendance data yet</p>
+        <div class="attend-ring" id="attendRing" style="width:180px;height:180px;"><span id="attendPct" style="font-size:36px;">--</span></div>
+        <p id="attendSummary" style="color:var(--ink-soft);margin-top:16px;">No attendance data yet</p>
       </div>
     </div>
 
     <div class="card">
       <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 16px 0;">Recent Attendance</h2>
-      <p style="color:var(--ink-soft);font-size:13.5px;">No attendance records yet. Your attendance will be tracked once you start attending classes.</p>
+      <div id="attendList"><p style="color:var(--ink-soft);font-size:13.5px;">No attendance records yet. Your attendance appears here after your teacher marks the register.</p></div>
     </div>
   </main>
 </div>
@@ -162,6 +162,30 @@
     document.getElementById('userAvatar').textContent = initials;
     document.getElementById('userName').textContent = user.name;
     document.getElementById('userRole').textContent = user.role;
+
+    // Attendance as marked by the teachers (also shown to the parent).
+    const result = await getMyAttendance();
+    const summary = document.getElementById('attendSummary');
+    if (!result.success) { summary.textContent = 'Attendance could not be loaded right now. Please try again later.'; return; }
+    const rows = result.rows;
+    const sum = summariseAttendance(rows);
+    const parts = [];
+    if (sum.total) {
+      document.getElementById('attendPct').textContent = sum.pct + '%';
+      const deg = Math.round(sum.pct * 3.6);
+      document.getElementById('attendRing').style.background = `conic-gradient(var(--gold-500) 0deg ${deg}deg, var(--line) ${deg}deg 360deg)`;
+      parts.push(`${sum.present} of ${sum.total} lessons attended`);
+    }
+    if (access.tuition) {
+      const left = access.lessonCreditsRemaining;
+      parts.push(`${left} prepaid lesson${left === 1 ? '' : 's'} left`);
+    }
+    if (parts.length) summary.textContent = parts.join(' · ');
+    if (rows.length) {
+      const fmt = d => { const dt = new Date(d); return isNaN(dt) ? d : dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+      document.getElementById('attendList').innerHTML = `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Date</th><th>Subject</th><th>Status</th></tr></thead><tbody>${rows.slice(0, 100).map(r =>
+        `<tr><td data-label="Date">${escapeHtml(fmt(r.date))}</td><td data-label="Subject">${escapeHtml(r.course)}</td><td data-label="Status"><strong style="color:${r.status === 'present' ? '#176b3a' : '#b3261e'};">${r.status === 'present' ? 'Present' : 'Absent'}</strong></td></tr>`).join('')}</tbody></table></div>`;
+    }
   };
 </script>
 

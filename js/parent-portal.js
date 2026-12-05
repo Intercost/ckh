@@ -19,7 +19,8 @@
     ['grades', 'grades.html', 'Grades & Assignments', '<path d="M4 19V9M11 19V4M18 19v-6"/>'],
     ['fees', 'fees.html', 'Fees & Payments', '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M2 10h20M6 15h4"/>'],
     ['lessons', 'lessons.html', 'Lessons & Recordings', '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4"/>'],
-    ['announcements', 'announcements.html', 'Announcements', '<path d="M4 5h16v11H8l-4 4V5Z"/>'],
+    ['messages', 'messages.html', 'Messages', '<path d="M4 5h16v11H8l-4 4V5Z"/>'],
+    ['announcements', 'announcements.html', 'Announcements', '<path d="M4 6h16v10H4zM8 20h8M12 16v4"/>'],
     ['account', 'account.html', 'My Account', '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/>']
   ];
 
@@ -165,6 +166,18 @@
     }
   }
 
+  // The unread badge on the Messages link is drawn by messaging.js. Only messages.html
+  // includes that file itself, so every other parent page loads it here.
+  function startUnreadBadge() {
+    const start = () => { if (window.Messaging) Messaging.watchUnread('#sidebar a[href="messages.html"]'); };
+    if (window.Messaging) { start(); return; }
+    const s = document.createElement('script');
+    s.src = '../js/messaging.js';
+    s.onload = start;
+    s.onerror = () => console.error('Could not load messaging.js for the unread badge.');
+    document.head.appendChild(s);
+  }
+
   async function boot(pageKey) {
     const user = await getCurrentUser();
     if (!user) { window.location.href = '../index.html'; return; }
@@ -177,6 +190,7 @@
     style.textContent = CSS;
     document.head.appendChild(style);
     $('app').innerHTML = shellHtml(pageKey);
+    startUnreadBadge();
 
     const parts = String(user.name || 'Parent').trim().split(/\s+/);
     $('userAvatar').textContent = (parts[0][0] + (parts[1] ? parts[1][0] : '')).toUpperCase();
@@ -273,8 +287,7 @@
     const sem = access.semester;
     if (access.tuition) {
       const q = access.tuitionQuote || { hasFee: false };
-      const balance = access.tuitionBalancePayment ? 0 : (q.hasFee ? q.semesterBalance : null);
-      return { state: 'tuition', application: app, quote: q, balance, confirmed: !!access.tuitionBalancePayment };
+      return { state: 'tuition', application: app, quote: q, left: access.lessonCreditsRemaining };
     }
     const quote = await getSemesterFeeQuote(app, sem.feeSemester, child.id);
     const paid = !!access.payment && access.payment.status === 'paid';
@@ -285,8 +298,8 @@
     if (fee.state === 'no-application') return '<span class="pp-pill warn">No application on file</span>';
     if (fee.state === 'not-approved') return '<span class="pp-pill warn">Awaiting admission decision</span>';
     if (fee.state === 'tuition') {
-      if (fee.balance === null) return '<span class="pp-pill warn">Fee not set yet</span>';
-      return fee.balance <= 0 ? '<span class="pp-pill ok">Semester fully paid</span>' : `<span class="pp-pill warn">${kes(fee.balance)} balance</span>`;
+      if (!fee.quote || !fee.quote.hasFee) return '<span class="pp-pill warn">Fee not set yet</span>';
+      return fee.left > 0 ? `<span class="pp-pill ok">${fee.left} prepaid lesson${fee.left === 1 ? '' : 's'} left</span>` : '<span class="pp-pill warn">Prepay next lessons</span>';
     }
     if (fee.due === null) return '<span class="pp-pill warn">Fee not set yet</span>';
     return fee.paid ? '<span class="pp-pill ok">Semester fee paid</span>' : `<span class="pp-pill warn">${kes(fee.due)} due</span>`;
@@ -399,6 +412,14 @@
     }
   };
 
+  // The school's fee schedule (CKH_Fee_Structure.pdf sits in the site root). Shown first on the
+  // fees page, whatever state the child's application is in.
+  function feeStructureCard() {
+    return `<div class="pp-card"><div class="pp-row"><div><h2>Fee structure</h2>
+      <p class="pp-sub" style="margin:0;">The school's current fees by curriculum and Key Stage, and how to pay.</p></div>
+      <a class="btn btn-gold btn-sm" href="../CKH_Fee_Structure.pdf" download="CKH_Fee_Structure.pdf">Download PDF</a></div></div>`;
+  }
+
   // ---- Fees & payments ----
   PAGES.fees = {
     title: 'Fees & Payments',
@@ -409,7 +430,7 @@
       const fee = await feeSummary(child, access);
       const sem = access.semester;
       const semLabel = getSemesterLabel(sem.academicYearStart, sem.feeSemester);
-      let html = '';
+      let html = feeStructureCard();
 
       if (fee.state === 'no-application' || fee.state === 'not-approved') {
         html += `<div class="pp-card"><h2>Fees</h2><p class="pp-muted">${fee.state === 'no-application'
@@ -437,15 +458,13 @@
       } else {
         const q = fee.quote;
         html += `<div class="pp-card"><div class="pp-row"><div><h2>${esc(semLabel)}</h2><div class="pp-muted">${esc(programme)} &middot; Tuition</div></div>${feePill(fee)}</div>`;
-        if (!q.hasFee || q.needsLessonCount) {
-          html += `<p class="pp-muted" style="margin-top:12px;">The school has not finished setting the tuition fee for this curriculum yet. Please contact the school.</p>`;
+        if (!q.hasFee) {
+          html += `<p class="pp-muted" style="margin-top:12px;">${esc(q.message || 'The school has not finished setting the tuition rates yet. Please contact the school.')}</p>`;
         } else {
           html += `<div class="pp-grid">
-            ${statCard('Annual tuition fee', kes(q.annualFee), '')}
-            ${statCard('This semester', kes(q.semesterFee), `${q.lessonsPerTerm} planned lessons`)}
-            ${statCard('Paid so far', kes(q.amountPaid), `${q.packagesPurchased} of ${q.totalPacks} lesson packs`)}
-            ${statCard('Semester balance', kes(fee.balance), fee.confirmed ? 'Settled' : '')}
-            ${statCard('Prepaid lessons left', access.lessonCreditsRemaining, '')}</div>`;
+            ${['group', 'one_on_one'].filter(t => q.types[t]).map(t => statCard(TUITION_SESSION_TYPES[t] + ' - pack of 5', formatUsd(q.types[t].packUsd), `${formatUsd(q.types[t].sessionUsd)} a lesson, about ${kes(q.types[t].packKes)}`)).join('')}
+            ${statCard('Paid so far', kes(q.amountPaid), `${q.packagesPurchased} lesson pack${q.packagesPurchased === 1 ? '' : 's'} this semester`)}
+            ${statCard('Prepaid lessons left', access.lessonCreditsRemaining, 'A lesson is used when the teacher marks attendance')}</div>`;
         }
         html += `</div>`;
       }
@@ -467,7 +486,7 @@
         : '<p class="pp-muted">No payments have been confirmed yet.</p>'}</div>`;
 
       // How to pay (only when something is outstanding)
-      const owing = fee.state === 'full-time' ? (!fee.paid && fee.due) : (fee.balance !== null && fee.balance > 0);
+      const owing = fee.state === 'full-time' ? (!fee.paid && fee.due) : (!!fee.quote && fee.quote.hasFee && fee.left <= 0);
       if (owing) {
         const pay = await getPaymentSettings();
         const rows = [];
@@ -538,6 +557,19 @@
       el.innerHTML = `<div class="pp-card"><h2>Latest announcements</h2>${list.length
         ? list.map(a => `<div class="list-row"><div><div class="t">${esc(a.title)}</div><div class="d">${fmtDate(a.date)} &middot; ${esc(a.author || 'School')}${a.course ? ' &middot; ' + esc(a.course) : ''}</div></div></div>`).join('')
         : '<p class="pp-muted">There are no announcements right now.</p>'}</div>`;
+    }
+  };
+
+  // ---- Messages (teachers of their children + the school office) ----
+  PAGES.messages = {
+    title: 'Messages',
+    sub: "Message your child's teachers or the school office",
+    allChildren: true,
+    skipChildCheck: true,
+    async render(el) {
+      if (typeof Messaging === 'undefined') { el.innerHTML = '<div class="pp-card"><h2>Messages</h2><p class="pp-muted">Messaging could not load. Please refresh.</p></div>'; return; }
+      el.innerHTML = '<div id="messagingRoot"></div>';
+      await Messaging.mount($('messagingRoot'), { role: 'parent' });
     }
   };
 

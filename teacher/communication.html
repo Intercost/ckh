@@ -114,52 +114,18 @@
   <main class="dash-main">
     <div class="dash-topbar">
       <div>
-        <h1>Communication tools</h1>
-        <div class="who">Send announcements to students or the administration</div>
+        <h1>Messages</h1>
+        <div class="who">Message students, parents and the school office</div>
       </div>
       <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
     </div>
 
-
-    <div class="card" style="margin-bottom:24px;">
-      <div class="section-head">
-        <h2>Send an announcement</h2>
-      </div>
-      <form onsubmit="submitAnnouncement(event)">
-        <div id="announcementError" class="error-message" role="alert"></div>
-        <div class="form-row">
-          <div class="field">
-            <label for="annAudience">Send to</label>
-            <select id="annAudience">
-              <option value="students">Students</option>
-              <option value="admin">Administration</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="annCourse">Course (optional)</label>
-            <select id="annCourse"><option value="">All my classes</option></select>
-          </div>
-        </div>
-        <div class="field">
-          <label for="annTitle">Message</label>
-          <textarea id="annTitle" placeholder="Write your announcement..." required></textarea>
-        </div>
-        <button type="submit" class="btn btn-gold full-btn" style="max-width:260px;">Send announcement</button>
-        <div id="annSentMsg" class="success-message" style="display:none;">Announcement sent.</div>
-      </form>
-    </div>
-
-    <div class="section-head">
-      <h2>Messages you've sent</h2>
-    </div>
-    <div class="card">
-      <div id="sentList"></div>
-      <div id="sentEmpty" class="empty-state" style="display:none;">You haven't sent any announcements yet.</div>
-    </div>
+    <div id="messagingRoot"></div>
 
   </main>
 </div>
 
+<script src="../js/messaging.js"></script>
 <script>
   function toggleSidebar() {
     const sidebar = document.getElementById('sidebar');
@@ -181,7 +147,7 @@
       return null;
     }
     if (user.role !== 'teacher') {
-      window.location.href = user.role === 'student' ? '../student/dashboard.html' : '../admin/dashboard.html';
+      window.location.href = user.role === 'student' ? '../student/dashboard.html' : (user.role === 'parent' ? '../parent/dashboard.html' : '../admin/dashboard.html');
       return null;
     }
     if (!user.agreementSigned) {
@@ -198,77 +164,12 @@
     return user;
   }
 
-
-  let currentUser = null;
-
-  async function myCourses() {
-    const courses = await getDB(DB_KEYS.COURSES) || [];
-    return getTeacherCourses(courses, currentUser);
-  }
-
-  async function renderSent() {
-    const all = await getDB(DB_KEYS.ANNOUNCEMENTS) || [];
-    const mine = all.filter(a => a.author === currentUser.name);
-    const list = document.getElementById('sentList');
-    const empty = document.getElementById('sentEmpty');
-    list.innerHTML = '';
-    if (mine.length === 0) {
-      empty.style.display = 'block';
-      return;
-    }
-    empty.style.display = 'none';
-    mine.forEach(a => {
-      const row = document.createElement('div');
-      row.className = 'list-row';
-      const audienceLabel = a.audience === 'admin' ? 'To: Administration' : (a.course ? `To: ${a.course} students` : 'To: All my students');
-      row.innerHTML = `<div><div class="t">${a.title}</div><div class="d">${audienceLabel} · ${a.date}</div></div>`;
-      list.appendChild(row);
-    });
-  }
-
-  async function submitAnnouncement(e) {
-    e.preventDefault();
-    const audience = document.getElementById('annAudience').value;
-    const courseId = document.getElementById('annCourse').value || null;
-    const selectedCourse = courseId && (await myCourses()).find(item => item.id === courseId);
-    if (courseId && !selectedCourse) {
-      document.getElementById('announcementError').textContent = 'Choose one of your assigned courses.';
-      return false;
-    }
-    const course = selectedCourse ? selectedCourse.name : null;
-    const title = document.getElementById('annTitle').value;
-    const saved = await addToList(DB_KEYS.ANNOUNCEMENTS, {
-      id: 'ann_' + Date.now(),
-      title,
-      author: currentUser.name,
-      audience,
-      course: course || null,
-      courseId,
-      date: new Date().toISOString().slice(0, 10)
-    });
-    if (!saved) {
-      document.getElementById('announcementError').textContent = 'Could not send this announcement. Please try again.';
-      return false;
-    }
-    document.getElementById('announcementError').textContent = '';
-    document.getElementById('annSentMsg').style.display = 'block';
-    setTimeout(() => { document.getElementById('annSentMsg').style.display = 'none'; }, 2500);
-    e.target.reset();
-    await renderSent();
-    return false;
-  }
-
   window.onload = async function() {
-    currentUser = await requireTeacher();
-    if (!currentUser) return;
-    document.getElementById('announcementError').textContent = '';
-    document.getElementById('annCourse').innerHTML += (await myCourses())
-      .map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
-    await renderSent();
+    const user = await requireTeacher();
+    if (!user) return;
+    await Messaging.mount(document.getElementById('messagingRoot'), { role: 'teacher' });
   };
-
 </script>
 
 </body>
 </html>
-

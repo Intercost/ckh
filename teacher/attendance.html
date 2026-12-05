@@ -212,7 +212,8 @@
 
   async function loadRosterForAttendance() {
     const courseId = document.getElementById('attendanceCourse').value;
-    const rosterResult = await getCourseRoster(courseId);
+    // Enrolled students plus tuition students booked into this class on this weekday.
+    const rosterResult = await getAttendanceRoster(courseId, document.getElementById('attendanceDate').value);
     const list = document.getElementById('rosterList');
     list.innerHTML = '';
     if (!rosterResult.success) {
@@ -225,7 +226,7 @@
     const savedLog = savedLogs.filter(log => log.courseId === courseId && log.date === date).sort((a,b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
     const savedStatusByStudent = new Map((savedLog && savedLog.records || []).map(record => [record.studentId, record.status]));
     if (roster.length === 0) {
-      list.innerHTML = '<div class="empty-state">No students enrolled in this course yet.</div>';
+      list.innerHTML = '<div class="empty-state">No students are enrolled or booked for this class on this date.</div>';
       return;
     }
     roster.forEach(s => {
