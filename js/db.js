@@ -1166,3 +1166,47 @@ async function getMyAdmissionAccess(user) {
     lessonCreditsRemaining, semesterPaymentPaid, unlocked: approved && semesterPaymentPaid
   };
 }
+
+// =====================================================================
+// Parent accounts - PRIVILEGED. Created by an admin when a student's
+// application is approved (or on demand from the application screen).
+// Goes through the `manage-parent-account` Edge Function, which checks the
+// caller is an admin. See supabase/functions/manage-parent-account/index.ts.
+// =====================================================================
+
+function buildParentWhatsAppLink(parent, studentName) {
+  const message = parent.status === 'created'
+    ? `Hello ${parent.name}, welcome to CKH International School.\n\n` +
+      `Your Parent Portal account for ${studentName} has been created. Through it you can follow attendance, grades, fees and lesson recordings.\n` +
+      `Login email: ${parent.email}\n` +
+      `Temporary password: ${parent.tempPassword}\n\n` +
+      `Please sign in at the school portal (choose "Parent") and change your password after your first login.`
+    : `Hello ${parent.name}, ${studentName} has been added to your CKH Parent Portal account. Sign in with your usual email and password (choose "Parent") to follow their progress.`;
+  return parent.phone ? buildWhatsAppLink(parent.phone, message) : null;
+}
+
+// Returns { success, studentName, parents: [{ id, name, email, phone, status, tempPassword, message, whatsappLink }] }
+// status is 'created' (new account, tempPassword set), 'existing' (already a parent, now linked),
+// 'skipped' or 'failed' (see message).
+async function provisionParentAccounts(applicationId) {
+  const { data, error } = await sb.functions.invoke('manage-parent-account', {
+    body: { action: 'provision', applicationId }
+  });
+  if (error) {
+    let message = error.message || 'Could not set up the parent accounts.';
+    try {
+      if (error.context && typeof error.context.json === 'function') {
+        const body = await error.context.json();
+        if (body && body.message) message = body.message;
+      }
+    } catch (_) { /* keep the generic message */ }
+    return { success: false, message };
+  }
+  if (!data || !data.success) return { success: false, message: (data && data.message) || 'Could not set up the parent accounts.' };
+  const parents = (data.parents || []).map(parent => ({
+    ...parent,
+    whatsappLink: parent.status === 'created' || parent.status === 'existing'
+      ? buildParentWhatsAppLink(parent, data.studentName) : null
+  }));
+  return { success: true, studentName: data.studentName, parents };
+}

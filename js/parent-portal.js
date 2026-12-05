@@ -1,0 +1,584 @@
+/* =====================================================================
+   CKH Parent Portal - shared shell, data helpers and page renderers.
+
+   Every page in /parent is a tiny HTML file that loads this script and calls
+   ParentPortal.boot('<page key>'). Parents are READ-ONLY: what they can see is
+   decided by the database (migration_23_parent_portal.sql), not by this file.
+   Needs: supabase client (sb) and js/db.js loaded first.
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  const CHILD_KEY = 'ckh-parent-child';
+  const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const SUPPORT_WA = 'https://wa.me/254791197950?text=' + encodeURIComponent('Hello CKH support, I need help with the parent portal.');
+
+  const NAV = [
+    ['dashboard', 'dashboard.html', 'Overview', '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>'],
+    ['attendance', 'attendance.html', 'Attendance', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>'],
+    ['grades', 'grades.html', 'Grades & Assignments', '<path d="M4 19V9M11 19V4M18 19v-6"/>'],
+    ['fees', 'fees.html', 'Fees & Payments', '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M2 10h20M6 15h4"/>'],
+    ['lessons', 'lessons.html', 'Lessons & Recordings', '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4"/>'],
+    ['announcements', 'announcements.html', 'Announcements', '<path d="M4 5h16v11H8l-4 4V5Z"/>'],
+    ['account', 'account.html', 'My Account', '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/>']
+  ];
+
+  const CSS = `
+.pp-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:16px;}
+.pp-card h2{font-family:'Fraunces',serif;font-size:19px;margin:0 0 4px;color:var(--navy-900);}
+.pp-card h3{font-size:14px;margin:16px 0 8px;color:var(--navy-900);}
+.pp-sub{color:var(--ink-soft);font-size:13px;margin:0 0 14px;}
+.pp-muted{color:var(--ink-soft);font-size:13.5px;}
+.pp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:12px 0;}
+.pp-stat{background:var(--ivory-100);border:1px solid var(--line);border-radius:12px;padding:12px 14px;}
+.pp-stat .k{font-size:12px;color:var(--ink-soft);}
+.pp-stat .v{font-family:'Fraunces',serif;font-size:24px;font-weight:600;color:var(--navy-900);margin-top:2px;}
+.pp-stat .n{font-size:12px;color:var(--ink-soft);margin-top:2px;}
+.pp-pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--gold-100);color:var(--gold-700);}
+.pp-pill.ok{background:#eaf6ef;color:#176b3a;}
+.pp-pill.warn{background:#fff8df;color:#8a6a1f;}
+.pp-pill.bad{background:#fdecea;color:#b3261e;}
+.pp-scroll{overflow-x:auto;}
+.pp-table{width:100%;border-collapse:collapse;font-size:13.5px;}
+.pp-table th{text-align:left;color:var(--ink-soft);font-weight:600;font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;}
+.pp-table td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;}
+.pp-childbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px;font-size:13.5px;color:var(--ink-soft);}
+.pp-childbar select,.pp-select{padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;color:var(--ink);}
+.pp-bar{height:8px;background:#e9edf2;border-radius:99px;overflow:hidden;margin-top:8px;}
+.pp-bar>span{display:block;height:100%;background:var(--gold-500);}
+.pp-row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;}
+.pp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+.pp-field{margin-bottom:14px;}
+.pp-field label{display:block;font-size:13px;font-weight:600;margin-bottom:4px;color:var(--ink);}
+.pp-field input{width:100%;max-width:380px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;box-sizing:border-box;}
+.pp-notice{border-radius:12px;padding:12px 14px;font-size:13.5px;margin-bottom:14px;background:#fff8e6;border:1px solid #f0d78c;color:var(--navy-900);}
+.pp-notice.ok{background:#eaf6ef;border-color:#b7dfc6;}
+`;
+
+  // ---------------------------------------------------------------- helpers
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const kes = n => 'KES ' + Number(n || 0).toLocaleString('en-KE');
+  const fmtDate = d => {
+    if (!d) return '-';
+    const dt = new Date(d);
+    return isNaN(dt) ? esc(d) : dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+  const hhmm = t => String(t || '').slice(0, 5);
+  const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const $ = id => document.getElementById(id);
+  const firstName = name => String(name || '').trim().split(/\s+/)[0] || '';
+  const learningTypeOf = child => String(child.learningType || 'Full-Time');
+
+  const state = { user: null, children: [], child: null, page: '' };
+  const accessCache = new Map();
+
+  // ---------------------------------------------------------------- shell
+  function shellHtml(activeKey) {
+    const nav = NAV.map(([key, href, label, icon]) =>
+      `<a href="${href}" class="dash-nav-item${key === activeKey ? ' active' : ''}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${icon}</svg>${esc(label)}</a>`).join('');
+    return `
+<div class="mobile-header">
+  <button class="hamburger-btn" onclick="toggleSidebar()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <div class="mobile-brand"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">CKH Parent Portal</span></div>
+  <div style="width:40px;"></div>
+</div>
+<div class="overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+<div class="dash-shell">
+  <aside class="dash-sidebar" id="sidebar">
+    <div class="dash-brand">
+      <div class="dash-brand-mark"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">Parent Portal</span></div>
+      <button class="sidebar-close-btn" onclick="toggleSidebar()" aria-label="Close menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="dash-nav-container">${nav}</div>
+    <a href="${SUPPORT_WA}" target="_blank" rel="noopener" class="dash-nav-item" style="margin:10px 0 4px;border:1px solid var(--line-on-navy);">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20.5l1.7-5.2A8.5 8.5 0 1 1 21 11.5Z"/></svg>
+      Help (WhatsApp)
+    </a>
+    <div class="dash-bottom-section">
+      <div class="dash-user-info">
+        <div class="dash-user-avatar" id="userAvatar"></div>
+        <div class="dash-user-details"><p class="dash-user-name" id="userName"></p><p class="dash-user-role">Parent</p></div>
+      </div>
+      <button class="dash-logout-btn" onclick="ParentPortal.logout(event)">Sign Out</button>
+    </div>
+  </aside>
+  <main class="dash-main">
+    <div class="dash-topbar">
+      <div><h1 id="pageTitle"></h1><div class="who" id="pageSub"></div></div>
+      <a href="#" class="exit-link" onclick="ParentPortal.logout(event)">&larr; Sign out</a>
+    </div>
+    <div class="pp-childbar" id="childBar" style="display:none;"></div>
+    <div id="pageContent"></div>
+  </main>
+</div>`;
+  }
+
+  window.toggleSidebar = function () {
+    const sidebar = $('sidebar'), overlay = $('sidebarOverlay');
+    if (sidebar) sidebar.classList.toggle('open');
+    if (overlay) overlay.classList.toggle('open');
+  };
+
+  async function logout(e) {
+    if (e) e.preventDefault();
+    await sb.auth.signOut();
+    sessionStorage.removeItem(CHILD_KEY);
+    window.location.href = '../index.html';
+  }
+
+  function renderChildBar(page) {
+    const bar = $('childBar');
+    if (!state.children.length || page.allChildren) { bar.style.display = 'none'; return; }
+    bar.style.display = 'flex';
+    if (state.children.length === 1) {
+      bar.innerHTML = `Showing: <strong>${esc(state.child.name)}</strong> <span class="pp-pill">${esc(state.child.grade || 'Student')}</span>`;
+      return;
+    }
+    bar.innerHTML = `<label for="childSelect">Showing:</label><select id="childSelect">${state.children.map(c =>
+      `<option value="${esc(c.id)}"${c.id === state.child.id ? ' selected' : ''}>${esc(c.name)}${c.grade ? ' - ' + esc(c.grade) : ''}</option>`).join('')}</select>`;
+    $('childSelect').addEventListener('change', e => {
+      state.child = state.children.find(c => c.id === e.target.value) || state.child;
+      sessionStorage.setItem(CHILD_KEY, state.child.id);
+      renderPage();
+    });
+  }
+
+  function noChildHtml() {
+    return `<div class="pp-card"><h2>No student linked yet</h2>
+      <p class="pp-muted">We could not find a student linked to this parent account. If your child has just been admitted, please give the school a little time, or contact the school office and we will link them for you.</p>
+      <div class="pp-actions"><a class="btn btn-gold btn-sm" href="${SUPPORT_WA}" target="_blank" rel="noopener">Contact the school on WhatsApp</a></div></div>`;
+  }
+
+  async function renderPage() {
+    const page = PAGES[state.page];
+    const el = $('pageContent');
+    $('pageTitle').textContent = page.title;
+    $('pageSub').textContent = typeof page.sub === 'function' ? page.sub(state) : page.sub;
+    renderChildBar(page);
+    if (!page.skipChildCheck && !state.child) { el.innerHTML = noChildHtml(); return; }
+    el.innerHTML = '<p class="pp-muted">Loading...</p>';
+    try {
+      await page.render(el, state);
+    } catch (err) {
+      console.error('Parent portal page error:', err);
+      el.innerHTML = '<div class="pp-card"><h2>Sorry, this page could not load</h2><p class="pp-muted">Please refresh. If it keeps happening, contact the school.</p></div>';
+    }
+  }
+
+  async function boot(pageKey) {
+    const user = await getCurrentUser();
+    if (!user) { window.location.href = '../index.html'; return; }
+    if (user.role !== 'parent') {
+      window.location.href = user.role === 'teacher' ? '../teacher/dashboard.html'
+        : user.role === 'admin' ? '../admin/dashboard.html' : '../student/dashboard.html';
+      return;
+    }
+    const style = document.createElement('style');
+    style.textContent = CSS;
+    document.head.appendChild(style);
+    $('app').innerHTML = shellHtml(pageKey);
+
+    const parts = String(user.name || 'Parent').trim().split(/\s+/);
+    $('userAvatar').textContent = (parts[0][0] + (parts[1] ? parts[1][0] : '')).toUpperCase();
+    $('userName').textContent = user.name;
+
+    state.user = user;
+    state.page = pageKey;
+    state.children = await loadChildren();
+    const saved = sessionStorage.getItem(CHILD_KEY);
+    state.child = state.children.find(c => c.id === saved) || state.children[0] || null;
+    await renderPage();
+  }
+
+  function openChild(childId, href) {
+    sessionStorage.setItem(CHILD_KEY, childId);
+    window.location.href = href;
+  }
+
+  // ---------------------------------------------------------------- data
+  async function loadChildren() {
+    const { data: links, error } = await sb.from('parent_students').select('student_id, created_at').order('created_at');
+    if (error || !links || !links.length) { if (error) console.error('loadChildren:', error.message); return []; }
+    const ids = links.map(l => l.student_id);
+    const { data: profiles } = await sb.from('profiles').select('*').in('id', ids);
+    const byId = new Map((profiles || []).map(p => [p.id, rowToCamel(p)]));
+    return ids.map(id => byId.get(id)).filter(Boolean);
+  }
+
+  async function getAccess(child) {
+    if (!accessCache.has(child.id)) accessCache.set(child.id, await getMyAdmissionAccess(child));
+    return accessCache.get(child.id);
+  }
+
+  async function getAttendance(child) {
+    const { data, error } = await sb.rpc('parent_child_attendance', { p_student: child.id });
+    if (error) { console.error('attendance:', error.message); return { error: error.message, rows: [] }; }
+    return { rows: (data || []).map(r => ({ date: r.log_date, course: r.course, status: r.status })) };
+  }
+
+  function attendanceSummary(rows) {
+    const present = rows.filter(r => r.status === 'present').length;
+    const absent = rows.filter(r => r.status === 'absent').length;
+    const total = present + absent;
+    return { present, absent, total, pct: total ? Math.round(present / total * 100) : null };
+  }
+
+  async function getGrades(child) {
+    const { data, error } = await sb.from('gradebook').select('*').eq('student_id', child.id);
+    if (error) { console.error('grades:', error.message); return []; }
+    return (data || []).map(rowToCamel);
+  }
+
+  function gradeSummary(rows) {
+    const scored = rows.filter(r => r.score !== null && r.score !== undefined && r.score !== '');
+    return { count: scored.length, average: scored.length ? Math.round(scored.reduce((s, r) => s + Number(r.score), 0) / scored.length * 10) / 10 : null };
+  }
+
+  async function getCourses(child) {
+    const { data: enrollments } = await sb.from('course_enrollments').select('course_id').eq('student_id', child.id);
+    const ids = (enrollments || []).map(e => e.course_id);
+    if (!ids.length) return [];
+    const { data } = await sb.from('courses').select('*').in('id', ids);
+    return (data || []).map(rowToCamel);
+  }
+
+  async function getAssignments(courses) {
+    const ids = courses.map(c => c.id);
+    if (!ids.length) return [];
+    const { data, error } = await sb.from('assignments').select('*').in('course_id', ids).order('due_date', { ascending: true });
+    if (error) { console.error('assignments:', error.message); return []; }
+    return (data || []).map(rowToCamel);
+  }
+
+  async function getTimetable(child, access, courses) {
+    const sem = access.semester || getCurrentSchoolSemester();
+    const nameOf = id => (courses.find(c => c.id === id) || {}).name;
+    if (access.tuition) {
+      const { data } = await sb.from('tuition_bookings').select('*').eq('student_id', child.id).eq('status', 'booked')
+        .eq('academic_year_start', sem.academicYearStart).eq('semester', sem.semester);
+      return (data || []).map(rowToCamel).map(b => ({ day: DAY_ORDER[b.dayOfWeek - 1], time: b.startTime, minutes: 60, course: nameOf(b.courseId) || 'Tuition lesson' }));
+    }
+    const ids = courses.map(c => c.id);
+    if (!ids.length) return [];
+    const { data } = await sb.from('timetable').select('*').in('course_id', ids)
+      .eq('academic_year_start', sem.academicYearStart).eq('semester', sem.semester);
+    return (data || []).map(rowToCamel).map(s => ({ day: s.day, time: s.startTime, minutes: s.durationMinutes, course: nameOf(s.courseId) || 'Class' }));
+  }
+
+  // Fee picture for one child, built from the same functions the student portal uses.
+  async function feeSummary(child, access) {
+    const app = access.latest;
+    if (!app) return { state: 'no-application' };
+    if (!access.approved) return { state: 'not-approved', application: app };
+    const sem = access.semester;
+    if (access.tuition) {
+      const q = access.tuitionQuote || { hasFee: false };
+      const balance = access.tuitionBalancePayment ? 0 : (q.hasFee ? q.semesterBalance : null);
+      return { state: 'tuition', application: app, quote: q, balance, confirmed: !!access.tuitionBalancePayment };
+    }
+    const quote = await getSemesterFeeQuote(app, sem.feeSemester, child.id);
+    const paid = !!access.payment && access.payment.status === 'paid';
+    return { state: 'full-time', application: app, quote, paid, due: paid ? 0 : (quote.hasFee ? quote.semesterAmount : null) };
+  }
+
+  function feePill(fee) {
+    if (fee.state === 'no-application') return '<span class="pp-pill warn">No application on file</span>';
+    if (fee.state === 'not-approved') return '<span class="pp-pill warn">Awaiting admission decision</span>';
+    if (fee.state === 'tuition') {
+      if (fee.balance === null) return '<span class="pp-pill warn">Fee not set yet</span>';
+      return fee.balance <= 0 ? '<span class="pp-pill ok">Semester fully paid</span>' : `<span class="pp-pill warn">${kes(fee.balance)} balance</span>`;
+    }
+    if (fee.due === null) return '<span class="pp-pill warn">Fee not set yet</span>';
+    return fee.paid ? '<span class="pp-pill ok">Semester fee paid</span>' : `<span class="pp-pill warn">${kes(fee.due)} due</span>`;
+  }
+
+  function statCard(label, value, note) {
+    return `<div class="pp-stat"><div class="k">${esc(label)}</div><div class="v">${value}</div>${note ? `<div class="n">${esc(note)}</div>` : ''}</div>`;
+  }
+
+  // ---------------------------------------------------------------- pages
+  const PAGES = {};
+
+  // ---- Overview (all children) ----
+  PAGES.dashboard = {
+    title: 'Overview',
+    sub: s => `Welcome, ${firstName(s.user && s.user.name)}. Here is how your ${state.children.length > 1 ? 'children are' : 'child is'} doing.`,
+    allChildren: true,
+    async render(el, s) {
+      const cards = await Promise.all(s.children.map(async child => {
+        const [access, attendance, grades] = await Promise.all([getAccess(child), getAttendance(child), getGrades(child)]);
+        const fee = await feeSummary(child, access);
+        const att = attendanceSummary(attendance.rows);
+        const gr = gradeSummary(grades);
+        const unlocked = access.unlocked;
+        const statusPill = !access.latest ? '<span class="pp-pill warn">No application</span>'
+          : access.latest.status === 'approved'
+            ? (unlocked ? '<span class="pp-pill ok">Active</span>' : '<span class="pp-pill warn">Awaiting payment confirmation</span>')
+            : '<span class="pp-pill warn">Application under review</span>';
+        const go = href => `ParentPortal.openChild('${esc(child.id)}','${href}')`;
+        return `<div class="pp-card">
+          <div class="pp-row"><div><h2>${esc(child.name)}</h2>
+            <div class="pp-muted">${[child.grade, child.curriculum, learningTypeOf(child)].filter(Boolean).map(esc).join(' &middot; ')}</div></div>${statusPill}</div>
+          <div class="pp-grid">
+            ${statCard('Attendance', att.pct === null ? '--' : att.pct + '%', att.total ? `${att.present} of ${att.total} lessons attended` : 'No attendance recorded yet')}
+            ${statCard('Average score', gr.average === null ? '--' : gr.average, gr.count ? `across ${gr.count} subject${gr.count === 1 ? '' : 's'}` : 'No scores recorded yet')}
+            ${statCard('Fees', feePill(fee), '')}
+            ${access.tuition ? statCard('Prepaid lessons left', access.lessonCreditsRemaining, 'Tuition lessons') : ''}
+          </div>
+          <div class="pp-actions">
+            <button class="btn btn-outline btn-sm" onclick="${go('attendance.html')}">Attendance</button>
+            <button class="btn btn-outline btn-sm" onclick="${go('grades.html')}">Grades</button>
+            <button class="btn btn-outline btn-sm" onclick="${go('fees.html')}">Fees</button>
+            <button class="btn btn-outline btn-sm" onclick="${go('lessons.html')}">Lessons &amp; recordings</button>
+          </div></div>`;
+      }));
+      el.innerHTML = cards.join('');
+    }
+  };
+
+  // ---- Attendance ----
+  PAGES.attendance = {
+    title: 'Attendance',
+    sub: s => `${s.child ? s.child.name : ''} - every lesson the teacher has marked`,
+    async render(el, s) {
+      const { rows, error } = await getAttendance(s.child);
+      if (error) { el.innerHTML = `<div class="pp-card"><h2>Attendance</h2><p class="pp-muted">Attendance could not be loaded right now. Please try again later.</p></div>`; return; }
+      if (!rows.length) { el.innerHTML = `<div class="pp-card"><h2>Attendance</h2><p class="pp-muted">No attendance has been recorded for ${esc(s.child.name)} yet. It appears here after their teachers mark the register.</p></div>`; return; }
+      const sum = attendanceSummary(rows);
+      const byCourse = new Map();
+      rows.forEach(r => {
+        const c = byCourse.get(r.course) || { present: 0, absent: 0 };
+        if (r.status === 'present') c.present++; else if (r.status === 'absent') c.absent++;
+        byCourse.set(r.course, c);
+      });
+      const courseRows = Array.from(byCourse.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([course, c]) => {
+        const total = c.present + c.absent;
+        return `<tr><td>${esc(course)}</td><td>${c.present}</td><td>${c.absent}</td><td>${total ? Math.round(c.present / total * 100) + '%' : '--'}</td></tr>`;
+      }).join('');
+      const courses = Array.from(byCourse.keys()).sort();
+      el.innerHTML = `<div class="pp-card"><h2>Overall attendance</h2>
+          <div class="pp-grid">${statCard('Attendance rate', sum.pct + '%', `${sum.total} lessons recorded`)}${statCard('Present', sum.present, '')}${statCard('Absent', sum.absent, '')}</div>
+          <div class="pp-bar"><span style="width:${sum.pct}%"></span></div></div>
+        <div class="pp-card"><h2>By subject</h2><div class="pp-scroll"><table class="pp-table"><thead><tr><th>Subject</th><th>Present</th><th>Absent</th><th>Rate</th></tr></thead><tbody>${courseRows}</tbody></table></div></div>
+        <div class="pp-card"><div class="pp-row"><h2>Lesson by lesson</h2>
+          <select class="pp-select" id="attFilter"><option value="">All subjects</option>${courses.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
+          <div class="pp-scroll"><table class="pp-table"><thead><tr><th>Date</th><th>Subject</th><th>Status</th></tr></thead><tbody id="attBody"></tbody></table></div></div>`;
+      const draw = () => {
+        const f = $('attFilter').value;
+        $('attBody').innerHTML = rows.filter(r => !f || r.course === f).slice(0, 200).map(r =>
+          `<tr><td>${fmtDate(r.date)}</td><td>${esc(r.course)}</td><td>${r.status === 'present' ? '<span class="pp-pill ok">Present</span>' : '<span class="pp-pill bad">Absent</span>'}</td></tr>`).join('');
+      };
+      $('attFilter').addEventListener('change', draw);
+      draw();
+    }
+  };
+
+  // ---- Grades & assignments ----
+  PAGES.grades = {
+    title: 'Grades & Assignments',
+    sub: s => `${s.child ? s.child.name : ''} - scores recorded by the teachers`,
+    async render(el, s) {
+      const [grades, courses] = await Promise.all([getGrades(s.child), getCourses(s.child)]);
+      const assignments = await getAssignments(courses);
+      const sum = gradeSummary(grades);
+      const gradeRows = grades.slice().sort((a, b) => String(a.course).localeCompare(String(b.course))).map(g =>
+        `<tr><td>${esc(g.course)}</td><td>${g.score === null || g.score === undefined ? '<span class="pp-muted">Not graded yet</span>' : '<strong>' + esc(g.score) + '</strong>'}</td></tr>`).join('');
+      const courseName = id => (courses.find(c => c.id === id) || {}).name || '';
+      const today = new Date().toISOString().slice(0, 10);
+      const upcoming = assignments.filter(a => !a.dueDate || a.dueDate >= today);
+      const past = assignments.filter(a => a.dueDate && a.dueDate < today).reverse().slice(0, 15);
+      const assignRows = list => list.map(a => `<tr><td>${esc(a.title)}</td><td>${esc(courseName(a.courseId) || a.course)}</td><td>${fmtDate(a.dueDate)}</td></tr>`).join('');
+      el.innerHTML = `<div class="pp-card"><h2>Scores</h2>
+          ${grades.length ? `<div class="pp-grid">${statCard('Average score', sum.average === null ? '--' : sum.average, sum.count ? `${sum.count} subject${sum.count === 1 ? '' : 's'} scored` : '')}</div>
+          <div class="pp-scroll"><table class="pp-table"><thead><tr><th>Subject</th><th>Score</th></tr></thead><tbody>${gradeRows}</tbody></table></div>`
+          : `<p class="pp-muted">No scores have been recorded for ${esc(s.child.name)} yet.</p>`}</div>
+        <div class="pp-card"><h2>Assignments</h2>
+          ${assignments.length ? `<h3>Upcoming</h3>${upcoming.length ? `<div class="pp-scroll"><table class="pp-table"><thead><tr><th>Assignment</th><th>Subject</th><th>Due</th></tr></thead><tbody>${assignRows(upcoming)}</tbody></table></div>` : '<p class="pp-muted">Nothing due right now.</p>'}
+          ${past.length ? `<h3>Recently due</h3><div class="pp-scroll"><table class="pp-table"><thead><tr><th>Assignment</th><th>Subject</th><th>Was due</th></tr></thead><tbody>${assignRows(past)}</tbody></table></div>` : ''}`
+          : `<p class="pp-muted">No assignments have been set for ${esc(s.child.name)}'s subjects yet.</p>`}</div>`;
+    }
+  };
+
+  // ---- Fees & payments ----
+  PAGES.fees = {
+    title: 'Fees & Payments',
+    sub: s => `${s.child ? s.child.name : ''} - what is paid and what is still due`,
+    async render(el, s) {
+      const child = s.child;
+      const access = await getAccess(child);
+      const fee = await feeSummary(child, access);
+      const sem = access.semester;
+      const semLabel = getSemesterLabel(sem.academicYearStart, sem.feeSemester);
+      let html = '';
+
+      if (fee.state === 'no-application' || fee.state === 'not-approved') {
+        html += `<div class="pp-card"><h2>Fees</h2><p class="pp-muted">${fee.state === 'no-application'
+          ? 'There is no admission application on file for this student yet.'
+          : 'Fees are shown once the admission application has been approved. It is still under review.'}</p></div>`;
+        el.innerHTML = html;
+        return;
+      }
+
+      const programme = (fee.quote && fee.quote.programme && fee.quote.programme.name) || fee.application.programmeName || 'Programme';
+
+      if (fee.state === 'full-time') {
+        const q = fee.quote;
+        html += `<div class="pp-card"><div class="pp-row"><div><h2>${esc(semLabel)}</h2><div class="pp-muted">${esc(programme)} &middot; Full-time</div></div>${feePill(fee)}</div>`;
+        if (!q.hasFee) {
+          html += `<p class="pp-muted" style="margin-top:12px;">The school has not set the fee for this programme yet. Please contact the school for the amount.</p>`;
+        } else {
+          html += `<div class="pp-grid">
+            ${statCard('Annual fee', kes(q.annualFee), '')}
+            ${statCard('This semester', kes(q.semesterAmount), q.registrationFee ? 'includes the one-time KES 10,000 registration fee' : '')}
+            ${statCard('Status', fee.paid ? 'Paid' : 'Not yet paid', fee.paid ? 'Confirmed by the school' : 'Waiting for payment confirmation')}
+            ${statCard('Balance this semester', kes(fee.due), '')}</div>`;
+        }
+        html += `</div>`;
+      } else {
+        const q = fee.quote;
+        html += `<div class="pp-card"><div class="pp-row"><div><h2>${esc(semLabel)}</h2><div class="pp-muted">${esc(programme)} &middot; Tuition</div></div>${feePill(fee)}</div>`;
+        if (!q.hasFee || q.needsLessonCount) {
+          html += `<p class="pp-muted" style="margin-top:12px;">The school has not finished setting the tuition fee for this curriculum yet. Please contact the school.</p>`;
+        } else {
+          html += `<div class="pp-grid">
+            ${statCard('Annual tuition fee', kes(q.annualFee), '')}
+            ${statCard('This semester', kes(q.semesterFee), `${q.lessonsPerTerm} planned lessons`)}
+            ${statCard('Paid so far', kes(q.amountPaid), `${q.packagesPurchased} of ${q.totalPacks} lesson packs`)}
+            ${statCard('Semester balance', kes(fee.balance), fee.confirmed ? 'Settled' : '')}
+            ${statCard('Prepaid lessons left', access.lessonCreditsRemaining, '')}</div>`;
+        }
+        html += `</div>`;
+      }
+
+      // Payment history
+      const { data: payRows } = await sb.from('semester_fee_payments').select('*').eq('student_id', child.id)
+        .order('academic_year_start', { ascending: false }).order('semester');
+      const packs = await getTuitionLessonPackages(child.id);
+      const history = [];
+      (payRows || []).map(rowToCamel).forEach(p => history.push({
+        when: p.paidAt || p.updatedAt, label: getSemesterLabel(p.academicYearStart, p.semester) + ' fee',
+        amount: p.amount, status: p.status === 'paid' ? 'Paid' : 'Pending'
+      }));
+      packs.forEach(p => history.push({ when: p.paidAt, label: `Tuition pack - ${getSemesterLabel(p.academicYearStart, p.semester)}`, amount: p.amount, status: 'Paid' }));
+      history.sort((a, b) => String(b.when || '').localeCompare(String(a.when || '')));
+      html += `<div class="pp-card"><h2>Payment history</h2>${history.length
+        ? `<div class="pp-scroll"><table class="pp-table"><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>Status</th></tr></thead><tbody>${history.map(h =>
+            `<tr><td>${h.status === 'Paid' ? fmtDate(h.when) : '-'}</td><td>${esc(h.label)}</td><td>${kes(h.amount)}</td><td>${h.status === 'Paid' ? '<span class="pp-pill ok">Paid</span>' : '<span class="pp-pill warn">Pending</span>'}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="pp-muted">No payments have been confirmed yet.</p>'}</div>`;
+
+      // How to pay (only when something is outstanding)
+      const owing = fee.state === 'full-time' ? (!fee.paid && fee.due) : (fee.balance !== null && fee.balance > 0);
+      if (owing) {
+        const pay = await getPaymentSettings();
+        const rows = [];
+        if (pay.paybill) rows.push(['M-Pesa Paybill (business no.)', pay.paybill]);
+        if (pay.accountNumber) rows.push(['Account number', pay.accountNumber]);
+        if (pay.bankName) rows.push(['Bank', pay.bankName]);
+        if (pay.accountName) rows.push(['Account name', pay.accountName]);
+        const paypal = pay.paypalEmail || (typeof DEFAULT_PAYPAL_EMAIL !== 'undefined' ? DEFAULT_PAYPAL_EMAIL : '');
+        const ref = fee.application.id;
+        const wa = `Hello CKH, I have paid the school fees for ${child.name}. Application reference: ${ref}. I will share my payment confirmation here.`;
+        html += `<div class="pp-card"><h2>How to pay</h2>
+          <p class="pp-sub">Use the student's application reference <strong>${esc(ref)}</strong> when you pay, then send the confirmation to the school. The school marks the payment as received.</p>
+          <div class="pp-grid">${rows.map(r => statCard(r[0], esc(r[1]), '')).join('')}${paypal ? statCard('PayPal email', `<span style="font-size:16px;word-break:break-all;">${esc(paypal)}</span>`, '') : ''}</div>
+          ${pay.notes ? `<p class="pp-muted">${esc(pay.notes)}</p>` : ''}
+          <div class="pp-actions"><a class="btn btn-gold btn-sm" href="https://wa.me/254791197950?text=${encodeURIComponent(wa)}" target="_blank" rel="noopener">Send payment confirmation on WhatsApp</a>
+          <a class="btn btn-outline btn-sm" href="mailto:admissions@ckhinternationalschool.com?subject=${encodeURIComponent('Fee payment ' + ref)}">Email the school</a></div></div>`;
+      }
+      el.innerHTML = html;
+    }
+  };
+
+  // ---- Lessons: timetable + recordings ----
+  PAGES.lessons = {
+    title: 'Lessons & Recordings',
+    sub: s => `${s.child ? s.child.name : ''} - when lessons happen, and recordings to watch`,
+    async render(el, s) {
+      const child = s.child;
+      const access = await getAccess(child);
+      const courses = await getCourses(child);
+      const slots = (await getTimetable(child, access, courses))
+        .sort((a, b) => (DAY_ORDER.indexOf(a.day) - DAY_ORDER.indexOf(b.day)) || String(a.time).localeCompare(String(b.time)));
+      const { data: recData } = await sb.from('lesson_recordings').select('*').order('lesson_date', { ascending: false }).limit(150);
+      const recordings = (recData || []).map(rowToCamel);
+      const names = courses.map(c => norm(c.name)).filter(Boolean);
+      const mine = recordings.filter(r => names.some(n => norm(r.subject).includes(n) || n.includes(norm(r.subject)) && norm(r.subject)));
+      const subjects = Array.from(new Set(recordings.map(r => r.subject).filter(Boolean))).sort();
+
+      el.innerHTML = `<div class="pp-card"><h2>Weekly timetable</h2><p class="pp-sub">${esc(getSemesterLabel(access.semester.academicYearStart, access.semester.semester))}</p>
+          ${slots.length ? `<div class="pp-scroll"><table class="pp-table"><thead><tr><th>Day</th><th>Time</th><th>Subject</th></tr></thead><tbody>${slots.map(x =>
+            `<tr><td>${esc(x.day)}</td><td>${esc(hhmm(x.time))}${x.minutes ? ' (' + esc(x.minutes) + ' min)' : ''}</td><td>${esc(x.course)}</td></tr>`).join('')}</tbody></table></div>`
+          : `<p class="pp-muted">${access.tuition ? 'No tuition lessons are booked for this semester yet.' : 'No classes are scheduled for this semester yet.'}</p>`}</div>
+        <div class="pp-card"><div class="pp-row"><div><h2>Lesson recordings</h2><p class="pp-sub" style="margin:0;">Every lesson is recorded so you can see how it was taught and revise together.</p></div>
+          <select class="pp-select" id="recFilter"><option value="__mine">${esc(child.name)}'s subjects</option><option value="">All recordings</option>${subjects.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>
+          <div id="recList" style="margin-top:12px;"></div></div>`;
+
+      const draw = () => {
+        const f = $('recFilter').value;
+        const list = f === '__mine' ? (mine.length ? mine : recordings) : recordings.filter(r => !f || r.subject === f);
+        $('recList').innerHTML = list.length ? `<div class="pp-scroll"><table class="pp-table"><thead><tr><th>Date</th><th>Lesson</th><th>Subject</th><th>Teacher</th><th></th></tr></thead><tbody>${list.slice(0, 100).map(r => {
+          const safe = /^https:\/\/drive\.google\.com\//.test(String(r.driveUrl || ''));
+          return `<tr><td>${fmtDate(r.lessonDate)}</td><td>${esc(r.title)}${r.notes ? `<div class="pp-muted">${esc(r.notes)}</div>` : ''}</td><td>${esc(r.subject || '-')}</td><td>${esc(r.teacherName || '-')}</td><td>${safe ? `<a class="btn btn-outline btn-sm" href="${esc(r.driveUrl)}" target="_blank" rel="noopener">Watch</a>` : ''}</td></tr>`;
+        }).join('')}</tbody></table></div>` : '<p class="pp-muted">No recordings have been uploaded yet.</p>';
+      };
+      $('recFilter').addEventListener('change', draw);
+      draw();
+    }
+  };
+
+  // ---- Announcements ----
+  PAGES.announcements = {
+    title: 'Announcements',
+    sub: 'Notices from the school',
+    allChildren: true,
+    async render(el) {
+      const { data, error } = await sb.from('announcements').select('*').order('date', { ascending: false }).limit(60);
+      if (error) { el.innerHTML = '<div class="pp-card"><h2>Announcements</h2><p class="pp-muted">Announcements could not be loaded right now.</p></div>'; return; }
+      const list = (data || []).map(rowToCamel).filter(a => !/teacher|staff/i.test(String(a.audience || '')));
+      el.innerHTML = `<div class="pp-card"><h2>Latest announcements</h2>${list.length
+        ? list.map(a => `<div class="list-row"><div><div class="t">${esc(a.title)}</div><div class="d">${fmtDate(a.date)} &middot; ${esc(a.author || 'School')}${a.course ? ' &middot; ' + esc(a.course) : ''}</div></div></div>`).join('')
+        : '<p class="pp-muted">There are no announcements right now.</p>'}</div>`;
+    }
+  };
+
+  // ---- Account ----
+  PAGES.account = {
+    title: 'My Account',
+    sub: 'Your details and password',
+    allChildren: true,
+    skipChildCheck: true,
+    async render(el, s) {
+      const u = s.user;
+      el.innerHTML = `<div class="pp-card"><h2>Your details</h2>
+          <div class="pp-field"><label for="accName">Full name</label><input id="accName" value="${esc(u.name)}"></div>
+          <div class="pp-field"><label for="accPhone">Phone number</label><input id="accPhone" value="${esc(u.phone || '')}"></div>
+          <div class="pp-field"><label>Email (used to sign in)</label><input value="${esc(u.email)}" disabled></div>
+          <div class="pp-actions"><button class="btn btn-gold btn-sm" id="saveProfile">Save details</button></div><div id="profileMsg" class="pp-muted" style="margin-top:8px;"></div></div>
+        <div class="pp-card"><h2>Change password</h2>
+          <div class="pp-field"><label for="accPass">New password</label><input id="accPass" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters"></div>
+          <div class="pp-field"><label for="accPass2">Confirm new password</label><input id="accPass2" type="password" minlength="8" autocomplete="new-password"></div>
+          <div class="pp-actions"><button class="btn btn-gold btn-sm" id="savePass">Change password</button></div><div id="passMsg" class="pp-muted" style="margin-top:8px;"></div></div>
+        <div class="pp-card"><h2>Linked students</h2>${s.children.length
+          ? s.children.map(c => `<div class="list-row"><div><div class="t">${esc(c.name)}</div><div class="d">${[c.grade, c.curriculum, learningTypeOf(c)].filter(Boolean).map(esc).join(' &middot; ')}</div></div></div>`).join('')
+          : '<p class="pp-muted">No student is linked to this account yet.</p>'}</div>`;
+
+      $('saveProfile').addEventListener('click', async () => {
+        const name = $('accName').value.trim();
+        if (!name) { $('profileMsg').textContent = 'Please enter your name.'; return; }
+        const res = await updateMyProfile({ name, phone: $('accPhone').value.trim() });
+        $('profileMsg').textContent = res ? 'Saved.' : 'Could not save your details. Please try again.';
+        if (res) { $('userName').textContent = name; state.user.name = name; }
+      });
+      $('savePass').addEventListener('click', async () => {
+        const p1 = $('accPass').value, p2 = $('accPass2').value;
+        if (p1.length < 8) { $('passMsg').textContent = 'Use at least 8 characters.'; return; }
+        if (p1 !== p2) { $('passMsg').textContent = 'The two passwords do not match.'; return; }
+        const { error } = await sb.auth.updateUser({ password: p1 });
+        $('passMsg').textContent = error ? error.message : 'Password changed.';
+        if (!error) { $('accPass').value = ''; $('accPass2').value = ''; }
+      });
+    }
+  };
+
+  window.ParentPortal = { boot, openChild, logout };
+})();

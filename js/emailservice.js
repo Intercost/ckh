@@ -291,3 +291,57 @@ async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewA
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }
+
+/**
+ * Emails a parent / guardian their Parent Portal login (new account) or tells them a child
+ * was added to their existing account. Uses the decision template (its subject is {{subject}}).
+ * Never throws. Returns { success: boolean, message?: string }.
+ *
+ * @param {object} opts
+ * @param {string} opts.toName
+ * @param {string} opts.toEmail
+ * @param {string} opts.studentName
+ * @param {string} [opts.tempPassword]  - only for a newly created account
+ * @param {string} [opts.portalUrl]
+ */
+async function sendParentCredentialsEmail({ toName, toEmail, studentName, tempPassword = '', portalUrl = '' }) {
+    if (!toEmail) return { success: false, message: 'This parent has no email address saved.' };
+    if (typeof emailjs === 'undefined') {
+        console.warn('[EmailJS] SDK not available - skipping parent email.');
+        return { success: false, message: 'The email service did not load. Check your internet connection and refresh.' };
+    }
+
+    const isNew = !!tempPassword;
+    const subject = isNew
+        ? `Your CKH Parent Portal account for ${studentName}`
+        : `${studentName} was added to your CKH Parent Portal`;
+    const body = isNew
+        ? `Welcome to CKH International School! A Parent Portal account has been created so you can follow ${studentName}'s attendance, grades, fees and lesson recordings.\n\n` +
+          `Login email: ${toEmail}\n` +
+          `Temporary password: ${tempPassword}\n\n` +
+          (portalUrl ? `Sign in here (choose "Parent"): ${portalUrl}\n\n` : 'Sign in on the school website and choose "Parent".\n\n') +
+          `For your security, please change your password after your first login and do not share it with anyone.`
+        : `${studentName} has been added to your CKH Parent Portal account.\n\n` +
+          (portalUrl ? `Sign in here (choose "Parent"): ${portalUrl}\n\n` : 'Sign in on the school website and choose "Parent".\n\n') +
+          `Use your usual email and password.`;
+
+    const params = {
+        to_name:          toName,
+        to_email:         toEmail,
+        ref_number:       'Parent Portal',
+        application_type: isNew ? 'Parent Portal: Account Created' : 'Parent Portal: Student Added',
+        subject:          subject,
+        message:          body,
+        extra_details:    'Login details',
+        reply_to:         ADMIN_EMAIL
+    };
+
+    try {
+        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
+        console.log(`[EmailJS] Parent portal email sent to: ${toEmail}`);
+        return { success: true };
+    } catch (err) {
+        console.error(`[EmailJS] Failed to email parent ${toEmail}:`, err);
+        return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
+    }
+}

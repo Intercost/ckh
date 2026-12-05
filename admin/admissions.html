@@ -299,6 +299,7 @@
           <button class="btn btn-outline btn-sm" onclick="handleRequestDocs()">Request more documents</button>
           <button class="btn btn-outline btn-sm" onclick="handleReject()">Reject</button>
         </div>
+        <div id="appModalParentSetup" style="display:none;margin-top:12px;"><button class="btn btn-outline btn-sm" onclick="handleSetupParents()">Set up / resend parent accounts</button></div>
         <div id="depositAdminStatus" style="display:none;margin-top:14px;"></div>
       </div>
     </div>
@@ -317,6 +318,7 @@
           <div class="profile-value" id="credEmail"></div>
         </div>
         <div id="credEmailStatus" style="font-size:13px;font-weight:600;color:var(--navy-900);margin:14px 0 6px;"></div>
+        <div id="credParents" style="margin:0 0 14px;"></div>
   <p style="color:var(--ink-soft);font-size:13px;margin:0 0 14px;">They already set their own portal password when they applied, so there is nothing more to send. WhatsApp is optional if you also want to message them.</p>
         <button class="btn btn-gold full-btn" onclick="sendCredentialsWhatsApp()">Also notify on WhatsApp</button>
       </div>
@@ -473,6 +475,7 @@
 
     const actions = document.getElementById('appModalActions');
     actions.style.display = application.status === 'approved' ? 'none' : 'flex';
+    document.getElementById('appModalParentSetup').style.display = application.status === 'approved' ? 'block' : 'none';
     const depositStatus = document.getElementById('depositAdminStatus');
     if (application.status === 'approved') {
       depositStatus.style.display = 'block';
@@ -524,7 +527,8 @@
   closeApplicationModal();
   await renderApplications();
   await renderProgrammes();
-  showCredentials(app, describeEmailResult(emailRes, 'Approval'));
+  const parentSetup = await setupParentAccounts(app);
+  showCredentials(app, describeEmailResult(emailRes, 'Approval'), parentSetup);
   }
 
   async function handleReject() {
@@ -561,10 +565,11 @@
     await renderApplications();
   }
 
-  function showCredentials(application, emailStatus) {
+  function showCredentials(application, emailStatus, parentSetup) {
     document.getElementById('credName').textContent = application.name;
     document.getElementById('credEmail').textContent = application.email || '-';
   document.getElementById('credEmailStatus').textContent = emailStatus || '';
+    renderParentSetup(parentSetup);
     pendingWhatsAppLink = application.phone
       ? `https://wa.me/${application.phone.replace(/[^\d]/g, '')}?text=${encodeURIComponent(`Hello ${application.name}, great news - your CKH admission application (${application.id}) has been approved! You can sign in to the school portal any time with the login you created when you applied.`)}`
       : null;
@@ -580,6 +585,85 @@
     if (pendingWhatsAppLink) {
       window.open(pendingWhatsAppLink, '_blank');
     }
+  }
+
+  // --- Parent portal accounts -------------------------------------------
+
+  // Creates the parent accounts for an approved application, emails each parent their login,
+  // and returns what happened so it can be shown to the admin.
+  async function setupParentAccounts(app) {
+    const result = await provisionParentAccounts(app.id);
+    if (!result.success) return { error: result.message };
+    for (const parent of result.parents) {
+      if (parent.status !== 'created' && parent.status !== 'existing') continue;
+      const mail = await sendParentCredentialsEmail({
+        toName: parent.name,
+        toEmail: parent.email,
+        studentName: result.studentName || app.name,
+        tempPassword: parent.status === 'created' ? parent.tempPassword : '',
+        portalUrl: window.location.origin + '/#portal'
+      });
+      parent.emailSent = !!mail.success;
+      parent.emailMessage = mail.message || '';
+    }
+    return { parents: result.parents };
+  }
+
+  function renderParentSetup(setup) {
+    const box = document.getElementById('credParents');
+    box.innerHTML = '';
+    if (!setup) return;
+    const heading = document.createElement('div');
+    heading.style.cssText = 'font-size:13px;font-weight:600;color:var(--navy-900);margin-bottom:6px;';
+    heading.textContent = 'Parent portal accounts';
+    box.appendChild(heading);
+    if (setup.error) {
+      const err = document.createElement('div');
+      err.style.cssText = 'font-size:13px;color:#b3261e;';
+      err.textContent = 'Parent accounts were not set up: ' + setup.error + ' You can retry with "Set up / resend parent accounts" on the application.';
+      box.appendChild(err);
+      return;
+    }
+    setup.parents.forEach(parent => {
+      const row = document.createElement('div');
+      row.style.cssText = 'border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:13px;';
+      const who = document.createElement('div');
+      who.style.fontWeight = '600';
+      who.textContent = parent.name + ' (' + parent.email + ')';
+      const status = document.createElement('div');
+      status.style.cssText = 'color:var(--ink-soft);margin-top:2px;';
+      if (parent.status === 'created') {
+        status.textContent = parent.emailSent
+          ? 'Account created and login details emailed.'
+          : 'Account created, but the email could not be sent (' + (parent.emailMessage || 'unknown error') + '). Temporary password: ' + parent.tempPassword + ' - send it by WhatsApp below.';
+      } else if (parent.status === 'existing') {
+        status.textContent = 'Already has a parent account - this student was added to it.' + (parent.emailSent ? ' They were emailed.' : '');
+      } else {
+        status.textContent = parent.message || 'Not set up.';
+        status.style.color = '#b3261e';
+      }
+      row.append(who, status);
+      if (parent.whatsappLink) {
+        const wa = document.createElement('a');
+        wa.href = parent.whatsappLink; wa.target = '_blank'; wa.rel = 'noopener';
+        wa.className = 'btn btn-outline btn-sm';
+        wa.style.marginTop = '8px';
+        wa.textContent = 'Send on WhatsApp';
+        row.appendChild(wa);
+      }
+      box.appendChild(row);
+    });
+  }
+
+  async function handleSetupParents() {
+    if (!activeApplicationId) return;
+    if (!confirm('Create the parent portal accounts for this application? New parents will be emailed their login details.')) return;
+    const applications = await getAdmissionApplications();
+    const app = applications.find(a => a.id === activeApplicationId);
+    if (!app) return;
+    const setup = await setupParentAccounts(app);
+    closeApplicationModal();
+    showCredentials(app, '', setup);
   }
 
   // --- Inline document viewer ------------------------------------------

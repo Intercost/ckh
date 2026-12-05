@@ -1441,6 +1441,16 @@
           </div>
           <svg class="portal-choice-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
         </button>
+        <button type="button" class="portal-choice-card" onclick="splashGoToPortal('parent')">
+          <div class="portal-choice-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.2c2.4.2 4 1.8 4.5 4.8"/></svg>
+          </div>
+          <div class="portal-choice-text">
+            <h4>Parent</h4>
+            <p>Attendance, grades &amp; fees</p>
+          </div>
+          <svg class="portal-choice-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
         <button type="button" class="portal-choice-card" onclick="splashGoToPortal('admin')">
           <div class="portal-choice-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg>
@@ -1647,6 +1657,16 @@
             <div class="portal-choice-text">
               <h4>Teacher</h4>
               <p>Courses, gradebook & lesson plans</p>
+            </div>
+            <svg class="portal-choice-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+          </button>
+          <button type="button" class="portal-choice-card" onclick="selectPortal('parent')">
+            <div class="portal-choice-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.2c2.4.2 4 1.8 4.5 4.8"/></svg>
+            </div>
+            <div class="portal-choice-text">
+              <h4>Parent</h4>
+              <p>Attendance, grades &amp; fees</p>
             </div>
             <svg class="portal-choice-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
           </button>
@@ -1964,6 +1984,12 @@
       placeholder: 'e.g. j.otieno@ckhinternationalschool.com',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/><path d="M7 10l3-3 2 2 4-4"/></svg>'
     },
+    parent: {
+      title: 'Parent Portal',
+      sub: "Sign in to follow your child's attendance, grades and fees.",
+      placeholder: 'The email you gave the school',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.2c2.4.2 4 1.8 4.5 4.8"/></svg>'
+    },
     admin: {
       title: 'Administrator Portal',
       sub: 'Sign in to run enrolment, timetables and finance.',
@@ -2222,6 +2248,7 @@
 
   // Send each role to its own portal folder
   function goToPortal(user) {
+    if (user.role === 'parent') { window.location.href = 'parent/dashboard.html'; return; }
     if (user.role === 'teacher') {
       window.location.href = 'teacher/dashboard.html';
     } else if (user.role === 'admin') {

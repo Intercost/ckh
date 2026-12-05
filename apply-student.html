@@ -909,6 +909,17 @@
         .agreement-consent.has-error + .agreement-consent-error {
             display: block;
         }
+        /* Two-step student application */
+        .easy-steps { margin: 0 0 1.75rem; }
+        .easy-steps .progress-bar { max-width: 360px; }
+        .easy-steps .step-label { display: block; }
+        .easy-panel { display: none; }
+        .easy-panel.active { display: block; }
+        .parent-block { border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem 1.1rem 0.2rem; margin-bottom: 1rem; background: #fafbfc; }
+        .parent-block-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
+        .parent-block-head h3 { font-size: 1rem; margin: 0; }
+        .btn-link { background: none; border: none; color: var(--navy-800); padding: 0.25rem 0; font-weight: 600; font-size: 0.9rem; cursor: pointer; text-decoration: underline; }
+        .btn-link.remove { color: #d32f2f; }
     </style>
 </head>
 <body>
@@ -931,90 +942,129 @@
 
             <form id="easy-form" onsubmit="return false;">
 
-                <div class="form-group">
-                    <label for="easy-name">Full name*</label>
-                    <input type="text" id="easy-name" name="easy-name" required>
-                    <div class="error-message">This field is required</div>
+                <div class="easy-steps">
+                    <div class="progress-bar">
+                        <div class="step-indicator active" id="easy-indicator-1"><div class="step-circle">1</div><div class="step-label">Student</div></div>
+                        <div class="step-indicator" id="easy-indicator-2"><div class="step-circle">2</div><div class="step-label">Parent / Guardian</div></div>
+                    </div>
                 </div>
 
-                <div class="form-group">
-                    <label for="easy-student-email">Student's email* <span style="color:var(--ink-soft);font-weight:400;">(used to sign in to the portal)</span></label>
-                    <input type="email" id="easy-student-email" name="easy-student-email" required>
-                    <div class="error-message">A valid email address is required</div>
+                <!-- STEP 1: student details -->
+                <div class="easy-panel active" id="easy-step-1">
+
+                    <div class="form-group">
+                        <label for="easy-name">Full name*</label>
+                        <input type="text" id="easy-name" name="easy-name" required>
+                        <div class="error-message">This field is required</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="easy-student-email">Student's email* <span style="color:var(--ink-soft);font-weight:400;">(used to sign in to the portal)</span></label>
+                        <input type="email" id="easy-student-email" name="easy-student-email" required>
+                        <div class="error-message">A valid email address is required</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="easy-phone">Phone number*</label>
+                        <input type="tel" id="easy-phone" name="easy-phone" required>
+                        <div class="error-message">This field is required</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="easy-gender">Gender*</label>
+                        <select id="easy-gender" name="easy-gender" required>
+                            <option value="">Select...</option>
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                            <option value="Prefer not to say">Prefer not to say</option>
+                        </select>
+                        <div class="error-message">This field is required</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="easy-grade">Grade / Year applying for*</label>
+                        <input type="text" id="easy-grade" name="easy-grade" placeholder="e.g. Year 8" required>
+                        <div class="error-message">This field is required</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="easy-learning-type">Type of learning*</label>
+                        <select id="easy-learning-type" name="easy-learning-type" required onchange="updateLearningTypeUI()">
+                            <option value="Full-Time">Full-Time</option>
+                            <option value="Tuition">Tuition</option>
+                        </select>
+                        <div class="error-message">This field is required</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="easy-curriculum">Curriculum*</label>
+                        <select id="easy-curriculum" name="easy-curriculum" required>
+                            <option value="">Select...</option>
+                            <option value="Cambridge IGCSE">Cambridge IGCSE</option>
+                            <option value="Pearson Edexcel">Pearson Edexcel</option>
+                            <option value="American Curriculum">American Curriculum</option>
+                            <option value="IB">IB</option>
+                            <option value="CBC">CBC</option>
+                            <option value="Other">Other</option>
+                        </select>
+                        <div class="error-message">This field is required</div>
+                    </div>
+
+                    <div class="actions" style="margin-top:2rem; justify-content:flex-end;">
+                        <button type="button" class="btn-next" onclick="goEasyStep(2)">Next: Parent / Guardian</button>
+                    </div>
                 </div>
 
-                <div class="form-group">
-                    <label for="easy-parent-email">Parent / Guardian email <span style="color:var(--ink-soft);font-weight:400;">(optional)</span></label>
-                    <input type="email" id="easy-parent-email" name="easy-parent-email">
-                    <div class="error-message">Please enter a valid email address</div>
-                </div>
+                <!-- STEP 2: parent / guardian details + portal account -->
+                <div class="easy-panel" id="easy-step-2">
 
-                <div class="form-group">
-                    <label for="easy-phone">Phone number*</label>
-                    <input type="tel" id="easy-phone" name="easy-phone" required>
-                    <div class="error-message">This field is required</div>
-                </div>
+                    <h3 style="font-size:15px; font-weight:700; color:var(--ink); margin:0 0 4px;">Parent / Guardian details</h3>
+                    <p style="font-size:13px; color:var(--ink-soft); margin:0 0 1rem;">At least one parent or guardian is required. You can add more if you like. They will be able to follow the student's progress on the parent portal.</p>
 
-                <div class="form-group">
-                    <label for="easy-gender">Gender*</label>
-                    <select id="easy-gender" name="easy-gender" required>
-                        <option value="">Select...</option>
-                        <option value="Male">Male</option>
-                        <option value="Female">Female</option>
-                        <option value="Prefer not to say">Prefer not to say</option>
-                    </select>
-                    <div class="error-message">This field is required</div>
-                </div>
+                    <div class="parent-block">
+                        <div class="parent-block-head"><h3>Parent / Guardian</h3></div>
+                        <div class="form-group">
+                            <label for="parent-name-0">Full name*</label>
+                            <input type="text" id="parent-name-0" data-parent="name" autocomplete="off" required>
+                            <div class="error-message">This field is required</div>
+                        </div>
+                        <div class="form-group">
+                            <label for="parent-email-0">Email*</label>
+                            <input type="email" id="parent-email-0" data-parent="email" autocomplete="off" required>
+                            <div class="error-message">A valid email address is required</div>
+                        </div>
+                        <div class="form-group">
+                            <label for="parent-phone-0">Phone number*</label>
+                            <input type="tel" id="parent-phone-0" data-parent="phone" autocomplete="off" required>
+                            <div class="error-message">This field is required</div>
+                        </div>
+                    </div>
 
-                <div class="form-group">
-                    <label for="easy-grade">Grade / Year applying for*</label>
-                    <input type="text" id="easy-grade" name="easy-grade" placeholder="e.g. Year 8" required>
-                    <div class="error-message">This field is required</div>
-                </div>
+                    <div id="easy-extra-parents"></div>
+                    <button type="button" class="btn-link" id="easy-add-parent-btn" onclick="addParentBlock()">+ Add another parent / guardian</button>
 
-                <div class="form-group">
-                    <label for="easy-learning-type">Type of learning*</label>
-                    <select id="easy-learning-type" name="easy-learning-type" required onchange="updateLearningTypeUI()">
-                        <option value="Full-Time">Full-Time</option>
-                        <option value="Tuition">Tuition</option>
-                    </select>
-                    <div class="error-message">This field is required</div>
-                </div>
+                    <!-- Portal account -->
+                    <div style="margin:1.5rem 0 1rem; padding-top:1.25rem; border-top:1px solid var(--line);">
+                        <h3 style="font-size:15px; font-weight:700; color:var(--ink); margin:0 0 4px;">Create your portal account</h3>
+                        <p style="font-size:13px; color:var(--ink-soft); margin:0 0 1rem;">You'll use your student email and this password to sign in and track your application.</p>
+                    </div>
 
-                <div class="form-group">
-                    <label for="easy-curriculum">Curriculum*</label>
-                    <select id="easy-curriculum" name="easy-curriculum" required>
-                        <option value="">Select...</option>
-                        <option value="Cambridge IGCSE">Cambridge IGCSE</option>
-                        <option value="Pearson Edexcel">Pearson Edexcel</option>
-                        <option value="American Curriculum">American Curriculum</option>
-                        <option value="IB">IB</option>
-                        <option value="CBC">CBC</option>
-                        <option value="Other">Other</option>
-                    </select>
-                    <div class="error-message">This field is required</div>
-                </div>
+                    <div class="form-group">
+                        <label for="easy-password">Choose a password*</label>
+                        <input type="password" id="easy-password" name="easy-password" minlength="8" placeholder="At least 8 characters" required>
+                        <div class="error-message">Password must be at least 8 characters</div>
+                    </div>
 
-                <!-- ── Portal account ── -->
-                <div style="margin:1.5rem 0 1rem; padding-top:1.25rem; border-top:1px solid var(--line);">
-                    <h3 style="font-size:15px; font-weight:700; color:var(--ink); margin:0 0 4px;">Create your portal account</h3>
-                    <p style="font-size:13px; color:var(--ink-soft); margin:0 0 1rem;">You'll use your student email and this password to sign in and track your application.</p>
-                </div>
+                    <div class="form-group">
+                        <label for="easy-confirm-password">Confirm password*</label>
+                        <input type="password" id="easy-confirm-password" name="easy-confirm-password" minlength="8" placeholder="Repeat your password" required>
+                        <div class="error-message">Passwords do not match</div>
+                    </div>
 
-                <div class="form-group">
-                    <label for="easy-password">Choose a password*</label>
-                    <input type="password" id="easy-password" name="easy-password" minlength="8" placeholder="At least 8 characters" required>
-                    <div class="error-message">Password must be at least 6 characters</div>
-                </div>
-
-                <div class="form-group">
-                    <label for="easy-confirm-password">Confirm password*</label>
-                    <input type="password" id="easy-confirm-password" name="easy-confirm-password" minlength="8" placeholder="Repeat your password" required>
-                    <div class="error-message">Passwords do not match</div>
-                </div>
-
-                <div class="actions" style="margin-top:2rem; justify-content:flex-end;">
-                    <button type="button" class="btn-submit" id="easy-submit-btn" onclick="handleEasySubmit()">Submit Application</button>
+                    <div class="actions" style="margin-top:2rem;">
+                        <button type="button" class="btn-prev" onclick="goEasyStep(1)">Back</button>
+                        <button type="button" class="btn-submit" id="easy-submit-btn" onclick="handleEasySubmit()">Submit Application</button>
+                    </div>
                 </div>
 
             </form>
@@ -1106,45 +1156,147 @@
         }
 
         /* ── Easy form submit (both Tuition and Full-Time) ── */
-        function validateEasyForm() {
+        /* Two-step form: navigation, validation and parent helpers */
+        const MAX_PARENTS = 3;
+        let extraParentCount = 0;
+        const EASY_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+        function setEasyStep(n) {
+            document.getElementById('easy-step-1').classList.toggle('active', n === 1);
+            document.getElementById('easy-step-2').classList.toggle('active', n === 2);
+            document.getElementById('easy-indicator-1').className = 'step-indicator ' + (n === 1 ? 'active' : 'completed');
+            document.getElementById('easy-indicator-2').className = 'step-indicator ' + (n === 2 ? 'active' : '');
+            const card = document.querySelector('.easy-card');
+            if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function goEasyStep(n) {
+            if (n === 2 && !validateEasyStep1()) return;
+            setEasyStep(n);
+        }
+
+        function setFieldError(el, hasError) {
+            const group = el.closest('.form-group');
+            if (group) group.classList.toggle('has-error', !!hasError);
+        }
+
+        function validateEasyStep1() {
             let valid = true;
-            const form = document.getElementById('easy-form');
-            form.querySelectorAll('input[required], select[required]').forEach(el => {
-                const group = el.closest('.form-group');
+            document.getElementById('easy-step-1').querySelectorAll('input[required], select[required]').forEach(el => {
                 const isEmpty = !el.value.trim();
-                const isEmailBad = el.type === 'email' && el.value && !el.value.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
-                if (isEmpty || isEmailBad) {
-                    group.classList.add('has-error');
-                    valid = false;
-                } else {
-                    group.classList.remove('has-error');
-                }
+                const isEmailBad = el.type === 'email' && el.value && !EASY_EMAIL_RE.test(el.value);
+                setFieldError(el, isEmpty || isEmailBad);
+                if (isEmpty || isEmailBad) valid = false;
+            });
+            return valid;
+        }
+
+        function validateEasyStep2() {
+            let valid = true;
+            const panel = document.getElementById('easy-step-2');
+            panel.querySelectorAll('input[required]').forEach(el => {
+                const isEmpty = !el.value.trim();
+                const isEmailBad = el.type === 'email' && el.value && !EASY_EMAIL_RE.test(el.value);
+                setFieldError(el, isEmpty || isEmailBad);
+                if (isEmpty || isEmailBad) valid = false;
+            });
+
+            // Extra parents are optional, but a started block must be complete.
+            panel.querySelectorAll('.extra-parent').forEach(block => {
+                const fields = Array.from(block.querySelectorAll('[data-parent]'));
+                const started = fields.some(f => f.value.trim());
+                fields.forEach(f => {
+                    const bad = started && (!f.value.trim() || (f.type === 'email' && !EASY_EMAIL_RE.test(f.value.trim())));
+                    setFieldError(f, bad);
+                    if (bad) valid = false;
+                });
             });
 
             const password = document.getElementById('easy-password').value;
             const confirmPassword = document.getElementById('easy-confirm-password').value;
-            if (password.length < 8) {
-                document.getElementById('easy-password').closest('.form-group').classList.add('has-error');
-                valid = false;
-            } else {
-                document.getElementById('easy-password').closest('.form-group').classList.remove('has-error');
-            }
-            if (password !== confirmPassword) {
-                document.getElementById('easy-confirm-password').closest('.form-group').classList.add('has-error');
-                valid = false;
-            } else {
-                document.getElementById('easy-confirm-password').closest('.form-group').classList.remove('has-error');
-            }
-
-            const parentEmail = document.getElementById('easy-parent-email').value.trim();
-            if (parentEmail && !parentEmail.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)) {
-                document.getElementById('easy-parent-email').closest('.form-group').classList.add('has-error');
-                valid = false;
-            } else {
-                document.getElementById('easy-parent-email').closest('.form-group').classList.remove('has-error');
-            }
-
+            const passwordBad = password.length < 8;
+            setFieldError(document.getElementById('easy-password'), passwordBad);
+            if (passwordBad) valid = false;
+            const confirmBad = password !== confirmPassword;
+            setFieldError(document.getElementById('easy-confirm-password'), confirmBad);
+            if (confirmBad) valid = false;
             return valid;
+        }
+
+        function validateEasyForm() {
+            if (!validateEasyStep1()) { setEasyStep(1); return false; }
+            return validateEasyStep2();
+        }
+
+        function updateAddParentBtn() {
+            const total = document.querySelectorAll('#easy-step-2 .parent-block').length;
+            document.getElementById('easy-add-parent-btn').style.display = total >= MAX_PARENTS ? 'none' : '';
+        }
+
+        function addParentBlock() {
+            const total = document.querySelectorAll('#easy-step-2 .parent-block').length;
+            if (total >= MAX_PARENTS) return;
+            extraParentCount += 1;
+            const n = extraParentCount;
+            const block = document.createElement('div');
+            block.className = 'parent-block extra-parent';
+            block.innerHTML =
+                '<div class="parent-block-head"><h3>Additional parent / guardian</h3>' +
+                '<button type="button" class="btn-link remove" onclick="removeParentBlock(this)">Remove</button></div>' +
+                '<div class="form-group"><label for="parent-name-x' + n + '">Full name</label>' +
+                '<input type="text" id="parent-name-x' + n + '" data-parent="name" autocomplete="off">' +
+                '<div class="error-message">Please complete all three fields, or remove this parent / guardian</div></div>' +
+                '<div class="form-group"><label for="parent-email-x' + n + '">Email</label>' +
+                '<input type="email" id="parent-email-x' + n + '" data-parent="email" autocomplete="off">' +
+                '<div class="error-message">A valid email address is required</div></div>' +
+                '<div class="form-group"><label for="parent-phone-x' + n + '">Phone number</label>' +
+                '<input type="tel" id="parent-phone-x' + n + '" data-parent="phone" autocomplete="off">' +
+                '<div class="error-message">Please complete all three fields, or remove this parent / guardian</div></div>';
+            document.getElementById('easy-extra-parents').appendChild(block);
+            updateAddParentBtn();
+        }
+
+        function removeParentBlock(btn) {
+            const block = btn.closest('.parent-block');
+            if (block) block.remove();
+            updateAddParentBtn();
+        }
+
+        // Returns [{ name, email, phone }], primary parent first, duplicates (same email) removed.
+        function collectParents() {
+            const parents = [];
+            const seen = new Set();
+            document.querySelectorAll('#easy-step-2 .parent-block').forEach(block => {
+                const get = key => block.querySelector('[data-parent="' + key + '"]').value.trim();
+                const parent = { name: get('name'), email: get('email'), phone: get('phone') };
+                if (!parent.name && !parent.email && !parent.phone) return;
+                const key = parent.email.toLowerCase();
+                if (seen.has(key)) return;
+                seen.add(key);
+                parents.push(parent);
+            });
+            return parents;
+        }
+
+        // Kept in the free-text notes too, so the existing admin screens and decision emails keep working.
+        // "Parent email:" must stay the first parent and be followed by ';' (admissions.html parses it).
+        function buildParentNotes(parents) {
+            if (!parents.length) return '';
+            const p = parents[0];
+            let text = ` Parent name: ${p.name}; Parent phone: ${p.phone}; Parent email: ${p.email}`;
+            parents.slice(1).forEach((x, i) => { text += `; Additional guardian ${i + 2}: ${x.name}, ${x.phone}, ${x.email}`; });
+            return text;
+        }
+
+        // Saves the structured parents column when it exists (migration_21); falls back cleanly if it does not yet.
+        async function insertAdmissionRow(row) {
+            let res = await sb.from('admissions').insert(row);
+            if (res.error && /parents/i.test(res.error.message || '')) {
+                const legacy = Object.assign({}, row);
+                delete legacy.parents;
+                res = await sb.from('admissions').insert(legacy);
+            }
+            return res;
         }
 
         async function handleEasySubmit() {
@@ -1162,7 +1314,8 @@
             const easyData = {
                 name:            document.getElementById('easy-name').value.trim(),
                 studentEmail:    document.getElementById('easy-student-email').value.trim(),
-                parentEmail:     document.getElementById('easy-parent-email').value.trim(),
+                parents:         collectParents(),
+                parentEmail:     (collectParents()[0] || {}).email || '',
                 phone:           document.getElementById('easy-phone').value.trim(),
                 gender:          document.getElementById('easy-gender').value,
                 grade:           document.getElementById('easy-grade').value.trim(),
@@ -1203,7 +1356,7 @@
 
                     const studentId = signUpData.user ? signUpData.user.id : null;
 
-                    const { error: insertError } = await sb.from('admissions').insert({
+                    const { error: insertError } = await insertAdmissionRow({
                         id:              ref,
                         name:            easyData.name,
                         email:           easyData.studentEmail,
@@ -1212,10 +1365,11 @@
                         level:           easyData.grade,
                         curriculum:      easyData.curriculum,
                         learning_type:   easyData.learningType,
-                        notes:           `${typeLabel} application. Learning type: ${typeLabel}.${easyData.parentEmail ? ' Parent email: ' + easyData.parentEmail : ''}`,
+                        notes:           `${typeLabel} application. Learning type: ${typeLabel}.${buildParentNotes(easyData.parents)}`,
                         status:          'pending',
                         programme_name:  typeLabel,
-                        student_id:      studentId
+                        student_id:      studentId,
+                        parents:         easyData.parents
                     });
 
                     if (insertError) throw insertError;
@@ -1229,10 +1383,10 @@
                     extraDetails:    `Grade: ${easyData.grade} | Curriculum: ${easyData.curriculum}`
                 }).catch(e => console.warn(`[EmailJS] ${typeLabel} student email error:`, e));
 
-                if (easyData.parentEmail) {
+                for (const parent of easyData.parents) {
                     await sendApplicationEmails({
                         toName:          easyData.name,
-                        toEmail:         easyData.parentEmail,
+                        toEmail:         parent.email,
                         refNumber:       ref,
                         applicationType: `Student Application (${typeLabel})`,
                         extraDetails:    `Grade: ${easyData.grade} | Curriculum: ${easyData.curriculum}`,
