@@ -30,6 +30,61 @@
         .vac-group.open .vac-chevron { transform: rotate(90deg); }
         .vac-group-count { font-weight: 500; color: var(--ink-soft, #4a5674); margin-left: 6px; }
         .vac-item.vac-collapsed { display: none !important; }
+
+        /* ===== Teachers table: slim rows, expandable details, actions menu (scoped to .teachers-table) ===== */
+        .data-table.teachers-table { table-layout: fixed; min-width: 720px; }
+        .teachers-table th.t-c-name { width: 22%; }
+        .teachers-table th.t-c-email { width: 28%; }
+        .teachers-table th.t-c-status { width: 100px; }
+        .teachers-table th.t-c-agree { width: 150px; }
+        .teachers-table th.t-c-actions { width: 72px; text-align: right; }
+        .teachers-table td { padding: 10px 12px; }
+        .teachers-table td.t-ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .teachers-table td.table-actions { text-align: right; }
+        .teachers-table .t-row:hover td { background: rgba(10, 39, 79, 0.03); }
+        .teachers-table .t-row.expanded td { border-bottom-color: transparent; }
+        .t-toggle { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 4px 2px 0; border: none; background: none; font: inherit; font-weight: 600; color: var(--navy-900, #0a274f); text-align: left; cursor: pointer; border-radius: 6px; }
+        .t-toggle:hover .t-name { text-decoration: underline; }
+        .t-toggle:focus-visible, .t-menu button:focus-visible { outline: 2px solid var(--gold-500, #c9a13a); outline-offset: 2px; }
+        .t-chev { display: inline-block; flex: none; width: 14px; color: var(--gold-700, #8a6a1f); transition: transform 0.15s ease; }
+        .t-toggle[aria-expanded="true"] .t-chev { transform: rotate(90deg); }
+        .t-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .t-date { font-size: 11px; color: var(--ink-soft, #4a5674); margin-top: 2px; white-space: nowrap; }
+        .t-actions { display: inline-flex; }
+        .t-menu { position: fixed; z-index: 150; min-width: 200px; padding: 6px; background: #fff; border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 12px; box-shadow: 0 14px 40px rgba(7, 27, 58, 0.2); text-align: left; }
+        .t-menu[hidden] { display: none; }
+        .t-menu button { display: block; width: 100%; padding: 9px 12px; border: none; border-radius: 8px; background: none; font-size: 13.5px; font-weight: 600; color: var(--navy-900, #0a274f); text-align: left; cursor: pointer; }
+        .t-menu button:hover, .t-menu button:focus { background: var(--ivory, #f8f4ea); outline: none; }
+        .t-menu button:focus-visible { outline: 2px solid var(--gold-500, #c9a13a); outline-offset: -2px; }
+        .t-menu hr { border: 0; border-top: 1px solid var(--line, rgba(10,39,79,0.14)); margin: 6px 0; }
+        .t-menu button.t-danger { color: #b3423a; }
+        .t-menu button.t-danger:hover, .t-menu button.t-danger:focus { background: rgba(179, 66, 58, 0.1); }
+        .data-table.teachers-table tr.t-detail { display: none; }
+        .data-table.teachers-table tr.t-detail.open { display: table-row; }
+        .teachers-table .t-detail td { padding: 2px 12px 14px 32px; background: rgba(10, 39, 79, 0.025); white-space: normal; }
+        .t-dl { display: flex; flex-wrap: wrap; gap: 8px 36px; margin: 0; }
+        .t-dl > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .t-dl dt { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft, #4a5674); }
+        .t-dl dd { margin: 0; font-size: 13.5px; max-width: 520px; }
+        .t-dl > div.t-mobile-only { display: none; }
+        @media (max-width: 720px) {
+          .data-table.teachers-table { table-layout: auto; min-width: 0; }
+          .data-table.teachers-table tr.t-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 10px; padding: 2px 12px; margin-bottom: 12px; }
+          .data-table.teachers-table td { display: block; width: auto; min-width: 0; padding: 10px 0; border: none; text-align: left; }
+          .data-table.teachers-table td::before { display: none; }
+          .data-table.teachers-table td[data-label="Email"],
+          .data-table.teachers-table td[data-label="Subjects"],
+          .data-table.teachers-table td[data-label="Agreement"] { display: none; }
+          .data-table.teachers-table td.table-actions { display: flex; justify-content: flex-end; }
+          .data-table.teachers-table tr.t-row.expanded { margin-bottom: 0; border-bottom: none; border-radius: 12px 12px 0 0; }
+          .data-table.teachers-table tr.t-detail.open { display: block; margin-bottom: 12px; padding: 0 14px 6px; border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; }
+          .data-table.teachers-table tr.t-detail.open:last-child { margin-bottom: 0; }
+          .data-table.teachers-table tr.t-detail td { display: block; padding: 0; background: none; }
+          .t-dl { flex-direction: column; gap: 0; }
+          .t-dl > div, .t-dl > div.t-mobile-only { display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+          .t-dl > div:last-child { border-bottom: none; }
+          .t-dl dd { text-align: right; }
+        }
     </style>
 </head>
 <body>
@@ -131,8 +186,8 @@
 
     <div class="card">
       <div style="overflow-x:auto;">
-        <table class="data-table">
-          <thead><tr><th>Name</th><th>Email</th><th>WhatsApp</th><th>Subjects</th><th>Status</th><th>Agreement</th><th>Actions</th></tr></thead>
+        <table class="data-table teachers-table">
+          <thead><tr><th class="t-c-name">Name</th><th class="t-c-email">Email</th><th>Subjects</th><th class="t-c-status">Status</th><th class="t-c-agree">Agreement</th><th class="t-c-actions">Actions</th></tr></thead>
           <tbody id="teacherRows"></tbody>
         </table>
       </div>
@@ -457,38 +512,156 @@
     }
   }
 
+  // --- Teacher table: expandable rows + "..." actions menu ---------------
+  // Teachers whose detail row the admin has opened. Kept across re-renders.
+  const expandedTeachers = new Set();
+  let openTeacherMenu = null; // { btn, menu }
+
+  function closeTeacherMenu(returnFocus) {
+    if (!openTeacherMenu) return;
+    const { btn, menu } = openTeacherMenu;
+    openTeacherMenu = null;
+    menu.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+    if (returnFocus && document.body.contains(btn)) btn.focus();
+  }
+
+  function openTeacherMenuFor(btn, focusFirst) {
+    closeTeacherMenu(false);
+    const menu = btn.parentElement.querySelector('.t-menu');
+    if (!menu) return;
+    menu.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    // The menu is position:fixed so the table's scroll container cannot clip it.
+    const r = btn.getBoundingClientRect();
+    const mw = menu.offsetWidth, mh = menu.offsetHeight;
+    const left = Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8));
+    let top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    openTeacherMenu = { btn, menu };
+    if (focusFirst) menu.querySelector('[role="menuitem"]').focus({ preventScroll: true });
+  }
+
+  function setupTeacherTable() {
+    const tbody = document.getElementById('teacherRows');
+
+    tbody.addEventListener('click', (e) => {
+      const toggle = e.target.closest('.t-toggle');
+      if (toggle) {
+        const row = toggle.closest('tr.t-row');
+        const detail = document.getElementById(toggle.getAttribute('aria-controls'));
+        const open = !row.classList.contains('expanded');
+        row.classList.toggle('expanded', open);
+        if (detail) detail.classList.toggle('open', open);
+        toggle.setAttribute('aria-expanded', String(open));
+        if (open) expandedTeachers.add(row.dataset.tid); else expandedTeachers.delete(row.dataset.tid);
+        return;
+      }
+      const more = e.target.closest('.t-more');
+      if (more) {
+        if (openTeacherMenu && openTeacherMenu.btn === more) closeTeacherMenu(false);
+        else openTeacherMenuFor(more, false);
+        return;
+      }
+      // Picking a menu item: its own onclick runs first, then the menu closes.
+      if (e.target.closest('.t-menu [role="menuitem"]')) closeTeacherMenu(false);
+    });
+
+    tbody.addEventListener('keydown', (e) => {
+      const more = e.target.closest('.t-more');
+      if (more && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault();
+        openTeacherMenuFor(more, true);
+        return;
+      }
+      const menu = e.target.closest('.t-menu');
+      if (!menu) return;
+      const items = Array.from(menu.querySelectorAll('[role="menuitem"]'));
+      const idx = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); items[(idx + 1) % items.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); items[(idx - 1 + items.length) % items.length].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+      else if (e.key === 'Tab') { closeTeacherMenu(false); }
+    });
+
+    // Click outside, Escape, resize or scroll all close the menu.
+    document.addEventListener('click', (e) => {
+      if (openTeacherMenu && !e.target.closest('.t-menu') && !e.target.closest('.t-more')) closeTeacherMenu(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && openTeacherMenu) closeTeacherMenu(true);
+    });
+    window.addEventListener('resize', () => closeTeacherMenu(false));
+    window.addEventListener('scroll', () => closeTeacherMenu(false), true);
+  }
+
   async function renderTeachers() {
     const teachers = await getAllTeachers();
     const rows = document.getElementById('teacherRows');
     const empty = document.getElementById('teacherEmpty');
+    closeTeacherMenu(false);
     rows.innerHTML = '';
     if (teachers.length === 0) {
       empty.style.display = 'block';
       return;
     }
     empty.style.display = 'none';
-    teachers.forEach(t => {
-      const subjects = (t.subjects && t.subjects.length) ? t.subjects.join(', ') : '<span style="color:var(--ink-soft);">None assigned</span>';
+    teachers.forEach((t, i) => {
+      const subjectList = (t.subjects && t.subjects.length) ? t.subjects.join(', ') : '';
+      const subjects = subjectList ? escapeAttr(subjectList) : '<span style="color:var(--ink-soft);">None assigned</span>';
       const agreementCell = t.agreementSigned
-        ? `<span class="status-pill good">Signed</span><div style="font-size:11px;color:var(--ink-soft);margin-top:3px;">${new Date(t.agreementSignedAt).toLocaleDateString()}</div>`
+        ? `<span class="status-pill good">Signed</span><div class="t-date">${new Date(t.agreementSignedAt).toLocaleDateString()}</div>`
         : `<span class="status-pill bad">Not signed</span>`;
+      const isOpen = expandedTeachers.has(t.id);
+      const detailId = 'teacherDetail' + i;
+      const nameSafe = escapeAttr(t.name);
+      const emailSafe = escapeAttr(t.email);
+
       const tr = document.createElement('tr');
+      tr.className = 't-row' + (isOpen ? ' expanded' : '');
+      tr.dataset.tid = t.id;
       tr.innerHTML = `
-        <td data-label="Name">${t.name}</td>
-        <td data-label="Email">${t.email}</td>
-        <td data-label="WhatsApp">${t.phone || '-'}</td>
-        <td data-label="Subjects">${subjects}</td>
+        <td class="t-ell" data-label="Name">
+          <button type="button" class="t-toggle" aria-expanded="${isOpen}" aria-controls="${detailId}" title="Show or hide details">
+            <span class="t-chev" aria-hidden="true">&#9656;</span><span class="t-name">${nameSafe}</span>
+          </button>
+        </td>
+        <td class="t-ell" data-label="Email" title="${emailSafe}">${emailSafe}</td>
+        <td class="t-ell" data-label="Subjects" title="${escapeAttr(subjectList)}">${subjects}</td>
         <td data-label="Status"><span class="status-pill good">Active</span></td>
         <td data-label="Agreement">${agreementCell}</td>
         <td class="table-actions" data-label="Actions">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-outline btn-sm" onclick="resendCredentials('${t.id}')">Resend credentials</button>
-            <button class="btn btn-outline btn-sm" onclick="resetAndResend('${t.id}')">Reset & resend</button>
-            <button class="btn btn-outline btn-sm" onclick="openEditTeacherModal('${t.id}')">Edit</button>
-            <button class="btn btn-outline btn-sm icon-btn btn-danger-outline" onclick="removeTeacher('${t.id}')" title="Remove" aria-label="Remove"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button>
+          <div class="t-actions">
+            <button type="button" class="btn btn-outline btn-sm icon-btn t-more" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${nameSafe}" title="Actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+            <div class="t-menu" role="menu" hidden>
+              <button type="button" role="menuitem" onclick="openEditTeacherModal('${t.id}')">Edit</button>
+              <button type="button" role="menuitem" onclick="resendCredentials('${t.id}')">Resend credentials</button>
+              <button type="button" role="menuitem" onclick="resetAndResend('${t.id}')">Reset & resend</button>
+              <hr role="separator">
+              <button type="button" role="menuitem" class="t-danger" onclick="removeTeacher('${t.id}')">Delete</button>
+            </div>
           </div>
         </td>`;
+
+      // Collapsible detail row: WhatsApp + full subjects (and email/agreement on phones).
+      const detail = document.createElement('tr');
+      detail.id = detailId;
+      detail.className = 't-detail' + (isOpen ? ' open' : '');
+      detail.innerHTML = `
+        <td colspan="6">
+          <dl class="t-dl">
+            <div class="t-mobile-only"><dt>Email</dt><dd>${emailSafe}</dd></div>
+            <div><dt>WhatsApp</dt><dd>${escapeAttr(t.phone || '-')}</dd></div>
+            <div><dt>Subjects</dt><dd>${subjects}</dd></div>
+            <div class="t-mobile-only"><dt>Agreement</dt><dd>${agreementCell}</dd></div>
+          </dl>
+        </td>`;
+
       rows.appendChild(tr);
+      rows.appendChild(detail);
     });
   }
 
@@ -1058,6 +1231,7 @@
   window.onload = async function() {
     currentUser = await requireAdmin();
     if (!currentUser) return;
+    setupTeacherTable();
     await Promise.all([renderTeachers(), renderCertCourses(), renderJobApplications()]);
   };
 
