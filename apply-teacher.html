@@ -192,6 +192,17 @@
             box-shadow: 0 0 0 3px var(--gold-100);
         }
 
+        .emp-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 6px; }
+        .emp-card { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 16px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; transition: border-color .15s, background .15s; }
+        .emp-card:hover { border-color: var(--gold-500); }
+        .emp-card.selected { border-color: var(--gold-500); background: var(--gold-100); }
+        .emp-card:focus-within { outline: 2px solid var(--gold-500); outline-offset: 2px; }
+        .emp-card input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+        .emp-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--navy-900); color: #fff; margin-bottom: 4px; }
+        .emp-icon svg { width: 22px; height: 22px; }
+        .emp-title { font-weight: 700; color: var(--navy-900); }
+        .emp-sub { font-size: 12.5px; color: var(--ink-soft); }
+        @media (max-width: 480px) { .emp-options { grid-template-columns: 1fr; } }
         .help-text {
             font-size: 14px;
             color: var(--ink-soft);
@@ -627,6 +638,24 @@
                         </div>
                     </div>
                     <div class="form-group">
+                        <label id="employmentLabel">Type of position you are applying for*</label>
+                        <input type="hidden" id="employmentType" value="">
+                        <div class="emp-options" role="radiogroup" aria-labelledby="employmentLabel">
+                            <label class="emp-card">
+                                <input type="radio" name="employmentChoice" value="full-time" required>
+                                <span class="emp-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg></span>
+                                <span class="emp-title">Full-time</span>
+                                <span class="emp-sub">A full teaching load</span>
+                            </label>
+                            <label class="emp-card">
+                                <input type="radio" name="employmentChoice" value="part-time" required>
+                                <span class="emp-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span>
+                                <span class="emp-title">Part-time</span>
+                                <span class="emp-sub">A few classes or hours</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="form-group">
                         <label for="availStart">Available start date (optional)</label>
                         <input type="date" id="availStart">
                         <p class="help-text">Choose a date including the year.</p>
@@ -943,6 +972,7 @@
                     if (draft.secondReferenceVisible) document.getElementById('ref2-container').style.display = 'block';
                     currentStep = Math.max(1, Math.min(totalSteps, Number(draft.step) || 1));
                     updateStatementWordCount();
+                    syncEmploymentCards();
                     updateUI();
                     draftStatus.textContent = `Draft restored from this device${draft.savedAt ? ` (saved ${new Date(draft.savedAt).toLocaleString()})` : ''}.`;
                 } catch (error) {
@@ -952,6 +982,21 @@
                     isRestoringDraft = false;
                 }
             }
+
+            function syncEmploymentCards() {
+                const value = document.getElementById('employmentType').value;
+                applicationForm.querySelectorAll('input[name="employmentChoice"]').forEach(radio => {
+                    radio.checked = radio.value === value;
+                    radio.closest('.emp-card').classList.toggle('selected', radio.checked);
+                });
+            }
+            applicationForm.querySelectorAll('input[name="employmentChoice"]').forEach(radio => {
+                radio.addEventListener('change', () => {
+                    document.getElementById('employmentType').value = radio.value;
+                    syncEmploymentCards();
+                });
+            });
+            applicationForm.addEventListener('reset', () => setTimeout(syncEmploymentCards, 0));
 
             applicationForm.addEventListener('input', event => { clearFieldError(event); scheduleDraftSave(); });
             applicationForm.addEventListener('change', event => { clearFieldError(event); scheduleDraftSave(); });
@@ -967,6 +1012,7 @@
                     document.getElementById('ref2-container').querySelectorAll('input').forEach(input => input.value = '');
                     currentStep = 1;
                     updateStatementWordCount();
+                    syncEmploymentCards();
                     updateUI();
                     draftStatus.textContent = 'Saved draft cleared from this device.';
                 } catch (error) {
@@ -1131,7 +1177,7 @@
                 const mappings = [
                     { pattern: /available_start|availstart|available start|invalid input syntax for type date/, step: 3, field: 'availStart', label: 'Available start date' },
                     { pattern: /\bdob\b|date of birth/, step: 1, field: 'dob', label: 'Date of birth' },
-                    { pattern: /cert_course|course applying|certificate course|tsc_number/, step: 3, field: 'certCourseIds', label: 'Teaching position / TSC number' },
+                    { pattern: /cert_course|course applying|certificate course|tsc_number|employment_type/, step: 3, field: 'certCourseIds', label: 'Teaching position / TSC number' },
                     { pattern: /highest_qualification|institution|field_of_study|years_experience|qualifications/, step: 2, field: 'highestQual', label: 'Qualifications' },
                     { pattern: /cover_letter|personal statement/, step: 4, field: 'coverLetter', label: 'Personal statement' },
                     { pattern: /documents|storage|upload/, step: 5, field: 'fileCv', label: 'Documents' },
@@ -1239,6 +1285,7 @@
                 formData.courseNameText = Array.from(courseSel.selectedOptions).map(option => option.textContent).join(', ');
                 
                 formData.availableStart = getVal('availStart');
+                formData.employmentType = getVal('employmentType');
                 formData.teachingApproach = getVal('teachingPhilosophy');
                 formData.coverLetter = getVal('coverLetter');
 
@@ -1278,6 +1325,7 @@
                         <h4>Position</h4>
                         <div class="summary-row"><div class="summary-label">Subjects / curricula:</div><div class="summary-value">${formData.courseNameText}</div></div>
                         <div class="summary-row"><div class="summary-label">TSC Number:</div><div class="summary-value">${formData.tscNumber || 'Not provided'}</div></div>
+                        <div class="summary-row"><div class="summary-label">Job type:</div><div class="summary-value">${formData.employmentType === 'part-time' ? 'Part-time' : 'Full-time'}</div></div>
                         <div class="summary-row"><div class="summary-label">Start Date:</div><div class="summary-value">${formData.availableStart || 'Not specified'}</div></div>
                     </div>
                     <div class="summary-block">
@@ -1345,6 +1393,7 @@
                         cert_course_name: courseNames.join(', '),
                         curriculum: [...new Set(selectedCourses.map(item => item.curriculum).filter(Boolean))].join(', '),
                         tsc_number: formData.tscNumber || null,
+                        employment_type: formData.employmentType || null,
                         qualifications: formData.qualifications || '',
                         notes: formData.teachingApproach || '',
                         status: 'pending',
@@ -1371,7 +1420,7 @@
                         toEmail:         formData.email,
                         refNumber:       ref,
                         applicationType: 'Teacher Application',
-                        extraDetails:    `Positions: ${courseLabel} | Experience: ${formData.yearsExperience || 'N/A'} years`
+                        extraDetails:    `Positions: ${courseLabel} | Job type: ${formData.employmentType || 'N/A'} | Experience: ${formData.yearsExperience || 'N/A'} years`
                     }).catch(e => console.warn('[EmailJS] Teacher email error:', e));
 
                     hideUploadProgress();
