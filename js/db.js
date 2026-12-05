@@ -855,10 +855,12 @@ async function getCurriculumTermFees() {
   return (data || []).map(rowToCamel);
 }
 
-async function saveCurriculumTermFee(curriculumKey, keyStage, termFeeKes, depositPercent, lessonsPerTerm) {
+// term_fee_kes holds the ANNUAL fee (one amount for full-time and tuition students).
+// Each semester is half of it.
+async function saveCurriculumTermFee(curriculumKey, keyStage, annualFeeKes, depositPercent, lessonsPerTerm) {
   const { error } = await sb.from('curriculum_term_fees').upsert({
-    curriculum_key: curriculumKey, key_stage: keyStage, term_fee_kes: Number(termFeeKes) || 0,
-    deposit_percent: Number(depositPercent), lessons_per_term: lessonsPerTerm == null || lessonsPerTerm === '' ? null : Number(lessonsPerTerm),
+    curriculum_key: curriculumKey, key_stage: keyStage, term_fee_kes: Number(annualFeeKes) || 0,
+    deposit_percent: Number(depositPercent), lessons_per_term: lessonsPerTerm == null || lessonsPerTerm === '' ? 60 : Number(lessonsPerTerm),
     updated_at: new Date().toISOString()
   }, { onConflict: 'curriculum_key,key_stage' });
   return error ? { success: false, message: error.message } : { success: true };
@@ -892,12 +894,37 @@ async function getCurriculumTermFeeForApplication(application) {
   return fees.find(fee => fee.curriculumKey === curriculumKey && fee.keyStage === keyStage) || null;
 }
 
-async function getTuitionPrepaymentQuote(application) {
+function isSchoolSemesterEnded(academicYearStart, semester) {
+  const endDate = semester === 'fall' ? `${Number(academicYearStart) + 1}-01-31` : `${Number(academicYearStart) + 1}-06-30`;
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}` > endDate;
+}
+
+async function getTuitionPrepaymentQuote(application, semesterPackages = [], academicYearStart = null, semester = null) {
   const rate = await getCurriculumTermFeeForApplication(application);
   if (!rate) return { hasFee: false, message: 'The school has not set a fee for this curriculum and year yet.' };
-  if (!rate.lessonsPerTerm) return { hasFee: true, needsLessonCount: true, termFee: Number(rate.termFeeKes), lessonsPerTerm: null };
-  return { hasFee: true, termFee: Number(rate.termFeeKes), lessonsPerTerm: Number(rate.lessonsPerTerm),
-    fiveLessonAmount: Math.round(Number(rate.termFeeKes) * 5 / Number(rate.lessonsPerTerm)), rate };
+  // One annual fee for everyone; tuition students pay half per semester, in lesson packs.
+  const annualFee = Number(rate.termFeeKes) || 0;
+  const semesterFee = Math.round(annualFee / 2);
+  const lessonsPerTerm = Number(rate.lessonsPerTerm) || 60;
+  if (!Number.isInteger(lessonsPerTerm) || lessonsPerTerm < 5 || lessonsPerTerm % 5 !== 0) {
+    return { hasFee: true, needsLessonCount: true, annualFee, semesterFee, lessonsPerTerm, rate };
+  }
+  const totalPacks = lessonsPerTerm / 5;
+  const paidPackages = (semesterPackages || []).filter(item => item && item.status !== 'void');
+  const packagesPurchased = paidPackages.length;
+  const amountPaid = paidPackages.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const semesterBalance = Math.max(0, semesterFee - amountPaid);
+  const regularPackAmount = Math.floor(semesterFee / totalPacks);
+  const nextPackAmount = packagesPurchased >= totalPacks || semesterBalance <= 0 ? 0
+    : Math.min(semesterBalance, packagesPurchased === totalPacks - 1 ? semesterBalance : regularPackAmount);
+  return {
+    hasFee: annualFee > 0, annualFee, semesterFee, termFee: semesterFee, lessonsPerTerm, totalPacks,
+    packagesPurchased, amountPaid, semesterBalance, nextPackAmount, fiveLessonAmount: nextPackAmount,
+    capReached: packagesPurchased >= totalPacks || semesterBalance <= 0,
+    semesterEnded: academicYearStart != null && !!semester ? isSchoolSemesterEnded(academicYearStart, semester) : false, rate
+  };
 }
 
 // Deposit due = annual fee x deposit %, rounded to a whole shilling.
@@ -946,10 +973,11 @@ async function getDepositQuote(application) {
   const [programmes, fees, rate] = await Promise.all([getProgrammes(), getProgrammeFees(), getCurriculumTermFeeForApplication(application)]);
   const programme = matchProgrammeForApplication(application, programmes);
   if (rate) {
-    const termFee = Number(rate.termFeeKes) || 0;
-    const annualFee = termFee * 2;
+    // The saved amount is the annual fee; one semester is half of it.
+    const annualFee = Number(rate.termFeeKes) || 0;
+    const termFee = Math.round(annualFee / 2);
     const depositPercent = Number(rate.depositPercent);
-    return { programme, rate, termFee, hasFee: termFee > 0, annualFee, depositPercent,
+    return { programme, rate, termFee, hasFee: annualFee > 0, annualFee, depositPercent,
       depositAmount: calcDeposit(annualFee, depositPercent) };
   }
   const fee = programme ? fees.find(f => f.programmeId === programme.id) : null;
@@ -1084,13 +1112,31 @@ async function getTuitionLessonPackages(studentId, academicYearStart, semester) 
   return (data || []).map(rowToCamel);
 }
 
-async function addTuitionLessonPackage(studentId, academicYearStart, semester, amount) {
-  const { data, error } = await sb.from('tuition_lesson_packages').insert({
-    student_id: studentId, academic_year_start: Number(academicYearStart), semester, amount: Number(amount),
-    lessons_purchased: 5, lessons_remaining: 5, status: 'paid'
-  }).select().single();
+async function addTuitionLessonPackage(studentId, academicYearStart, semester) {
+  const { data, error } = await sb.rpc('record_tuition_lesson_package', {
+    p_student_id: studentId,
+    p_academic_year_start: Number(academicYearStart),
+    p_semester: semester
+  });
   if (error) return { success: false, message: error.message };
-  return { success: true, package: rowToCamel(data) };
+  const row = Array.isArray(data) ? data[0] : data;
+  return { success: true, package: row ? rowToCamel(row) : null };
+}
+
+async function getTuitionSemesterBalancePayment(studentId, academicYearStart, semester) {
+  const { data, error } = await sb.from('tuition_semester_balance_payments').select('*')
+    .eq('student_id', studentId).eq('academic_year_start', Number(academicYearStart)).eq('semester', semester).maybeSingle();
+  if (error) { console.error('getTuitionSemesterBalancePayment error:', error.message); return null; }
+  return data ? rowToCamel(data) : null;
+}
+
+async function setTuitionSemesterBalancePayment(studentId, academicYearStart, semester, amount) {
+  const { data, error } = await sb.from('tuition_semester_balance_payments').upsert({
+    student_id: studentId, academic_year_start: Number(academicYearStart), semester,
+    amount: Number(amount), paid_at: new Date().toISOString(), confirmed_by: (await getCurrentUser())?.id || null
+  }, { onConflict: 'student_id,academic_year_start,semester' }).select().single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, payment: rowToCamel(data) };
 }
 
 async function getMyAdmissionAccess(user) {
@@ -1105,10 +1151,18 @@ async function getMyAdmissionAccess(user) {
   const tuitionPackages = approved && tuition
     ? await getTuitionLessonPackages(user.id, semester.academicYearStart, semester.feeSemester)
     : [];
+  const [tuitionQuote, tuitionBalancePayment] = approved && tuition
+    ? await Promise.all([
+        getTuitionPrepaymentQuote(latest, tuitionPackages, semester.academicYearStart, semester.feeSemester),
+        getTuitionSemesterBalancePayment(user.id, semester.academicYearStart, semester.feeSemester)
+      ])
+    : [null, null];
   const lessonCreditsRemaining = tuitionPackages.reduce((sum, item) => sum + Number(item.lessonsRemaining || 0), 0);
-  const semesterPaymentPaid = approved && (tuition ? lessonCreditsRemaining > 0 : !!payment && payment.status === 'paid');
+  const semesterPaymentPaid = approved && (tuition
+    ? lessonCreditsRemaining > 0 || !!tuitionBalancePayment || !!tuitionQuote && tuitionQuote.semesterBalance <= 0
+    : !!payment && payment.status === 'paid');
   return {
-    latest, approved, semester, payment, tuition, tuitionPackages, lessonCreditsRemaining, semesterPaymentPaid,
-    unlocked: approved && semesterPaymentPaid
+    latest, approved, semester, payment, tuition, tuitionPackages, tuitionQuote, tuitionBalancePayment,
+    lessonCreditsRemaining, semesterPaymentPaid, unlocked: approved && semesterPaymentPaid
   };
 }

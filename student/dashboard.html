@@ -248,32 +248,61 @@
   async function renderSemesterPaymentNotice(app, access) {
     const box = document.getElementById('depositNotice');
     const semester = access.semester;
-    if (access.semesterPaymentPaid) {
-      const message = access.tuition
-        ? `✓ You have ${access.lessonCreditsRemaining} prepaid lesson${access.lessonCreditsRemaining === 1 ? '' : 's'} available for ${esc(app.programmeName || 'your course')}.`
-        : `✓ Your ${esc(getSemesterLabel(semester.academicYearStart, semester.feeSemester))} fee for <strong>${esc(app.programmeName || 'your programme')}</strong> has been confirmed.`;
+    const feeTerm = getSemesterLabel(semester.academicYearStart, semester.feeSemester);
+
+    // Keep the existing full-time confirmation path unchanged.
+    if (access.semesterPaymentPaid && !access.tuition) {
+      const message = `✓ Your ${esc(feeTerm)} fee for <strong>${esc(app.programmeName || 'your programme')}</strong> has been confirmed.`;
       box.innerHTML = `<div style="background:#eaf6ef;border:1px solid #b7dfc6;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">${message}</div>`;
       box.style.display = 'block';
       return;
     }
-    const [quote, pay] = await Promise.all([access.tuition ? getTuitionPrepaymentQuote(app) : getSemesterFeeQuote(app, semester.feeSemester, window.currentStudentId), getPaymentSettings()]);
-    const feeTerm = getSemesterLabel(semester.academicYearStart, semester.feeSemester);
+
+    const quote = access.tuition
+      ? (access.tuitionQuote || await getTuitionPrepaymentQuote(app, access.tuitionPackages, semester.academicYearStart, semester.feeSemester))
+      : await getSemesterFeeQuote(app, semester.feeSemester, window.currentStudentId);
     const programmeName = quote.programme ? quote.programme.name : (app.programmeName || 'your programme');
+
+    if (access.tuition && access.tuitionBalancePayment) {
+      box.innerHTML = `<div style="background:#eaf6ef;border:1px solid #b7dfc6;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">✓ The ${esc(feeTerm)} semester-end tuition balance is confirmed as paid.</div>`;
+      box.style.display = 'block';
+      return;
+    }
+    if (access.tuition && quote.semesterBalance <= 0) {
+      box.innerHTML = `<div style="background:#eaf6ef;border:1px solid #b7dfc6;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">✓ The ${esc(feeTerm)} tuition fee is fully paid. You have ${access.lessonCreditsRemaining} prepaid lesson${access.lessonCreditsRemaining === 1 ? '' : 's'} available.</div>`;
+      box.style.display = 'block';
+      return;
+    }
+    if (access.tuition && !quote.semesterEnded && quote.nextPackAmount <= 0) {
+      box.innerHTML = `<div style="background:#fff8df;border:1px solid #f1d98c;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">The 12-pack limit has been reached for ${esc(feeTerm)}. Any remaining semester balance of <strong>${kes(quote.semesterBalance)}</strong> is due at semester end.</div>`;
+      box.style.display = 'block';
+      return;
+    }
+
+    const pay = await getPaymentSettings();
     const amountHtml = access.tuition
-      ? (quote.hasFee && !quote.needsLessonCount
-        ? `<div style="display:flex;gap:28px;flex-wrap:wrap;margin:10px 0 14px;"><div><div style="font-size:12px;color:var(--ink-soft);">Fee per term</div><div style="font-size:16px;font-weight:600;">${kes(quote.termFee)}</div></div><div><div style="font-size:12px;color:var(--ink-soft);">Five lessons in advance</div><div style="font-family:'Fraunces',serif;font-size:26px;font-weight:600;color:#176b3a;">${kes(quote.fiveLessonAmount)}</div></div></div><p style="margin:0 0 14px;">Your first class is a free 30-minute lesson. This payment covers the following five lessons.</p>`
-        : `<p style="margin:10px 0 14px;">${quote.needsLessonCount ? 'The school is adding the number of lessons in this term before showing your five-lesson price. Please check back soon.' : (quote.message || 'The school has not set a fee for this curriculum and year yet.')}</p>`)
+      ? (quote.hasFee
+        ? `<div style="display:flex;gap:24px;flex-wrap:wrap;margin:10px 0 14px;">
+             <div><div style="font-size:12px;color:var(--ink-soft);">Annual tuition fee</div><div style="font-size:16px;font-weight:600;">${kes(quote.annualFee)}</div></div>
+             <div><div style="font-size:12px;color:var(--ink-soft);">${esc(feeTerm)} share</div><div style="font-size:16px;font-weight:600;">${kes(quote.semesterFee)}</div></div>
+             <div><div style="font-size:12px;color:var(--ink-soft);">${quote.semesterEnded ? 'Semester balance due' : `Pack ${quote.packagesPurchased + 1} of ${quote.totalPacks}`}</div><div style="font-family:'Fraunces',serif;font-size:26px;font-weight:600;color:#176b3a;">${kes(quote.semesterEnded ? quote.semesterBalance : quote.nextPackAmount)}</div></div>
+           </div>
+           <p style="margin:0 0 14px;">${quote.semesterEnded ? 'Please settle the remaining semester balance with the school.' : `Semester balance: ${kes(quote.semesterBalance)}. Each pack covers five lessons after your free first 30-minute class.`}</p>`
+        : `<p style="margin:10px 0 14px;">${quote.message || 'The school has not set an annual tuition fee for this curriculum and year yet.'}</p>`)
       : (quote.hasFee
         ? `<div style="display:flex;gap:28px;flex-wrap:wrap;margin:10px 0 14px;"><div><div style="font-size:12px;color:var(--ink-soft);">Annual programme fee</div><div style="font-size:16px;font-weight:600;">${kes(quote.annualFee)}</div></div><div><div style="font-size:12px;color:var(--ink-soft);">${esc(feeTerm)} fee due${quote.registrationFee ? ' (includes one-time KES 10,000 registration fee)' : ''}</div><div style="font-family:'Fraunces',serif;font-size:26px;font-weight:600;color:#176b3a;">${kes(quote.semesterAmount)}</div></div></div>`
         : `<p style="margin:10px 0 14px;">The school has not set an annual fee for this programme yet. Please contact the school to confirm the amount before paying.</p>`);
-    const paymentTitle = access.tuition ? 'Pay five lessons in advance' : `Pay your ${esc(feeTerm)} fee`;
+
+    const paymentTitle = access.tuition
+      ? (quote.semesterEnded ? 'Settle the semester balance' : `Pay pack ${quote.packagesPurchased + 1} of ${quote.totalPacks}`)
+      : `Pay your ${esc(feeTerm)} fee`;
     const payRows = [];
     if (pay.paybill) payRows.push(['M-Pesa Paybill (business no.)', pay.paybill]);
     if (pay.accountNumber) payRows.push(['Account number', pay.accountNumber]);
     if (pay.bankName) payRows.push(['Bank', pay.bankName]);
     if (pay.accountName) payRows.push(['Account name', pay.accountName]);
     const paypalEmail = pay.paypalEmail || DEFAULT_PAYPAL_EMAIL;
-    const paymentDescription = access.tuition ? 'five tuition lessons' : `${feeTerm} fee`;
+    const paymentDescription = access.tuition ? (quote.semesterEnded ? 'tuition semester balance' : 'five tuition lessons') : `${feeTerm} fee`;
     const waText = `Hello CKH, I have paid for my ${paymentDescription}. My application reference is ${app.id}. I will share my payment confirmation here.`;
     const emailBody = `Hello CKH Admissions,
 
@@ -283,7 +312,7 @@ Name: ${app.name || ''}`;
     box.innerHTML = `
       <div style="background:#eff9f1;border:1px solid #9bcba8;border-radius:12px;padding:18px 20px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><span aria-label="M-Pesa" style="background:#168a50;color:white;font-weight:800;font-size:12px;letter-spacing:.5px;padding:6px 9px;border-radius:5px;">M-PESA</span><span style="font-family:'Fraunces',serif;font-size:19px;font-weight:600;">${paymentTitle}</span></div>
-        <div>Your admission to <strong>${esc(programmeName)}</strong> (ref. <strong>${esc(app.id)}</strong>) is approved. ${access.tuition ? 'Pay for five lessons below. Your lesson access is restored as soon as the school confirms the payment.' : 'Pay the semester fee below. Your portal unlocks after the school verifies payment.'}</div>
+        <div>Your admission to <strong>${esc(programmeName)}</strong> (ref. <strong>${esc(app.id)}</strong>) is approved. ${access.tuition ? (quote.semesterEnded ? 'Pay the remaining semester balance below. The school will confirm the payment.' : 'Pay for the next five-lesson pack below. Lesson access is restored as soon as the school confirms payment.') : 'Pay the semester fee below. Your portal unlocks after the school verifies payment.'}</div>
         ${amountHtml}
         <div style="background:#fff;border:1px solid #b7dfc6;border-radius:10px;padding:12px 14px;"><div style="font-weight:600;margin-bottom:8px;">Pay by M-Pesa or direct bank transfer</div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 18px;">
@@ -292,8 +321,8 @@ Name: ${app.name || ''}`;
           ${paypalEmail ? `<div style="margin-top:12px;padding-top:12px;border-top:1px dashed #b7dfc6;"><div style="font-weight:600;margin-bottom:8px;">Or pay by PayPal</div><div style="font-size:12px;color:var(--ink-soft);">PayPal email</div><div style="font-size:15px;font-weight:600;letter-spacing:.3px;word-break:break-all;">${esc(paypalEmail)} <button type="button" class="btn btn-outline btn-sm" style="margin-left:8px;padding:4px 8px;" onclick="copyPaypalEmail()">Copy</button></div><div style="margin-top:6px;font-size:12.5px;color:var(--ink-soft);">Put your application reference ${esc(app.id)} and semester in the PayPal note, then send confirmation to the school.</div></div>` : ''}
           ${pay.notes ? `<div style="margin-top:10px;font-size:12.5px;color:var(--ink-soft);">${esc(pay.notes)}</div>` : ''}
         </div>
-        <p style="margin:12px 0 8px;">After paying, send your payment confirmation to the school. The admin will verify it and mark this semester as paid.</p>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" href="https://wa.me/254791197950?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">Send reference on WhatsApp</a><a class="btn btn-outline btn-sm" href="mailto:admissions@ckhinternationalschool.com?subject=${encodeURIComponent(`Deposit payment ${app.id}`)}&body=${encodeURIComponent(emailBody)}">Email the school</a></div>
+        <p style="margin:12px 0 8px;">After paying, send your payment confirmation to the school. The admin will verify it and mark this payment as received.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" href="https://wa.me/254791197950?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">Send reference on WhatsApp</a><a class="btn btn-outline btn-sm" href="mailto:admissions@ckhinternationalschool.com?subject=${encodeURIComponent(`${access.tuition ? 'Tuition payment' : 'Deposit payment'} ${app.id}`)}&body=${encodeURIComponent(emailBody)}">Email the school</a></div>
       </div>`;
     box.style.display = 'block';
   }
