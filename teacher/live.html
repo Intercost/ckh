@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/recorder.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
 
   <style>
@@ -277,6 +278,40 @@
       font-size: 14px;
     }
     .empty-state .es-icon { font-size: 2.5rem; margin-bottom: 10px; }
+    /* ── Class recording UI ── */
+    #recBar {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+      z-index: 950; display: none; align-items: center; gap: 12px;
+      max-width: calc(100vw - 24px); padding: 10px 14px 10px 16px;
+      border-radius: 999px; background: var(--navy-900, #0a274f); color: #fff;
+      font-size: 13px; font-weight: 600; box-shadow: 0 8px 28px rgba(0,0,0,0.28);
+    }
+    #recBar.warn { background: #92400e; }
+    #recBar .rec-dot { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; flex-shrink: 0; animation: pulse 1.5s infinite; }
+    #recBar button {
+      background: #fff; color: var(--navy-900, #0a274f); border: none; border-radius: 999px;
+      padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit; white-space: nowrap;
+    }
+    .rec-steps { margin: 0 0 14px; padding-left: 20px; font-size: 14px; line-height: 1.65; color: var(--ink, #14213d); }
+    .rec-note { font-size: 12px; color: var(--ink-soft, #4a5674); margin: 0; line-height: 1.5; }
+    .rec-error {
+      display: none; background: #fee2e2; color: #b91c1c; padding: 10px 14px;
+      border-radius: 8px; font-size: 13px; margin-bottom: 12px; line-height: 1.5;
+    }
+    #recLost {
+      position: fixed; inset: 0; z-index: 1000; display: none;
+      align-items: center; justify-content: center; padding: 1.5rem;
+      background: rgba(127, 29, 29, 0.94); color: #fff; text-align: center;
+    }
+    #recLost .rl-box { max-width: 460px; }
+    #recLost h2 { font-family: 'Fraunces', serif; font-size: 1.7rem; margin: 0 0 10px; }
+    #recLost p { font-size: 15px; line-height: 1.6; margin: 0 0 18px; }
+    #recLost .rl-btn {
+      background: #fff; color: #7f1d1d; border: none; border-radius: 10px;
+      padding: 12px 22px; font-size: 15px; font-weight: 800; cursor: pointer; font-family: inherit;
+    }
+    #recLost .rl-link { display: block; margin: 14px auto 0; background: none; border: none; color: #fecaca; font-size: 13px; text-decoration: underline; cursor: pointer; font-family: inherit; }
+    #reshareError { display: none; background: #fff; color: #b91c1c; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-top: 14px; }
   </style>
 </head>
 <body>
@@ -399,6 +434,40 @@
       <p style="color:var(--ink-soft);font-size:14px;">Loading your classes…</p>
     </div>
   </main>
+</div>
+
+<!-- ── Recording status bar ── -->
+<div id="recBar" role="status"></div>
+
+<!-- ── Start-recording modal ── -->
+<div class="modal-backdrop" id="recModal">
+  <div class="modal-box">
+    <h2>🎥 Start recording</h2>
+    <p id="recModalTitle" style="margin:0 0 12px;font-weight:700;font-size:14px;"></p>
+    <div id="recError" class="rec-error"></div>
+    <ol class="rec-steps">
+      <li>Your class has opened in a new tab. Keep that tab open.</li>
+      <li>Click <strong>Start recording</strong> below.</li>
+      <li>In the box that appears choose <strong>Chrome Tab</strong>, select the class tab, and tick <strong>Also share tab audio</strong>.</li>
+      <li>Allow the microphone if asked. Students can join as soon as recording starts.</li>
+    </ol>
+    <p class="rec-note">Classes are recorded for safeguarding and quality. Recordings are visible to school administrators only and are deleted automatically. Use Chrome or Edge on a laptop or desktop, and keep this page open while you teach.</p>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeRecModal()">Not now</button>
+      <button class="btn-save" id="recStartBtn" onclick="beginRecording()">Start recording</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Share stopped overlay ── -->
+<div id="recLost">
+  <div class="rl-box">
+    <h2>Recording stopped</h2>
+    <p>Please share the class tab again so the lesson keeps being recorded. Students may still be in your class.</p>
+    <button class="rl-btn" id="reshareBtn" onclick="reshareRecording()">Share again</button>
+    <div id="reshareError"></div>
+    <button class="rl-link" onclick="stopRecording()">The class has finished - end recording</button>
+  </div>
 </div>
 
 <!-- ── Schedule Modal ── -->
@@ -567,7 +636,7 @@
     return 'upcoming';
   }
 
-  async function startClass(id, jitsiUrl) {
+  async function _startClassOld_unused(id, jitsiUrl) {  // replaced by the recording flow below
     // Mark class as started in DB so students' Join button activates
     const { error } = await sb
       .from('virtual_classes')
@@ -578,6 +647,198 @@
     window.open(jitsiUrl, '_blank');
     await loadClasses(); // refresh to show Rejoin button
   }
+
+  // ───────────────── Class recording (browser based) ─────────────────
+  // Flow: Start Class opens the class tab, then asks the teacher to share
+  // that tab. The class only opens to students (started_at) once recording
+  // has actually begun, so no recording = no Join button for students.
+  let activeRec = null;     // the CKHRecorder instance for this page
+  const REC_CAP_MINUTES = 5;        // storage is limited: record only the first 5 minutes of a class
+  const cappedClassIds = new Set(); // classes whose recording has finished (no 'not recorded' nag)
+  let recModalCtx = null;   // which class the modal is about
+  const _pageTitle = document.title;
+
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const $ = id => document.getElementById(id);
+
+  function findClass(id) {
+    return (window._classes || []).find(c => String(c.id) === String(id));
+  }
+
+  function startClass(id, jitsiUrl) {
+    const cls = findClass(id) || {};
+    window.open(jitsiUrl, '_blank');   // must happen directly inside the click
+    openRecModal({ classId: id, title: cls.title, markStarted: true, durationMins: cls.duration_minutes });
+  }
+
+  function rejoinClass(id, jitsiUrl) {
+    const cls = findClass(id) || {};
+    window.open(jitsiUrl, '_blank');
+    const recordingThis = activeRec && !activeRec.finished && activeRec.classId === String(id);
+    if (!recordingThis) {
+      openRecModal({ classId: id, title: cls.title, markStarted: !cls.started_at, durationMins: cls.duration_minutes });
+    }
+  }
+
+  // Used by the amber "live but not recorded" bar (the class tab is already open).
+  function resumeRecordingFor(id) {
+    const cls = findClass(id) || {};
+    openRecModal({ classId: id, title: cls.title, markStarted: !cls.started_at, durationMins: cls.duration_minutes });
+  }
+
+  function openRecModal(ctx) {
+    recModalCtx = ctx;
+    $('recModalTitle').textContent = ctx.title || 'Live class';
+    const err = $('recError');
+    err.style.display = 'none';
+    if (typeof CKHRecorder === 'undefined' || !CKHRecorder.supported()) {
+      err.textContent = 'This browser cannot record a class. Please use Chrome or Edge on a laptop or desktop.';
+      err.style.display = 'block';
+    }
+    const btn = $('recStartBtn');
+    btn.disabled = false;
+    btn.textContent = 'Start recording';
+    $('recModal').classList.add('open');
+  }
+
+  function closeRecModal() {
+    $('recModal').classList.remove('open');
+  }
+
+  async function beginRecording() {
+    const ctx = recModalCtx;
+    if (!ctx) return;
+    const btn = $('recStartBtn');
+    const err = $('recError');
+    err.style.display = 'none';
+    btn.disabled = true;
+    btn.textContent = 'Choose the class tab…';
+    try {
+      if (activeRec && !activeRec.finished) { await activeRec.stop('switched_class'); }
+      const rec = new CKHRecorder({
+        sb,
+        classId: ctx.classId,
+        maxMinutes: REC_CAP_MINUTES,
+        partMs: (REC_CAP_MINUTES + 1) * 60 * 1000,   // one single part, flushed when the cap is reached
+        onStatus: renderRecBar,
+        onShareLost: onShareLost,
+        onEnded: onRecEnded,
+      });
+      await rec.start();
+      activeRec = rec;
+
+      if (ctx.markStarted) {
+        const { error } = await sb.from('virtual_classes')
+          .update({ started_at: new Date().toISOString() }).eq('id', ctx.classId);
+        if (error) throw new Error('Recording is running, but the class could not be opened to students: ' + error.message);
+      }
+      closeRecModal();
+      renderRecBar();
+      await loadClasses();
+    } catch (e) {
+      err.textContent = e.message || 'Could not start recording.';
+      err.style.display = 'block';
+      btn.disabled = false;
+      btn.textContent = 'Start recording';
+    }
+  }
+
+  function onShareLost() {
+    $('recLost').style.display = 'flex';
+    document.title = '⚠ Recording stopped - CKH';
+    $('reshareError').style.display = 'none';
+    renderRecBar();
+  }
+
+  async function reshareRecording() {
+    if (!activeRec) return;
+    const btn = $('reshareBtn');
+    const err = $('reshareError');
+    err.style.display = 'none';
+    btn.disabled = true;
+    try {
+      await activeRec.resume();
+      $('recLost').style.display = 'none';
+      document.title = _pageTitle;
+      renderRecBar();
+    } catch (e) {
+      err.textContent = e.message || 'Could not resume recording.';
+      err.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function stopRecording() {
+    if (!activeRec) return;
+    if (!confirm('Stop recording? Only do this when the class has finished.')) return;
+    const rec = activeRec;
+    $('recLost').style.display = 'none';
+    document.title = _pageTitle;
+    await rec.stop('ended');
+    activeRec = null;
+    renderRecBar();
+  }
+
+  function onRecEnded() {
+    // Recording finished by itself (time cap reached) or was stopped.
+    if (activeRec) cappedClassIds.add(String(activeRec.classId));
+    activeRec = null;
+    $('recLost').style.display = 'none';
+    document.title = _pageTitle;
+    renderRecBar();
+  }
+
+  function fmtClock(total) {
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const mm = String(m).padStart(2, '0');
+    const ss = String(s).padStart(2, '0');
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+
+  // A class that is live right now but has no running recording on this page.
+  function liveUnrecordedClass() {
+    const mine = activeRec && !activeRec.finished ? activeRec.classId : null;
+    return (window._classes || []).find(c =>
+      classStatus(c.scheduled_at, c.duration_minutes, c.started_at) === 'live' &&
+      !cappedClassIds.has(String(c.id)) &&
+      !(activeRec && activeRec.running && mine === String(c.id)));
+  }
+
+  function renderRecBar() {
+    const bar = $('recBar');
+    if (!bar) return;
+    if (activeRec && activeRec.running) {
+      const failed = activeRec.failed ? ` · ⚠ ${activeRec.failed} part(s) failed to upload` : '';
+      bar.className = '';
+      bar.innerHTML = `<span class="rec-dot"></span><span>Recording · ${fmtClock(activeRec.elapsedSeconds)} · ${activeRec.uploaded} saved${failed}</span>` +
+        `<button onclick="stopRecording()">Stop recording</button>`;
+      bar.style.display = 'flex';
+      return;
+    }
+    const c = liveUnrecordedClass();
+    if (c && !$('recModal').classList.contains('open')) {
+      bar.className = 'warn';
+      bar.innerHTML = `<span>⚠ “${esc(c.title)}” is live but not being recorded</span>` +
+        `<button onclick="resumeRecordingFor('${esc(c.id)}')">Start recording</button>`;
+      bar.style.display = 'flex';
+      return;
+    }
+    bar.style.display = 'none';
+  }
+  setInterval(renderRecBar, 1000);
+
+  // Warn before the teacher closes the page while recording, and log it if they do.
+  window.addEventListener('beforeunload', e => {
+    if (activeRec && activeRec.running) { e.preventDefault(); e.returnValue = ''; }
+  });
+  window.addEventListener('pagehide', () => {
+    if (activeRec && activeRec.running) activeRec.notifyPageClosed();
+  });
+  // ───────────────── end recording ─────────────────
 
   async function loadClasses() {
     const container = document.getElementById('classesList');
@@ -599,6 +860,7 @@
     }
 
     const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    window._classes = data;   // used by the recording status bar
 
     container.innerHTML = data.map(cls => {
       const dt       = new Date(cls.scheduled_at);
@@ -620,7 +882,7 @@
         statusBadge = `<span class="badge-live"><span class="live-dot"></span> LIVE NOW</span>`;
         // Teacher already started — show Rejoin
         actionBtn = `<button class="btn-start" style="background:#16a34a;"
-          onclick="window.open('${jitsiUrl}', '_blank')">
+          onclick="rejoinClass('${cls.id}', '${jitsiUrl}')">
           📹 Rejoin Class
         </button>`;
 
