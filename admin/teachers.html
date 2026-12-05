@@ -22,7 +22,15 @@
     #docViewerBox.doc-viewer-expanded #docViewerImg { flex:1; max-height:none; min-height:0; }
     #docViewerBox.doc-viewer-expanded #docViewerDownload { flex:1; overflow:auto; }
     #docViewerModal.doc-viewer-fullscreen { padding:12px; }
-  </style>
+        /* Collapsible curriculum groups (Open vacancies / Subjects & open vacancies) */
+        .vac-group td { background: var(--ivory-100, #f3eee0); font-weight: 700; color: var(--navy-900, #0a274f); padding: 12px 16px; cursor: pointer; user-select: none; }
+        .vac-group:hover td { filter: brightness(0.97); }
+        .vac-group:focus-visible { outline: 2px solid var(--gold-500, #c9a13a); outline-offset: -2px; }
+        .vac-chevron { display: inline-block; width: 18px; transition: transform 0.15s ease; }
+        .vac-group.open .vac-chevron { transform: rotate(90deg); }
+        .vac-group-count { font-weight: 500; color: var(--ink-soft, #4a5674); margin-left: 6px; }
+        .vac-item.vac-collapsed { display: none !important; }
+    </style>
 </head>
 <body>
 
@@ -661,18 +669,77 @@
       return;
     }
     empty.style.display = 'none';
-    rows.innerHTML = courses.map(c => `
-      <tr>
-        <td data-label="Course">${c.name}</td>
-        <td data-label="Curriculum">${c.curriculum || '-'}</td>
+    rows.innerHTML = '';
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const groups = new Map();
+    courses.forEach(c => {
+      const curriculum = c.curriculum || 'Other';
+      if (!groups.has(curriculum)) groups.set(curriculum, []);
+      groups.get(curriculum).push(c);
+    });
+    groups.forEach((items, curriculum) => {
+      const itemRows = items.slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map(c => {
+        const row = document.createElement('tr');
+        row.className = 'vac-item';
+        row.innerHTML = `
+        <td data-label="Course">${esc(c.name)}</td>
+        <td data-label="Curriculum">${esc(c.curriculum || '-')}</td>
         <td data-label="Open to applicants"><span class="status-pill ${c.status === 'closed' ? 'bad' : 'good'}">${c.status === 'closed' ? 'Hidden' : 'Open'}</span></td>
         <td class="table-actions" data-label="Actions">
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-outline btn-sm icon-btn" onclick="openCertCourseModal('${c.id}')" title="Edit" aria-label="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
             <button class="btn btn-outline btn-sm icon-btn btn-danger-outline" onclick="removeCertCourse('${c.id}')" title="Remove" aria-label="Remove"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button>
           </div>
-        </td>
-      </tr>`).join('');
+        </td>`;
+        return row;
+      });
+      buildCollapsibleGroup(rows, curriculum, itemRows, 4);
+    });
+  }
+
+  // Curriculum groups the admin has expanded. Kept across re-renders so editing a row does not collapse them.
+  const expandedVacancyGroups = new Set();
+
+  // Adds a clickable curriculum header row followed by its item rows. Groups start collapsed.
+  function buildCollapsibleGroup(tbody, curriculum, itemRows, colspan) {
+    const header = document.createElement('tr');
+    header.className = 'vac-group';
+    header.tabIndex = 0;
+    header.setAttribute('role', 'button');
+
+    const cell = document.createElement('td');
+    cell.colSpan = colspan;
+    const chevron = document.createElement('span');
+    chevron.className = 'vac-chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.textContent = '\u25B8';
+    const name = document.createElement('span');
+    name.textContent = curriculum;
+    const count = document.createElement('span');
+    count.className = 'vac-group-count';
+    count.textContent = '\u00B7 ' + itemRows.length + ' subject' + (itemRows.length === 1 ? '' : 's');
+    cell.append(chevron, name, count);
+    header.appendChild(cell);
+    tbody.appendChild(header);
+
+    const applyState = () => {
+      const open = expandedVacancyGroups.has(curriculum);
+      header.classList.toggle('open', open);
+      header.setAttribute('aria-expanded', String(open));
+      itemRows.forEach(r => r.classList.toggle('vac-collapsed', !open));
+    };
+    const toggle = () => {
+      if (expandedVacancyGroups.has(curriculum)) expandedVacancyGroups.delete(curriculum);
+      else expandedVacancyGroups.add(curriculum);
+      applyState();
+    };
+    header.addEventListener('click', toggle);
+    header.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+    });
+
+    itemRows.forEach(r => tbody.appendChild(r));
+    applyState();
   }
 
   async function openCertCourseModal(courseId) {
