@@ -60,6 +60,23 @@ function escapeHtml(value) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
+
+// Small toast for action feedback (bookings, cancellations, etc.). Pinned
+// bottom-right on desktop and bottom-centre on phones (see .ckh-toast in
+// styles.css), auto-dismisses after ~4s, announced via aria-live.
+function showPortalToast(message, type) {
+  if (!message) return;
+  const el = document.createElement('div');
+  el.className = `ckh-toast ckh-toast-${type === 'error' ? 'error' : 'success'}`;
+  el.setAttribute('role', 'status');
+  el.textContent = message;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => {
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), 350);
+  }, 4000);
+}
 function snakeToCamel(s) {
   return s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
 }
@@ -234,6 +251,28 @@ async function getCurrentUser() {
 }
 
 const PORTAL_NOTIFICATION_SEEN_KEY = 'ckh-portal-notifications-seen';
+const TUITION_DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function tuitionBookingWhen(booking) {
+  const day = TUITION_DAY_NAMES[Number(booking.dayOfWeek) - 1] || '';
+  const time = String(booking.startTime || '').slice(0, 5);
+  return `${day} ${time}`.trim();
+}
+
+// Booking notifications are computed on the fly from tuition_bookings (there
+// is no notifications table, and no email is sent for bookings - EmailJS is
+// only wired to applications). RLS already limits each side to its own rows:
+// teachers see bookings where teacher_id = them, students where student_id =
+// them. Booked slots stay listed for the whole term until the bell is opened;
+// cancellations only show for 14 days (updated_at is set on cancel, with
+// created_at as fallback for rows cancelled before that column existed).
+const BOOKING_NOTIFY_CANCEL_WINDOW_MS = 14 * 86400000;
+const BOOKING_NOTIFY_MAX = 12;
+
+function recentBookingCancellation(booking) {
+  const at = new Date(booking.updatedAt || booking.createdAt || 0).getTime();
+  return at >= Date.now() - BOOKING_NOTIFY_CANCEL_WINDOW_MS;
+}
 
 async function getPortalNotificationItems(user) {
   const items = [];
@@ -277,6 +316,30 @@ async function getPortalNotificationItems(user) {
         && String(a.email || '').toLowerCase() === String(user.email || '').toLowerCase());
       mine.forEach(a => add(`teacher-info-needed-${a.id}`, `${a.id}: the school needs more information`, a.adminNote || 'Open Job Vacancies to see what is needed and reply.', 'vacancies.html'));
     } catch (_) { /* teacher_applications unavailable */ }
+    // Tuition bookings on this teacher's slots.
+    try {
+      const term = getCurrentSchoolSemester();
+      const termBookings = (await getDB('tuition_bookings')).filter(b =>
+        Number(b.academicYearStart) === term.academicYearStart && b.semester === term.semester);
+      const relevant = termBookings.filter(b =>
+        b.status === 'booked' || (b.status === 'cancelled' && recentBookingCancellation(b))
+      ).slice(0, BOOKING_NOTIFY_MAX);
+      if (relevant.length) {
+        const studentIds = [...new Set(relevant.map(b => b.studentId).filter(Boolean))];
+        const { data: studentRows } = await sb.from('profiles').select('id,name').in('id', studentIds);
+        const studentName = id => { const s = (studentRows || []).find(x => x.id === id); return s ? s.name : 'A student'; };
+        const courseName = id => { const c = courses.find(x => x.id === id); return c ? c.name : 'tuition lesson'; };
+        relevant.forEach(b => {
+          const when = tuitionBookingWhen(b);
+          const course = courseName(b.courseId);
+          if (b.status === 'booked') {
+            add(`booking-new-${b.id}`, `New tuition booking: ${studentName(b.studentId)}, ${when}${b.isDemo ? ' (free demo)' : ''}`, course, 'timetable.html');
+          } else {
+            add(`booking-cancelled-${b.id}`, `Booking cancelled: ${studentName(b.studentId)}, ${when}`, course, 'timetable.html');
+          }
+        });
+      }
+    } catch (_) { /* tuition_bookings unavailable */ }
   } else if (user.role === 'student') {
     const access = await getMyAdmissionAccess(user);
     if (access.approved && !access.unlocked) {
@@ -284,6 +347,30 @@ async function getPortalNotificationItems(user) {
     } else if (access.tuition && access.lessonCreditsRemaining > 0) {
       add('tuition-credit', `${access.lessonCreditsRemaining} prepaid lesson${access.lessonCreditsRemaining === 1 ? '' : 's'} remain`, 'Book a tuition lesson from your timetable.', 'timetable.html');
     }
+    // The student's own tuition bookings (confirmations + recent cancellations).
+    try {
+      const term = access.semester;
+      const bookingRows = (await getDB('tuition_bookings')).filter(b =>
+        b.studentId === user.id
+        && Number(b.academicYearStart) === term.academicYearStart
+        && b.semester === term.semester);
+      const relevant = bookingRows.filter(b =>
+        b.status === 'booked' || (b.status === 'cancelled' && recentBookingCancellation(b))
+      ).slice(0, BOOKING_NOTIFY_MAX);
+      if (relevant.length) {
+        const courseRows = await getDB(DB_KEYS.COURSES);
+        const courseName = id => { const c = courseRows.find(x => x.id === id); return c ? c.name : 'tuition lesson'; };
+        relevant.forEach(b => {
+          const when = tuitionBookingWhen(b);
+          const course = courseName(b.courseId);
+          if (b.status === 'booked') {
+            add(`my-booking-${b.id}`, `Booking confirmed: ${when}${b.isDemo ? ' (free demo)' : ''}`, course, 'timetable.html');
+          } else {
+            add(`my-booking-cancelled-${b.id}`, `Booking cancelled: ${when}`, course, 'timetable.html');
+          }
+        });
+      }
+    } catch (_) { /* tuition_bookings unavailable */ }
     const announcements = await getDB(DB_KEYS.ANNOUNCEMENTS);
     const recent = announcements.filter(item => { const date = new Date(item.date || item.createdAt || 0).getTime(); return date && Date.now() - date < 7 * 86400000; });
     if (recent.length) add('announcements-recent', `${recent.length} recent school announcement${recent.length === 1 ? '' : 's'}`, 'Open your communication page.', 'communication.html');
@@ -1274,6 +1361,21 @@ async function adminMarkTeacherApplicationRepliedSeen(applicationId) {
   return { success: !error };
 }
 
+// Admin "Recommend" action: stamps recommended_at / recommended_by /
+// on the application (migration_40; the admin's note is deliberately NOT stored, because applicants can read their own row). Does NOT change the
+// application status. RLS already restricts updates on teacher_applications
+// to admins (teacher_apps_admin_all), so this cannot be run by applicants.
+async function markTeacherApplicationRecommended(applicationId, note, admin) {
+  const { error } = await sb.from('teacher_applications')
+    .update({
+      recommended_at: new Date().toISOString(),
+      recommended_by: admin && admin.id ? admin.id : null
+    })
+    .eq('id', applicationId);
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
 // Shared timestamp formatting for application lists: viewer's local time,
 // 24-hour clock, year only when it is not the current year.
 // e.g. "6 Dec 2026, 17:00" or "6 Dec, 17:00".
@@ -1869,7 +1971,7 @@ async function getStudentBookedTuitionSlots(academicYearStart, semester) {
 
 async function cancelTuitionBooking(bookingId) {
   const { error } = await sb.from('tuition_bookings')
-    .update({ status: 'cancelled' })
+    .update({ status: 'cancelled', updated_at: new Date().toISOString() })
     .eq('id', bookingId);
   if (error) return { success: false, message: error.message };
   return { success: true };

@@ -165,6 +165,15 @@
             </select>
           </div>
           <div class="field">
+            <label for="materialCategory">Category</label>
+            <select id="materialCategory">
+              <option value="other">Other</option>
+              <option value="textbook">Textbook</option>
+              <option value="study_guide">Study guide</option>
+              <option value="notes">Notes</option>
+            </select>
+          </div>
+          <div class="field">
             <label for="materialFile">Choose file</label>
             <input id="materialFile" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.jpg,.jpeg,.png,.mp4,.mov" required>
             <small style="color:var(--ink-soft);">Maximum file size: 50 MB.</small>
@@ -239,7 +248,7 @@
         if (material.path) {
           fileLink = `<button class="doc-view-btn" data-p="${escapeHtml(material.path)}" data-n="${escapeHtml(material.fileName || 'file')}" onclick="viewCourseMaterial(this)">View ${escapeHtml(material.fileName || 'file')}</button>`;
         }
-        return `<div class="list-row"><div><div class="t">${escapeHtml(material.title)}</div><div class="d">${escapeHtml(material.type)}</div>${fileLink ? `<div class="d">${fileLink}</div>` : ''}</div></div>`;
+        return `<div class="list-row"><div><div class="t">${escapeHtml(material.title)}</div><div class="d">${escapeHtml(material.type)}${material.category && material.category !== 'other' ? ' · ' + escapeHtml(material.category) : ''}</div>${fileLink ? `<div class="d">${fileLink}</div>` : ''}</div></div>`;
       }));
       const card = document.createElement('div');
       card.className = 'card';
@@ -327,6 +336,7 @@
     const material = {
       title,
       type,
+      category: document.getElementById('materialCategory').value || 'other',
       path: upload.path,
       fileName: file.name,
       fileSize: file.size,

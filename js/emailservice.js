@@ -21,6 +21,9 @@ const EMAILJS_DECISION_TEMPLATE_ID = 'template_r7d8tvu';
 const TRACK_URL = 'https://www.ckhinternationalschool.com/track-application.html';
 // Application notices go to the admissions team mailbox; also the reply-to on outgoing emails
 const ADMIN_EMAIL         = 'admissions@ckhinternationalschool.com';
+// School owner mailbox - receives teacher-application recommendations from the
+// admin "Recommend" action. Single source of truth: change it here only.
+const OWNER_EMAIL         = 'calebikwara.ceo@ckhinternationalschool.com';
 
 /** Initialise EmailJS (v4 syntax). Called on DOMContentLoaded. */
 function initEmailJS() {
@@ -428,6 +431,160 @@ async function sendApplicantResponseAdminEmail({ refNumber, applicantName = '', 
         return { success: true };
     } catch (err) {
         console.error('[EmailJS] Failed to notify admin of applicant response:', err);
+        return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Teacher application recommendation (admin-only "Recommend" action)
+// ---------------------------------------------------------------------------
+
+// Plain-text cleanup for applicant-provided fields going into an email body:
+// strips angle brackets (so no raw HTML tags or hidden markup can leak into
+// the message), control characters, collapses whitespace and caps length.
+function cleanEmailText(value, maxLen = 500) {
+    return String(value == null ? '' : value)
+        .replace(/[<>]/g, '')
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, maxLen);
+}
+
+/**
+ * Emails the school owner a summary of a teacher application plus secure
+ * (7-day) links to every uploaded document. Files are NEVER attached - the
+ * 'applications' bucket is private and links are Supabase signed URLs built
+ * by the caller. Uses the shared decision template
+ * (EMAILJS_DECISION_TEMPLATE_ID) like the credentials/interview emails, so
+ * no extra EmailJS template slot is needed - the body travels as plain text
+ * in {{message}}.
+ *
+ * Never throws. Returns { success: boolean, message?: string }.
+ *
+ * @param {object} opts
+ * @param {object} opts.application   - teacher_applications row (camelCase ok)
+ * @param {Array}  [opts.courses]     - cert_courses rows, to resolve subject names/curricula
+ * @param {string} [opts.documentsText]- pre-built "- label: url" lines (built by caller)
+ * @param {string} [opts.note]         - the admin's optional recommendation note (plain text)
+ */
+async function sendTeacherRecommendationEmail({ application, courses = [], documentsText = '', note = '' }) {
+    if (!application || !application.id) return { success: false, message: 'No application selected.' };
+    if (typeof emailjs === 'undefined') {
+        console.warn('[EmailJS] SDK not available - skipping recommendation email.');
+        return { success: false, message: 'The email service did not load. Check your internet connection and refresh.' };
+    }
+
+    const courseById = new Map((courses || []).map(c => [String(c.id), c]));
+    const app = application;
+    const txt = (v, max) => cleanEmailText(v, max || 500);
+
+    // Subjects / curricula: prefer the vacancy ids, fall back to the stored text.
+    const vacancyIds = [...new Set(
+        [...(app.certCourseIds || []), app.certCourseId].filter(Boolean).map(String)
+    )];
+    const subjectLines = vacancyIds
+        .map(id => {
+            const c = courseById.get(id);
+            return c ? `${c.name || 'Subject'}${c.curriculum ? ` (${c.curriculum})` : ''}` : null;
+        })
+        .filter(Boolean);
+    const subjectsText = subjectLines.length
+        ? subjectLines.join(', ')
+        : (app.certCourseName || 'Not specified');
+    const curricula = [...new Set(
+        vacancyIds.map(id => courseById.get(id) && courseById.get(id).curriculum).filter(Boolean)
+    )];
+    const curriculumText = curricula.length ? curricula.join(', ') : (app.curriculum || '');
+
+    // Teaching levels per subject (teaching_levels is keyed by cert_course id).
+    const tl = app.teachingLevels || app.teaching_levels || null;
+    const levelLines = (tl && typeof tl === 'object')
+        ? Object.entries(tl).map(([id, list]) => {
+            const name = (courseById.get(String(id)) || {}).name || 'Subject';
+            const levels = Array.isArray(list) ? list.join(', ') : String(list || '');
+            return levels ? `${name}: ${levels}` : null;
+        }).filter(Boolean)
+        : [];
+    const levelsText = levelLines.length ? levelLines.join('; ') : 'Not specified';
+
+    const fmtDate = iso => {
+        const d = iso ? new Date(iso) : null;
+        return d && !isNaN(d.getTime())
+            ? d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })
+            : 'Not recorded';
+    };
+    const yesNo = v => (v === true || v === 'true') ? 'Yes' : (v === false || v === 'false') ? 'No' : null;
+    const employment = String(app.employmentType || app.employment_type || '').toLowerCase();
+    const empText = employment === 'full-time' ? 'Full-time' : employment === 'part-time' ? 'Part-time' : (app.employmentType || 'Not specified');
+    const computer = yesNo(app.hasComputer), tablet = yesNo(app.hasPenTablet);
+    const equipmentText = (computer === null && tablet === null)
+        ? ''
+        : `Laptop/computer: ${computer || 'Not answered'}; Pen tablet: ${tablet || 'Not answered'}${tablet === 'No' && app.otherDevice ? ` (uses: ${txt(app.otherDevice, 120)})` : ''}`;
+
+    const line = (label, value, max) => {
+        const v = txt(value, max);
+        return v ? `${label}: ${v}` : '';
+    };
+
+    const fields = [
+        line('Name', app.name),
+        line('Reference', app.id),
+        line('Email', app.email),
+        line('Phone / WhatsApp', app.phone),
+        line('Subjects applied for', subjectsText),
+        line('Curricula', curriculumText),
+        line('Teaching levels', levelsText),
+        line('Highest qualification', app.highestQualification || app.highest_qualification),
+        line('Field of study', app.fieldOfStudy || app.field_of_study),
+        line('Institution', app.institution),
+        line('Years of experience', app.yearsExperience != null ? app.yearsExperience : app.years_experience),
+        line('City', app.city),
+        line('Nationality', app.nationality),
+        line('TSC number', app.tscNumber || app.tsc_number),
+        line('Position applied for', empText),
+        line('Equipment', equipmentText),
+        line('Qualifications / experience', app.qualifications, 1000),
+        line('Applicant notes', app.notes, 1000),
+        `Application date: ${fmtDate(app.submittedAt || app.submitted_at)}`,
+        line('Current status', app.status),
+        line('Admin note on file', app.adminNote, 1000)
+    ].filter(Boolean);
+
+    const noteText = cleanEmailText(note, 1000);
+    const noteBlock = noteText ? `\nNote from the recommending admin:\n${noteText}\n` : '';
+
+    const docsBlock = documentsText && String(documentsText).trim()
+        ? String(documentsText).trim()
+        : 'No documents were uploaded.';
+
+    const message =
+        `Teacher application recommendation\n\n` +
+        fields.join('\n') +
+        `\n${noteBlock}\n` +
+        `Documents (links expire in 7 days):\n${docsBlock}`;
+
+    // EmailJS bodies cap around 50 KB; keep a safe margin under it.
+    const safeMessage = message.length > 40000 ? message.slice(0, 40000) + '\n...' : message;
+
+    const params = {
+        to_name:          'School Owner',
+        to_email:         OWNER_EMAIL,
+        ref_number:       app.id,
+        application_type: 'Teacher Application: Recommended',
+        subject:          `Recommended teacher applicant: ${txt(app.name, 120) || 'Applicant'} (${app.id})`,
+        message:          safeMessage,
+        extra_details:    'Recommended applicant',
+        reply_to:         ADMIN_EMAIL
+    };
+
+    try {
+        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
+        console.log(`[EmailJS] Recommendation sent to owner for applicant ${app.id}.`);
+        return { success: true };
+    } catch (err) {
+        console.error(`[EmailJS] Failed to send recommendation for ${app.id}:`, err);
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }

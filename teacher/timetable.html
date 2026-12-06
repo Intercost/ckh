@@ -94,6 +94,14 @@
     const end = hour + 1;
     return `${String(hour).padStart(2, '0')}:${minute}–${String(end).padStart(2, '0')}:${minute}`;
   }
+  function rangeText(value, minutes) {
+    const hour = Number(String(value).slice(0, 2));
+    const minute = Number(String(value).slice(3, 5) || '0');
+    const end = hour * 60 + Number(minute) + minutes;
+    const eh = Math.floor(end / 60);
+    const em = String(end % 60).padStart(2, '0');
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}–${String(eh).padStart(2, '0')}:${em}`;
+  }
   function slotKey(day, time) { return `${day}|${String(time).slice(0, 5)}`; }
   function selectedTerm() {
     return {
@@ -169,7 +177,8 @@
       rows.push({
         day: DAYS[slot.dayOfWeek - 1],
         time: slot.startTime,
-        title: course ? `${course.name} · Tuition` : 'Tuition booking',
+        demo: !!slot.isDemo,
+        title: `${course ? `${course.name} · Tuition` : 'Tuition booking'}${slot.isDemo ? ' · Free demo (30 min)' : ''}`,
         link: safeMeetingLink(course && course.room || ''),
         type: 'Tuition'
       });
@@ -178,7 +187,7 @@
     const list = document.getElementById('scheduleList');
     list.innerHTML = rows.length ? rows.map(row => `
       <div class="schedule-row">
-        <div><strong>${esc(row.day)} · ${esc(timeText(row.time))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(row.title)}</div></div>
+        <div><strong>${esc(row.day)} · ${esc(row.demo ? rangeText(row.time, 30) : timeText(row.time))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(row.title)}</div></div>
         <div style="display:flex;align-items:center;gap:10px"><span class="tag-soft">${row.type}</span>${row.link ? `<a href="${esc(row.link)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Join class</a>` : ''}</div>
       </div>`).join('') : '<p class="schedule-note">No classes or bookings for this semester yet.</p>';
   }
@@ -214,10 +223,10 @@
       startTime
     }, available);
     if (!result.success) {
-      showMessage(result.message, true);
+      showPortalToast(result.message || 'Could not save availability.', 'error');
       return;
     }
-    showMessage(available ? 'Availability saved.' : 'Availability removed.', false);
+    showPortalToast(available ? 'Availability saved.' : 'Availability removed.', 'success');
     await loadTimetable();
   }
   window.onload = async function() {

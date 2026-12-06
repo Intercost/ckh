@@ -90,6 +90,17 @@
     const minute = String(value).slice(3, 5) || '00';
     return `${String(hour).padStart(2, '0')}:${minute}–${String(hour + 1).padStart(2, '0')}:${minute}`;
   }
+  function rangeText(value, minutes) {
+    const hour = Number(String(value).slice(0, 2));
+    const minute = Number(String(value).slice(3, 5) || '0');
+    const end = hour * 60 + minute + minutes;
+    const eh = Math.floor(end / 60);
+    const em = String(end % 60).padStart(2, '0');
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}–${String(eh).padStart(2, '0')}:${em}`;
+  }
+  function bookingTimeText(booking) {
+    return booking.isDemo ? rangeText(booking.startTime, 30) : timeText(booking.startTime);
+  }
   function dayTimeKey(day, time) { return `${day}|${String(time).slice(0, 5)}`; }
   function labelsMatch(left, right) {
     return learningLabelsMatch(left, right);
@@ -135,7 +146,7 @@
       const teacher = course ? course.teacher : 'Assigned teacher';
       const link = safeMeetingLink(course && course.room || '');
       return `<div class="schedule-row">
-        <div><strong>${DAYS[booking.dayOfWeek - 1]} · ${esc(timeText(booking.startTime))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(course ? course.name : 'Tuition lesson')} · ${esc(teacher)}</div></div>
+        <div><strong>${DAYS[booking.dayOfWeek - 1]} · ${esc(bookingTimeText(booking))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(course ? course.name : 'Tuition lesson')} · ${esc(teacher)}${booking.isDemo ? ' · <strong>Free demo (30 min)</strong>' : ''}</div></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer" class="btn btn-gold btn-sm">Join class</a>` : ''}<button type="button" class="btn btn-outline btn-sm" onclick="cancelBooking('${esc(booking.id)}')">Cancel booking</button></div>
       </div>`;
     }).join('') : '<p class="schedule-note">You have no tuition lessons booked for this semester.</p>';
@@ -170,6 +181,11 @@
       </div>`).join('') : '<p class="schedule-note">No open teacher slots for this subject right now. Please check again later.</p>';
   }
   async function bookSlot(courseId, teacherId, dayOfWeek, startTime) {
+    const course = courses.find(item => item.id === courseId);
+    // The first booking a tuition student makes while their free demo is still
+    // available is the demo: flag it so every portal can show 30 minutes. The
+    // slot itself stays reserved for the full hour.
+    const isDemo = !!(access && access.demoAvailable) && !myBookings.some(booking => booking.isDemo);
     const result = await createTuitionBooking({
       studentId: student.id,
       teacherId,
@@ -178,23 +194,28 @@
       semester: term.semester,
       dayOfWeek,
       startTime: `${startTime}:00`,
-      status: 'booked'
+      status: 'booked',
+      isDemo
     });
     if (!result.success) {
-      showMessage(result.message, true);
+      showPortalToast(result.message || 'The booking could not be completed.', 'error');
       return;
     }
-    showMessage('Your weekly tuition slot is booked.', false);
+    const when = `${DAYS[dayOfWeek - 1]} ${String(startTime).slice(0, 5)}`;
+    const who = course ? `${course.name} with ${course.teacher || 'your teacher'}` : 'tuition lesson';
+    showPortalToast(`Your weekly slot is booked: ${when}, ${who}${isDemo ? ' (free demo)' : ''}.`, 'success');
     await loadScheduleData();
   }
   async function cancelBooking(bookingId) {
     if (!confirm('Cancel this weekly tuition booking?')) return;
+    const booking = myBookings.find(item => item.id === bookingId);
     const result = await cancelTuitionBooking(bookingId);
     if (!result.success) {
-      showMessage(result.message, true);
+      showPortalToast(result.message || 'The booking could not be cancelled.', 'error');
       return;
     }
-    showMessage('Your tuition booking was cancelled.', false);
+    const when = booking ? `${DAYS[booking.dayOfWeek - 1]} ${String(booking.startTime).slice(0, 5)}` : '';
+    showPortalToast(`Booking cancelled${when ? `: ${when}` : ''}.`, 'success');
     await loadScheduleData();
   }
   async function loadScheduleData() {

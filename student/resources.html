@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/docviewer.js"></script>
   <script src="../js/recording-player.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
 
@@ -141,13 +142,21 @@
     </div>
 
     <div class="card" style="margin-bottom:20px;">
-      <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 16px 0;">Textbooks</h2>
-      <p style="color:var(--ink-soft);font-size:13.5px;">No textbooks available yet.</p>
+      <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 8px;">Textbooks</h2>
+      <p style="color:var(--ink-soft);font-size:13.5px;margin:0 0 14px;">Textbooks shared by your teachers.</p>
+      <div class="lesson-resource-list" id="textbookList"><p style="color:var(--ink-soft);font-size:13.5px;">Loading materials…</p></div>
     </div>
 
-    <div class="card">
-      <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 16px 0;">Study Guides</h2>
-      <p style="color:var(--ink-soft);font-size:13.5px;">No study guides available yet.</p>
+    <div class="card" style="margin-bottom:20px;">
+      <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 8px;">Study Guides</h2>
+      <p style="color:var(--ink-soft);font-size:13.5px;margin:0 0 14px;">Revision guides and study notes shared by your teachers.</p>
+      <div class="lesson-resource-list" id="guideList"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px;">
+      <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 8px;">Other materials</h2>
+      <p style="color:var(--ink-soft);font-size:13.5px;margin:0 0 14px;">Worksheets, past papers and other files shared by your teachers.</p>
+      <div class="lesson-resource-list" id="otherList"></div>
     </div>
     <div class="card" style="margin-top:20px;">
       <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 8px;">Recorded Lessons</h2>
@@ -186,6 +195,83 @@
 
   function escHtml(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
+  // ---- Learning materials (courses.materials, uploaded by teachers) ----
+  // Same course matching as the timetable page: enrolled courses, plus for
+  // tuition students every course matching their curriculum and grade.
+  function labelsMatch(left, right) { return learningLabelsMatch(left, right); }
+
+  function materialCategory(material) {
+    const c = String(material && material.category || '').toLowerCase();
+    if (c === 'textbook') return 'textbook';
+    if (c === 'study_guide' || c === 'study guide') return 'study_guide';
+    return 'other';
+  }
+
+  function materialDate(material) {
+    const raw = material && (material.uploadedAt || material.createdAt || '');
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function renderMaterialList(containerId, items, emptyText) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    if (!items.length) { box.innerHTML = `<p style="color:var(--ink-soft);font-size:13.5px;">${escHtml(emptyText)}</p>`; return; }
+    box.innerHTML = items.map(item => {
+      const meta = [item.courseName, item.teacher, item.type, materialDate(item.material)].filter(Boolean).map(escHtml).join(' · ');
+      const view = item.material.path
+        ? `<button type="button" class="lesson-watch" data-material-path="${escHtml(item.material.path)}" data-material-name="${escHtml(item.material.fileName || item.material.title || 'file')}">View file</button>`
+        : '';
+      return `<article class="lesson-resource"><div><h3>${escHtml(item.material.title || item.material.fileName || 'Material')}</h3><p>${meta}</p></div>${view}</article>`;
+    }).join('');
+  }
+
+  async function loadLearningMaterials(user, access) {
+    const [coursesResult, enrolment] = await Promise.all([
+      getDBResult(DB_KEYS.COURSES),
+      getMyEnrolledCourseIds(user.id)
+    ]);
+    const allCourses = coursesResult.success ? coursesResult.data : [];
+    const enrolledIds = new Set(enrolment.ids || []);
+    const isTuition = String(user.learningType || '').toLowerCase() === 'tuition';
+    const studentCurriculum = user.curriculum || (access && access.latest && access.latest.curriculum);
+    const studentGrade = user.grade || (access && access.latest && access.latest.level);
+    const myCourses = allCourses.filter(course => {
+      if (enrolledIds.has(course.id)) return true;
+      if (!isTuition) return false;
+      const gradeOk = !String(course.grade || '').trim() || labelsMatch(course.grade, studentGrade);
+      return labelsMatch(course.curriculum, studentCurriculum) && gradeOk;
+    });
+    const buckets = { textbook: [], study_guide: [], other: [] };
+    myCourses.forEach(course => {
+      (Array.isArray(course.materials) ? course.materials : []).forEach(material => {
+        buckets[materialCategory(material)].push({
+          material,
+          courseName: course.name,
+          teacher: course.teacher
+        });
+      });
+    });
+    renderMaterialList('textbookList', buckets.textbook, 'No textbooks have been shared for your subjects yet.');
+    renderMaterialList('guideList', buckets.study_guide, 'No study guides have been shared for your subjects yet.');
+    renderMaterialList('otherList', buckets.other, 'No other materials have been shared for your subjects yet.');
+  }
+
+  async function viewMaterial(btn) {
+    const path = btn.dataset.materialPath;
+    const name = btn.dataset.materialName || 'file';
+    openDocumentViewer({
+      title: name,
+      name,
+      getUrl: async () => {
+        const r = await getTeacherContentFileUrl(path);
+        if (!r.success) throw new Error(r.message || 'unavailable');
+        return r.url;
+      }
+    });
+  }
+
   let recordedLessons=[];
   async function loadRecordedLessons() {
     const box=document.getElementById('recordedLessons');
@@ -222,6 +308,7 @@
   function closeWatch(){document.getElementById('watchModal').classList.remove('open');document.getElementById('watchFrame').src='about:blank';}
   document.addEventListener('click',e=>{
     const w=e.target.closest('[data-watch]');if(w){openWatch(w.getAttribute('data-watch'));return;}
+    const m=e.target.closest('[data-material-path]');if(m){viewMaterial(m);return;}
     if(e.target.id==='watchModal')closeWatch();
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape')closeWatch();});
@@ -247,7 +334,7 @@
     document.getElementById('userAvatar').textContent = initials;
     document.getElementById('userName').textContent = user.name;
     document.getElementById('userRole').textContent = user.role;
-    await loadRecordedLessons();
+    await Promise.all([loadLearningMaterials(user, access), loadRecordedLessons()]);
   };
 </script>
 

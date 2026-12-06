@@ -228,6 +228,7 @@
         .map(slot => ({
           day: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][slot.dayOfWeek - 1],
           time: slot.startTime,
+          isDemo: !!slot.isDemo,
           course: allCourses.find(course => course.id === slot.courseId)
         }))
       : allSlots.filter(slot => slot.academicYearStart === term.academicYearStart && slot.semester === term.semester)
@@ -249,7 +250,7 @@
       title.textContent = rowData.course ? rowData.course.name : 'Scheduled class';
       const meta = document.createElement('div');
       meta.className = 'd';
-      meta.textContent = `${rowData.day} · ${String(rowData.time).slice(0, 5)}`;
+      meta.textContent = `${rowData.day} · ${String(rowData.time).slice(0, 5)}${rowData.isDemo ? ' · Free demo' : ''}`;
       details.append(title, meta);
       row.appendChild(details);
       list.appendChild(row);

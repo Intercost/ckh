@@ -168,6 +168,10 @@
         @media (min-width: 901px) {
           .job-app-table-wrap { overflow-x: visible; }
         }
+
+        /* "Recommended to owner" badge (application list + modal) */
+        .rec-pill { display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700; letter-spacing:.02em; color:#7a5b12; background:#f3e6c4; border:1px solid #d9bd76; border-radius:999px; padding:2px 10px; white-space:nowrap; margin-top:5px; }
+        #jobModalRecommendedBadge .rec-pill { margin-top:0; }
         @media (max-width: 720px) {
           .job-app-table-wrap { display: none; }
           .job-app-cards { display: flex; flex-direction: column; gap: 10px; }
@@ -388,6 +392,7 @@
       <div class="modal-box">
         <div class="modal-close"><button onclick="closeJobApplicationModal()">✕</button></div>
         <h2>Application <span id="jobModalRef"></span></h2>
+        <div id="jobModalRecommendedBadge"></div>
         <div id="jobRepliedBanner" class="replied-banner" style="display:none;"></div>
         <div class="profile-field">
           <label>Applicant</label>
@@ -468,6 +473,7 @@
           <button class="btn btn-gold btn-sm" id="jobApproveBtn" onclick="handleJobApprove()" style="display:none;">Approve & auto-schedule class</button>
           <button class="btn btn-outline btn-sm" onclick="handleJobRequestInfo()">Request more info</button>
           <button class="btn btn-outline btn-sm" onclick="handleJobReject()">Reject</button>
+          <button class="btn btn-outline btn-sm" id="jobRecommendBtn" onclick="showJobRecommendPanel()">Recommend</button>
         </div>
         <div id="jobInfoResendWrap" style="display:none;margin-top:10px;align-items:center;gap:8px;flex-wrap:wrap;">
           <span style="font-size:12.5px;color:var(--ink-soft);">Info was requested from this applicant.</span>
@@ -517,6 +523,22 @@
             <button class="btn btn-outline btn-sm" onclick="hideJobInfoPanel()">Cancel</button>
           </div>
           <div id="jobInfoResult" style="font-size:12.5px;margin-top:8px;"></div>
+        </div>
+        <div id="jobRecommendPanel" style="display:none;margin-top:14px;padding:14px;border:1px solid rgba(201,161,58,0.55);border-radius:10px;background:#fffaf0;">
+          <div class="field">
+            <label>Send this applicant to <strong id="jobRecommendTo"></strong></label>
+          </div>
+          <div class="field">
+            <label for="jobRecommendNote">Why do you recommend this applicant? (optional)</label>
+            <textarea id="jobRecommendNote" rows="3" maxlength="1000" placeholder="e.g. Strong subject background, excellent documents, good references."></textarea>
+            <div style="font-size:11.5px;color:var(--ink-soft);text-align:right;"><span id="jobRecommendCount">0</span> / 1000</div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;align-items:center;">
+            <button class="btn btn-gold btn-sm" id="jobRecommendSendBtn" onclick="confirmJobRecommend()">Send recommendation</button>
+            <button class="btn btn-outline btn-sm" onclick="hideJobRecommendPanel()">Cancel</button>
+          </div>
+          <div style="font-size:12px;margin-top:8px;opacity:0.7;">Emails the school owner a summary of the application with secure document links (valid 7 days). The application status does not change.</div>
+          <div id="jobRecommendResult" style="font-size:12.5px;margin-top:8px;"></div>
         </div>
       </div>
     </div>
@@ -1311,11 +1333,20 @@
     renderJobApplications();
   }
 
+  function jobRecommendedBadgeHtml(a) {
+    if (!a || !a.recommendedAt) return '';
+    const when = ckhFormatDateTime(a.recommendedAt);
+    if (!when) return '';
+    const rel = ckhRelativeTime(a.recommendedAt);
+    return `<span class="rec-pill" title="Recommended to the school owner ${escapeHtml(rel)}">Recommended to owner - ${escapeHtml(when)}</span>`;
+  }
+
   function jobStatusHtml(a) {
+    const badge = jobRecommendedBadgeHtml(a);
     if (isTeacherApplicationReplied(a)) {
-      return `<span class="status-pill st-replied"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="vertical-align:-1px;margin-right:3px;"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Documents received</span>${appRepliedHtml(a.lastInfoResponseAt, 'replied-when')}`;
+      return `<span class="status-pill st-replied"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="vertical-align:-1px;margin-right:3px;"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Documents received</span>${appRepliedHtml(a.lastInfoResponseAt, 'replied-when')}${badge ? '<div>' + badge + '</div>' : ''}`;
     }
-    return `<span class="status-pill ${JOB_STATUS_CLASS[a.status] || ''}">${JOB_STATUS_LABEL[a.status] || a.status}</span>`;
+    return `<span class="status-pill ${JOB_STATUS_CLASS[a.status] || ''}">${JOB_STATUS_LABEL[a.status] || a.status}</span>${badge ? '<div>' + badge + '</div>' : ''}`;
   }
 
   function onJobAppSort(value) {
@@ -1496,6 +1527,9 @@
     document.getElementById('jobInviteBtn').textContent = inInterviewStage ? 'Reschedule interview' : 'Invite for interview';
     document.getElementById('jobApproveBtn').style.display = inInterviewStage ? '' : 'none';
     hideJobInvitePanel();
+    hideJobRecommendPanel();
+    document.getElementById('jobModalRecommendedBadge').innerHTML = jobRecommendedBadgeHtml(application);
+    document.getElementById('jobRecommendBtn').textContent = application.recommendedAt ? 'Recommend again' : 'Recommend';
     const interviewWrap = document.getElementById('jobModalInterviewWrap');
     if (application.interviewAt) {
       interviewWrap.style.display = 'block';
@@ -1572,6 +1606,7 @@
     activeJobApplicationId = null;
     activeJobApplication = null;
     hideJobInfoPanel();
+    hideJobRecommendPanel();
   }
 
   // --- Inline document viewer ------------------------------------------
@@ -1803,6 +1838,92 @@
     setTimeout(async () => { await openJobApplicationModal(applicationId); await renderJobApplications(); }, 1200);
   }
 
+  // ---- Recommend applicant to the school owner -----------------------------
+  // Sends an EmailJS summary + secure document links to OWNER_EMAIL (defined
+  // once in js/emailservice.js) and stamps recommended_* on the application.
+  // The application status is never changed.
+  function showJobRecommendPanel() {
+    hideJobInvitePanel();
+    hideJobInfoPanel();
+    document.getElementById('jobRecommendTo').textContent = OWNER_EMAIL;
+    document.getElementById('jobRecommendNote').value = '';
+    document.getElementById('jobRecommendCount').textContent = '0';
+    document.getElementById('jobRecommendResult').textContent = '';
+    document.getElementById('jobRecommendResult').style.color = 'var(--ink-soft)';
+    document.getElementById('jobRecommendPanel').style.display = 'block';
+    document.getElementById('jobRecommendNote').focus();
+  }
+
+  function hideJobRecommendPanel() {
+    document.getElementById('jobRecommendPanel').style.display = 'none';
+  }
+
+  async function confirmJobRecommend() {
+    const applicationId = activeJobApplicationId;
+    if (!applicationId) return;
+    const note = (document.getElementById('jobRecommendNote').value || '').trim().slice(0, 1000);
+    const resultBox = document.getElementById('jobRecommendResult');
+    const btn = document.getElementById('jobRecommendSendBtn');
+    const application = activeJobApplication || (await getTeacherApplications()).find(a => a.id === applicationId);
+    if (!application) {
+      resultBox.style.color = '#b3261e';
+      resultBox.textContent = 'Application not found.';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+    resultBox.style.color = 'var(--ink-soft)';
+    resultBox.textContent = 'Preparing document links...';
+    try {
+      // One 7-day signed URL per uploaded document, as plain-text lines for
+      // the email body. A document whose file is missing is listed as
+      // "file missing" instead of failing the send. Signed URLs are never
+      // logged.
+      const docs = Array.isArray(application.documents) ? application.documents : [];
+      const docLines = [];
+      for (const d of docs) {
+        const label = String(d.name || d.kind || 'Document').replace(/[\r\n]+/g, ' ').slice(0, 200);
+        let url = null;
+        if (d.path) url = await getSignedDocumentUrl(d.path, 7 * 24 * 3600);
+        docLines.push(`- ${label}: ${url || 'file missing'}`);
+      }
+      const documentsText = docLines.length ? docLines.join('\n') : '';
+
+      // Record first: if migration_40 has not been run the update fails and
+      // we do not send an unrecorded recommendation.
+      const recorded = await markTeacherApplicationRecommended(applicationId, note, currentUser);
+      if (!recorded.success) {
+        resultBox.style.color = '#b3261e';
+        resultBox.textContent = 'Could not record the recommendation (' + (recorded.message || 'unknown error') + '). If this is a new column error, run migration_40_recommend_applicant.sql first.';
+        return;
+      }
+
+      resultBox.textContent = 'Sending email...';
+      const courses = await getCertCourses().catch(() => []);
+      const mail = await sendTeacherRecommendationEmail({ application, courses, documentsText, note });
+
+      // Reflect the recommendation in the open modal + the list behind it.
+      application.recommendedAt = new Date().toISOString();
+      application.recommendedBy = currentUser && currentUser.id;
+      application.recommendedNote = note || null;
+      activeJobApplication = application;
+      document.getElementById('jobModalRecommendedBadge').innerHTML = jobRecommendedBadgeHtml(application);
+      document.getElementById('jobRecommendBtn').textContent = 'Recommend again';
+      hideJobRecommendPanel();
+      renderJobApplications();
+
+      if (mail.success) {
+        showPortalToast(`Recommendation sent to ${OWNER_EMAIL}.`, 'success');
+      } else {
+        showPortalToast('Recommendation recorded, but the email failed: ' + (mail.message || 'unknown error'), 'error');
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Send recommendation';
+    }
+  }
+
   async function resendMoreInfoEmail() {
     const applicationId = activeJobApplicationId;
     if (!applicationId) return;
@@ -1835,6 +1956,9 @@
     document.getElementById('teacherSearch').addEventListener('input', e => { teacherQuery = e.target.value.trim(); renderTeachers(); });
     document.getElementById('teacherStatusFilter').addEventListener('change', e => { teacherStatus = e.target.value; renderTeachers(); });
     document.getElementById('jobAppSearch').addEventListener('input', e => onJobAppSearch(e.target.value));
+    document.getElementById('jobRecommendNote').addEventListener('input', e => {
+      document.getElementById('jobRecommendCount').textContent = String(e.target.value.length);
+    });
     document.getElementById('jobAppSearchClear').addEventListener('click', () => {
       document.getElementById('jobAppSearch').value = '';
       onJobAppSearch('');
