@@ -648,7 +648,8 @@
                         <select id="certCourseIds" multiple required size="6" aria-describedby="courseSelectionHelp">
                             <option value="">Loading courses...</option>
                         </select>
-                        <p id="courseSelectionHelp" class="help-text">Select every subject and curriculum you are qualified to teach. Use Ctrl (Windows) or Command (Mac) to select more than one.</p>
+                        <p id="courseSelectionHelp" class="help-text">You can apply for up to <strong>2 curricula</strong>, and up to <strong>2 subjects</strong> in each curriculum (4 subjects at most). Choose only the subjects you are best qualified to teach. Use Ctrl (Windows) or Command (Mac) to select more than one.</p>
+                        <div class="error-message" id="err-course-limit" style="display:none;" role="alert"></div>
                         <div class="level-picker" id="levelPicker"></div>
                         <div class="error-message" id="err-levels" style="display:none;"></div>
                         <div class="form-group" style="margin-top:16px;">
@@ -673,6 +674,28 @@
                                 <span class="emp-sub">A few classes or hours</span>
                             </label>
                         </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="hasComputer">Do you have a laptop or desktop computer you can teach on?*</label>
+                        <select id="hasComputer" required>
+                            <option value="">Select...</option>
+                            <option value="yes">Yes</option>
+                            <option value="no">No</option>
+                        </select>
+                        <p class="help-text">Lessons are taught and recorded online, so a laptop or desktop computer is required.</p>
+                        <div class="error-message" id="err-computer" style="display:none;" role="alert"></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="hasPenTablet">Do you have access to a pen tablet (graphics tablet) for writing on screen?*</label>
+                        <select id="hasPenTablet" required>
+                            <option value="">Select...</option>
+                            <option value="yes">Yes</option>
+                            <option value="no">No</option>
+                        </select>
+                    </div>
+                    <div class="form-group" id="otherDeviceGroup" style="display:none;">
+                        <label for="otherDevice">Which device will you use to write or show your working?*</label>
+                        <input type="text" id="otherDevice" maxlength="200" placeholder="e.g. iPad with Apple Pencil, touchscreen laptop, mouse and on-screen whiteboard">
                     </div>
                     <div class="form-group">
                         <label for="availStart">Available start date (optional)</label>
@@ -1005,6 +1028,7 @@
                     currentStep = Math.max(1, Math.min(totalSteps, Number(draft.step) || 1));
                     updateStatementWordCount();
                     syncEmploymentCards();
+                    syncDeviceFields();
                     updateUI();
                     draftStatus.textContent = `Draft restored from this device${draft.savedAt ? ` (saved ${new Date(draft.savedAt).toLocaleString()})` : ''}.`;
                 } catch (error) {
@@ -1014,6 +1038,15 @@
                     isRestoringDraft = false;
                 }
             }
+
+            // Pen tablet question: when the applicant has no pen tablet they must say what they will use instead.
+            function syncDeviceFields() {
+                const noTablet = document.getElementById('hasPenTablet').value === 'no';
+                document.getElementById('otherDeviceGroup').style.display = noTablet ? '' : 'none';
+                document.getElementById('otherDevice').required = noTablet;
+            }
+            document.getElementById('hasPenTablet').addEventListener('change', syncDeviceFields);
+            syncDeviceFields();
 
             function syncEmploymentCards() {
                 const value = document.getElementById('employmentType').value;
@@ -1120,7 +1153,57 @@
                     .map(c => c.label);
             }
 
+            // ---- Application limits ---------------------------------------
+            // At most 2 curricula, and at most 2 subjects within each curriculum.
+            const MAX_CURRICULA = 2;
+            const MAX_SUBJECTS_PER_CURRICULUM = 2;
+            let previousSelection = new Set();
+
+            function curriculumKeyFor(courseId) {
+                const c = courseCatalog.find(x => String(x.id) === String(courseId));
+                const raw = String(c && c.curriculum || '').trim();
+                if (!raw) return 'other';
+                return (typeof canonicalLearningLabel === 'function' ? canonicalLearningLabel(raw) : raw.toLowerCase()) || raw.toLowerCase();
+            }
+
+            // Returns the option values that should be unticked so the selection obeys the limits.
+            // Subjects the applicant had already chosen are kept first; the newest picks are dropped.
+            function selectionOverflow() {
+                const options = Array.from(courseSelect.selectedOptions).filter(o => o.value);
+                const ordered = [
+                    ...options.filter(o => previousSelection.has(o.value)),
+                    ...options.filter(o => !previousSelection.has(o.value))
+                ];
+                const perCurriculum = new Map();
+                const rejected = [];
+                ordered.forEach(o => {
+                    const key = curriculumKeyFor(o.value);
+                    if (!perCurriculum.has(key) && perCurriculum.size >= MAX_CURRICULA) { rejected.push({ option: o, reason: 'curricula' }); return; }
+                    const count = perCurriculum.get(key) || 0;
+                    if (count >= MAX_SUBJECTS_PER_CURRICULUM) { rejected.push({ option: o, reason: 'subjects' }); return; }
+                    perCurriculum.set(key, count + 1);
+                });
+                return rejected;
+            }
+
+            function enforceCourseLimits() {
+                const rejected = selectionOverflow();
+                const err = document.getElementById('err-course-limit');
+                if (rejected.length) {
+                    rejected.forEach(r => { r.option.selected = false; });
+                    err.textContent = rejected.some(r => r.reason === 'curricula')
+                        ? `You can apply for a maximum of ${MAX_CURRICULA} curricula. Untick a subject from one of your curricula before choosing a different one.`
+                        : `You can choose a maximum of ${MAX_SUBJECTS_PER_CURRICULUM} subjects in each curriculum. Untick a subject before choosing another.`;
+                    err.style.display = 'block';
+                } else {
+                    err.style.display = 'none';
+                }
+                previousSelection = new Set(Array.from(courseSelect.selectedOptions).map(o => o.value));
+                return rejected.length === 0;
+            }
+
             courseSelect.addEventListener('change', () => {
+                enforceCourseLimits();
                 renderLevelPicker();
                 document.getElementById('err-levels').style.display = 'none';
                 scheduleDraftSave();
@@ -1235,6 +1318,19 @@
                 }
 
                 if (currentStep === 3) {
+                    if (document.getElementById('hasComputer').value === 'no') {
+                        const computerErr = document.getElementById('err-computer');
+                        computerErr.textContent = 'A laptop or desktop computer is required to teach at CKH International School. Please come back when you have access to one.';
+                        computerErr.style.display = 'block';
+                        computerErr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        return;
+                    }
+                    document.getElementById('err-computer').style.display = 'none';
+                    if (!enforceCourseLimits()) {
+                        renderLevelPicker();
+                        document.getElementById('err-course-limit').scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        return;
+                    }
                     const missing = missingLevelSubjects();
                     if (missing.length) {
                         const err = document.getElementById('err-levels');
@@ -1401,6 +1497,9 @@
                 
                 formData.availableStart = getVal('availStart');
                 formData.employmentType = getVal('employmentType');
+                formData.hasComputer = getVal('hasComputer');
+                formData.hasPenTablet = getVal('hasPenTablet');
+                formData.otherDevice = formData.hasPenTablet === 'no' ? getVal('otherDevice').trim() : '';
                 formData.teachingApproach = getVal('teachingPhilosophy');
                 formData.coverLetter = getVal('coverLetter');
 
@@ -1442,6 +1541,7 @@
                         <div class="summary-row"><div class="summary-label">Levels:</div><div class="summary-value">${formData.levelsSummary || 'None chosen'}</div></div>
                         <div class="summary-row"><div class="summary-label">TSC Number:</div><div class="summary-value">${formData.tscNumber || 'Not provided'}</div></div>
                         <div class="summary-row"><div class="summary-label">Job type:</div><div class="summary-value">${formData.employmentType === 'part-time' ? 'Part-time' : 'Full-time'}</div></div>
+                    <div class="summary-row"><div class="summary-label">Equipment:</div><div class="summary-value">Laptop/computer: ${formData.hasComputer === 'yes' ? 'Yes' : 'No'} &middot; Pen tablet: ${formData.hasPenTablet === 'yes' ? 'Yes' : 'No' + (formData.otherDevice ? ' (will use ' + escHtml(formData.otherDevice) + ')' : '')}</div></div>
                         <div class="summary-row"><div class="summary-label">Start Date:</div><div class="summary-value">${formData.availableStart || 'Not specified'}</div></div>
                     </div>
                     <div class="summary-block">
@@ -1495,13 +1595,15 @@
 
                     const selectedCourseIds = formData.certCourseIds || [];
                     if (!selectedCourseIds.length) throw new Error('Select at least one subject and curriculum.');
+                    if (selectedCourseIds.length > 4) throw new Error('You can apply for at most 2 curricula and 2 subjects in each.');
                     const courseResult = await sb.from('cert_courses').select('id,name,curriculum').in('id', selectedCourseIds);
                     if (courseResult.error || !courseResult.data || courseResult.data.length !== selectedCourseIds.length) throw new Error('One or more selected vacancies are no longer available. Please review your selections.');
                     const selectedCourses = courseResult.data;
                     const courseNames = selectedCourses.map(item => item.name + (item.curriculum ? ` (${item.curriculum})` : ''));
                     const courseLabel = courseNames.join(', ');
 
-                    const { error } = await sb.from('teacher_applications').insert({
+                    const equipmentNote = `Equipment - laptop/computer: ${formData.hasComputer === 'yes' ? 'Yes' : 'No'}; pen tablet: ${formData.hasPenTablet === 'yes' ? 'Yes' : 'No'}${formData.otherDevice ? ` (will use: ${formData.otherDevice})` : ''}`;
+                    const applicationRow = {
                         id: ref,
                         name: formData.name,
                         email: formData.email,
@@ -1528,8 +1630,18 @@
                         reference_1: formData.ref1,
                         reference_2: formData.ref2,
                         documents: uploadedDocs,
-                        teaching_levels: formData.teachingLevels && Object.keys(formData.teachingLevels).length ? formData.teachingLevels : null
-                    }); // no .select(): applicants cannot read rows back, only insert
+                        teaching_levels: formData.teachingLevels && Object.keys(formData.teachingLevels).length ? formData.teachingLevels : null,
+                        has_computer: formData.hasComputer === 'yes',
+                        has_pen_tablet: formData.hasPenTablet === 'yes',
+                        other_device: formData.otherDevice || null
+                    };
+                    let { error } = await sb.from('teacher_applications').insert(applicationRow); // no .select(): applicants cannot read rows back, only insert
+                    if (error && /has_computer|has_pen_tablet|other_device/i.test(error.message || '')) {
+                        // migration_37 not run yet: keep the equipment answers inside the notes instead.
+                        const { has_computer, has_pen_tablet, other_device, ...fallbackRow } = applicationRow;
+                        fallbackRow.notes = `${applicationRow.notes || ''}\n\n${equipmentNote}`.trim();
+                        ({ error } = await sb.from('teacher_applications').insert(fallbackRow));
+                    }
 
                     if (error) { throw error; }
 

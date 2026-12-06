@@ -299,6 +299,10 @@
           <div class="profile-value" id="jobModalEmployment"></div>
         </div>
         <div class="profile-field">
+          <label>Equipment</label>
+          <div class="profile-value" id="jobModalEquipment"></div>
+        </div>
+        <div class="profile-field">
           <label>TSC Number</label>
           <div class="profile-value" id="jobModalTsc"></div>
         </div>
@@ -1150,6 +1154,13 @@
     const emp = String(application.employmentType || application.employment_type || '').toLowerCase();
     document.getElementById('jobModalEmployment').textContent =
       emp === 'full-time' ? 'Full-time' : emp === 'part-time' ? 'Part-time' : 'Not specified';
+    const yesNo = v => (v === true || v === 'true') ? 'Yes' : (v === false || v === 'false') ? 'No' : null;
+    const computer = yesNo(application.hasComputer);
+    const tablet = yesNo(application.hasPenTablet);
+    document.getElementById('jobModalEquipment').textContent = (computer === null && tablet === null)
+      ? 'Not asked on this application'
+      : `Laptop/computer: ${computer || 'Not answered'}\nPen tablet: ${tablet || 'Not answered'}${tablet === 'No' && application.otherDevice ? ` (will use: ${application.otherDevice})` : ''}`;
+    document.getElementById('jobModalEquipment').style.whiteSpace = 'pre-line';
     document.getElementById('jobModalTsc').textContent = application.tscNumber || 'Not provided';
     document.getElementById('jobModalQualifications').textContent = application.qualifications || 'None provided';
     document.getElementById('jobModalNotes').textContent = application.notes || 'None provided';

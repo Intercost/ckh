@@ -186,7 +186,8 @@
         <div class="field"><label for="vacSearch">Search</label><input id="vacSearch" type="search" placeholder="Subject or curriculum" autocomplete="off"></div>
         <div class="field" style="max-width:240px;"><label for="vacCurriculum">Curriculum</label><select id="vacCurriculum"><option value="">All curricula</option></select></div>
       </div>
-      <div id="vacancyGroups"></div>
+      <p id="vacLimitNote" style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px;">You can hold up to <strong>2 curricula</strong> and <strong>2 subjects in each curriculum</strong>. Subjects you already teach or have a pending application for count towards this limit.</p>
+        <div id="vacancyGroups"></div>
       <div id="vacancyEmpty" class="empty-state" style="display:none;">No open vacancies match your filters.</div>
 
       <div id="certUploadCard" class="cert-upload" style="display:none;margin-top:16px;">
@@ -360,6 +361,27 @@
     box.querySelectorAll('.vac-level-check').forEach(chip => { chip.checked = picked.has(chip.value); });
   }
 
+  // ---- Application limits: max 2 curricula, max 2 subjects in each. ----
+  // Subjects the teacher already teaches or has a pending application for
+  // count too (the database enforces the same rule).
+  const MAX_CURRICULA = 2;
+  const MAX_SUBJECTS_PER_CURRICULUM = 2;
+
+  function limitViolation(selectedIds) {
+    const committed = allVacancies.filter(v => ['taught', 'applied'].includes(vacancyState(v))).map(v => String(v.id));
+    const all = [...new Set([...committed, ...selectedIds.map(String)])];
+    const perCurriculum = new Map();
+    all.forEach(id => {
+      const v = allVacancies.find(x => String(x.id) === id);
+      if (!v) return;
+      const key = canonLabel(v.curriculum) || 'other';
+      perCurriculum.set(key, (perCurriculum.get(key) || 0) + 1);
+    });
+    if (perCurriculum.size > MAX_CURRICULA) return `You can apply within a maximum of ${MAX_CURRICULA} curricula. This counts the subjects you already teach or have applied for.`;
+    if ([...perCurriculum.values()].some(n => n > MAX_SUBJECTS_PER_CURRICULUM)) return `You can have a maximum of ${MAX_SUBJECTS_PER_CURRICULUM} subjects in each curriculum. This counts the subjects you already teach or have applied for.`;
+    return null;
+  }
+
   function syncVacancySelection() {
     document.querySelectorAll('.vac-check').forEach(box => {
       const lvlBox = document.querySelector(`.vac-levels[data-for="${box.value}"]`);
@@ -478,6 +500,8 @@
     const ids = Array.from(document.querySelectorAll('.vac-check:checked')).map(c => c.value);
     status.style.color = ''; status.textContent = '';
     if (!ids.length) { status.style.color = '#b3261e'; status.textContent = 'Select at least one vacancy first.'; return; }
+    const limitProblem = limitViolation(ids);
+    if (limitProblem) { status.style.color = '#b3261e'; status.textContent = limitProblem; return; }
 
     // Collect the levels picked under each ticked vacancy and require at
     // least one per subject (the server enforces the same rule).
@@ -604,7 +628,20 @@
 
   // Vacancy checkbox -> reveal its level chips; level chip -> remember picks.
   document.getElementById('vacancyGroups').addEventListener('change', e => {
-    if (e.target.classList.contains('vac-check')) { syncVacancySelection(); return; }
+    if (e.target.classList.contains('vac-check')) {
+      if (e.target.checked) {
+        const ticked = [...new Set([...Array.from(document.querySelectorAll('.vac-check:checked')).map(c => c.value), ...Object.keys(levelSel)])];
+        const problem = limitViolation(ticked);
+        if (problem) {
+          e.target.checked = false;
+          const st = document.getElementById('vacStatus');
+          st.style.color = '#b3261e';
+          st.textContent = problem;
+        }
+      }
+      syncVacancySelection();
+      return;
+    }
     if (e.target.classList.contains('vac-level-check')) {
       const group = e.target.closest('.vac-levels');
       if (!group) return;
