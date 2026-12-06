@@ -84,6 +84,10 @@
       '.ckh-dv-imgwrap{display:flex;justify-content:center;overflow:auto;max-height:70vh;background:repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0 0/16px 16px;border-radius:10px}',
       '.ckh-dv-imgwrap img{display:block;transition:width .15s ease}',
       '.ckh-dv-status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ink-soft,#4a5674);font-size:14px;background:rgba(255,255,255,.7)}',
+      '.ckh-dv-download[disabled]{opacity:.65;cursor:default}',
+      '.ckh-dv-spin{display:inline-block;width:11px;height:11px;margin-right:6px;border:2px solid rgba(10,39,79,.25);border-top-color:#0a274f;border-radius:50%;animation:ckh-dv-rot .7s linear infinite;vertical-align:-1px}',
+      '@keyframes ckh-dv-rot{to{transform:rotate(360deg)}}',
+      '@media (max-width:640px){.ckh-dv-download{white-space:normal;text-align:center}}',
       '.ckh-modal-box{background:#fff;border-radius:16px;max-width:960px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.3);position:relative}',
       '.ckh-dv-close{position:absolute;top:10px;right:12px;background:none;border:none;font-size:22px;cursor:pointer;color:var(--ink-soft,#4a5674);z-index:5;line-height:1}',
       '@media (max-width:640px){.ckh-modal-box{padding:14px;border-radius:12px}.ckh-dv-title{font-size:15px}}'
@@ -260,12 +264,37 @@
   function escapeHtml(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
   async function download(opts) {
+    const btn = modal ? modal.querySelector('.ckh-dv-download') : null;
+    const setBtn = (label, busy) => {
+      if (!btn) return;
+      btn.disabled = !!busy;
+      btn.innerHTML = busy ? `<span class="ckh-dv-spin" aria-hidden="true"></span>${label}` : label;
+    };
+    setBtn('Downloading…', true);
+    let httpError = false;
     try {
       const url = await resolveUrl(opts);
-      if (!url) return;
+      if (!url) throw new Error('no url');
       const res = await fetch(url);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const blob = await res.blob();
+      if (!res.ok) { httpError = true; throw new Error('HTTP ' + res.status); }
+      const total = parseInt(res.headers.get('content-length') || '0', 10) || 0;
+      let blob;
+      if (total > 0 && res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let received = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+          const pct = Math.min(99, Math.round((received / total) * 100));
+          setBtn(`Downloading ${pct}%`, true);
+        }
+        blob = new Blob(chunks);
+      } else {
+        blob = await res.blob();
+      }
       const obj = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = obj;
@@ -274,13 +303,28 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(obj), 10000);
+      setBtn('Downloaded ✓', false);
+      setTimeout(() => { if (btn && btn.textContent === 'Downloaded ✓') setBtn('Download', false); }, 2000);
     } catch (e) {
       // Fallback: use a real link click (window.open after an await is popup-blocked).
+      // fetch can also fail on CORS while a plain navigation still works.
       try {
         const url = await resolveUrl(opts);
-        if (url) { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = opts.name || 'document'; document.body.appendChild(a); a.click(); a.remove(); }
-        else alert('The file could not be loaded. Please close this window and try again.');
-      } catch (e2) { alert('The file could not be downloaded. Please try again.'); }
+        if (url) {
+          const a = document.createElement('a');
+          a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = opts.name || 'document';
+          document.body.appendChild(a); a.click(); a.remove();
+          // An HTTP error means the link itself is bad - the fallback tab will
+          // fail too, so say so. A network/CORS failure may still have worked.
+          setBtn(httpError ? 'Download failed - tap to retry' : 'Download', false);
+        } else {
+          alert('The file could not be loaded. Please close this window and try again.');
+          setBtn('Download failed - tap to retry', false);
+        }
+      } catch (e2) {
+        alert('The file could not be downloaded. Please try again.');
+        setBtn('Download failed - tap to retry', false);
+      }
     }
   }
 

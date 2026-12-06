@@ -1605,10 +1605,18 @@ nav.links a:hover, nav.links a:focus-visible {
 .portal-notification-count[hidden]{display:none}
 .portal-notification-panel{position:absolute;z-index:2000;top:50px;right:0;width:min(360px,calc(100vw - 32px));max-height:min(70dvh,420px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:13px;background:#fff;box-shadow:0 14px 40px rgba(7,27,58,.2)}
 .portal-notification-panel[hidden]{display:none}
-.portal-notification-heading{padding:14px 16px;border-bottom:1px solid var(--line);font-weight:700;color:var(--navy-900)}
-.portal-notification-item{display:block;padding:12px 16px;border-bottom:1px solid #edf0f3;color:var(--navy-900);text-decoration:none}
-.portal-notification-item:last-child{border-bottom:0}
+.portal-notification-heading{padding:14px 16px;border-bottom:1px solid var(--line);font-weight:700;color:var(--navy-900);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.portal-notification-actions{display:flex;gap:2px}
+.portal-notif-action{border:0;background:none;padding:4px 6px;font-family:inherit;font-size:11px;font-weight:700;color:var(--navy-900);opacity:.7;cursor:pointer;border-radius:6px}
+.portal-notif-action:hover{opacity:1;background:var(--ivory-100,#f6f1e6)}
+.portal-notification-row{position:relative}
+.portal-notification-item{display:block;padding:12px 42px 12px 16px;border-bottom:1px solid #edf0f3;color:var(--navy-900);text-decoration:none}
+.portal-notification-row:last-child .portal-notification-item{border-bottom:0}
 .portal-notification-item:hover{background:#fbf8ef}
+.portal-notification-item.is-unread strong{font-weight:800}
+.portal-notification-dot{position:absolute;top:17px;right:38px;width:8px;height:8px;margin:0;border-radius:50%;background:#c93636}
+.portal-notification-dismiss{position:absolute;top:8px;right:8px;width:28px;height:28px;border:0;background:none;color:var(--ink-soft,#4a5674);font-size:17px;line-height:1;cursor:pointer;border-radius:7px;padding:0}
+.portal-notification-dismiss:hover{background:#fdecec;color:#b3261e}
 .portal-notification-item strong,.portal-notification-item span{display:block}
 .portal-notification-item span,.portal-notification-empty{margin-top:4px;color:var(--ink-soft);font-size:12px;line-height:1.45}
 .portal-notification-empty{padding:18px}

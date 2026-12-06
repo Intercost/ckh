@@ -182,7 +182,7 @@
         <h2>Welcome to your semester</h2>
         <p style="color:var(--ink-soft);margin:10px 0 20px;">Your semester payment is confirmed. Visit your timetable to see your classes and join online lessons.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <a class="btn btn-gold" href="timetable.html">View my timetable</a>
+          <a class="btn btn-gold" href="timetable.html" onclick="dismissTimetableWelcome()">View my timetable</a>
           <button type="button" class="btn btn-outline" onclick="dismissTimetableWelcome()">Later</button>
         </div>
       </div>
@@ -209,10 +209,19 @@
   }
   function kes(n) { return 'KES ' + Number(n).toLocaleString('en-KE'); }
 
+  // Set when the modal is shown so dismiss() writes the exact key that was checked.
+  let timetableWelcomeKey = null;
   function dismissTimetableWelcome() {
     const semester = getCurrentSchoolSemester();
-    localStorage.setItem(`ckh_timetable_welcome_${semester.academicYearStart}_${semester.semester}`, 'dismissed');
+    const key = timetableWelcomeKey
+      || `ckh_timetable_welcome_${window.currentStudentId || 'unknown'}_${semester.academicYearStart}_${semester.semester}`;
+    localStorage.setItem(key, 'dismissed');
     document.getElementById('timetableWelcomeModal').classList.remove('open');
+  }
+  const timetableWelcomeModalEl = document.getElementById('timetableWelcomeModal');
+  if (timetableWelcomeModalEl) {
+    timetableWelcomeModalEl.addEventListener('click', e => { if (e.target === timetableWelcomeModalEl) dismissTimetableWelcome(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && timetableWelcomeModalEl.classList.contains('open')) dismissTimetableWelcome(); });
   }
 
   async function renderUpcomingLessons(user, semester) {
@@ -294,8 +303,7 @@
 I have paid for a pack of five tuition lessons (small group / one-on-one - please state which). My application reference is ${app.id}. I will attach or forward my payment confirmation.
 
 Name: ${app.name || ''}`;
-    box.innerHTML = `
-      <div style="background:#eff9f1;border:1px solid #9bcba8;border-radius:12px;padding:18px 20px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">
+    const payDetails = `
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><span aria-label="M-Pesa" style="background:#168a50;color:white;font-weight:800;font-size:12px;letter-spacing:.5px;padding:6px 9px;border-radius:5px;">M-PESA</span><span style="font-family:'Fraunces',serif;font-size:19px;font-weight:600;">${left > 0 ? 'Buy your next five lessons' : 'Pay for your next five lessons'}</span></div>
         ${status}
         <div>Tuition is paid per lesson, in packs of five. Pay for the pack that matches your lessons, then send the confirmation to the school.${left > 0 || access.demoAvailable ? '' : ' Your portal unlocks as soon as the school confirms payment.'}</div>
@@ -308,9 +316,25 @@ Name: ${app.name || ''}`;
           ${pay.notes ? `<div style="margin-top:10px;font-size:12.5px;color:var(--ink-soft);">${esc(pay.notes)}</div>` : ''}
         </div>
         <p style="margin:12px 0 8px;">After paying, send your payment confirmation to the school and say whether your lessons are small group or one-on-one. The admin will verify it and add the five lessons to your account.</p>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" href="https://wa.me/254791197950?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">Send reference on WhatsApp</a><a class="btn btn-outline btn-sm" href="mailto:admissions@ckhinternationalschool.com?subject=${encodeURIComponent(`Tuition payment ${app.id}`)}&body=${encodeURIComponent(emailBody)}">Email the school</a></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" href="https://wa.me/254791197950?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">Send reference on WhatsApp</a><a class="btn btn-outline btn-sm" href="mailto:admissions@ckhinternationalschool.com?subject=${encodeURIComponent(`Tuition payment ${app.id}`)}&body=${encodeURIComponent(emailBody)}">Email the school</a></div>`;
+    // Students who still have prepaid lessons only need a one-line reminder;
+    // the pack prices and payment details stay one tap away.
+    const hasLessonsLeft = left > 0;
+    box.innerHTML = `
+      <div style="background:#eff9f1;border:1px solid #9bcba8;border-radius:12px;padding:${hasLessonsLeft ? '14px 16px' : '18px 20px'};margin-bottom:16px;font-size:13.5px;color:var(--navy-900);">
+        ${hasLessonsLeft ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;"><div>You have <strong>${left} prepaid lesson${left === 1 ? '' : 's'}</strong>. Book from your <a href="timetable.html" style="font-weight:700;">timetable</a>.</div><button type="button" class="btn btn-outline btn-sm" id="tuitionBuyMoreBtn" onclick="toggleTuitionPaymentDetails()">Buy more lessons</button></div>` : ''}
+        <div id="tuitionPayDetails" style="${hasLessonsLeft ? 'display:none;margin-top:12px;' : ''}">${payDetails}</div>
       </div>`;
     box.style.display = 'block';
+  }
+
+  function toggleTuitionPaymentDetails() {
+    const details = document.getElementById('tuitionPayDetails');
+    const btn = document.getElementById('tuitionBuyMoreBtn');
+    if (!details) return;
+    const open = details.style.display === 'none';
+    details.style.display = open ? 'block' : 'none';
+    if (btn) btn.textContent = open ? 'Hide payment details' : 'Buy more lessons';
   }
   async function renderSemesterPaymentNotice(app, access) {
     const box = document.getElementById('depositNotice');
@@ -461,7 +485,8 @@ Name: ${app.name || ''}`;
     } else {
       // Messages are only open to students whose portal is unlocked, so only then show the unread badge.
       Messaging.watchUnread('#sidebar a[href="communication.html"]');
-      const welcomeKey = `ckh_timetable_welcome_${access.semester.academicYearStart}_${access.semester.semester}`;
+      const welcomeKey = `ckh_timetable_welcome_${user.id}_${access.semester.academicYearStart}_${access.semester.semester}`;
+      timetableWelcomeKey = welcomeKey;
       if (!localStorage.getItem(welcomeKey)) {
         document.getElementById('timetableWelcomeModal').classList.add('open');
       }

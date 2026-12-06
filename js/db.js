@@ -250,7 +250,6 @@ async function getCurrentUser() {
   return user;
 }
 
-const PORTAL_NOTIFICATION_SEEN_KEY = 'ckh-portal-notifications-seen';
 const TUITION_DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 function tuitionBookingWhen(booking) {
@@ -332,10 +331,13 @@ async function getPortalNotificationItems(user) {
         relevant.forEach(b => {
           const when = tuitionBookingWhen(b);
           const course = courseName(b.courseId);
+          // id = booking + status + last-change time, so a rebook or a second
+          // cancellation is a NEW notification while dismissed ones stay hidden.
+          const stamp = Date.parse(b.updatedAt || b.createdAt || '') || 0;
           if (b.status === 'booked') {
-            add(`booking-new-${b.id}`, `New tuition booking: ${studentName(b.studentId)}, ${when}${b.isDemo ? ' (free demo)' : ''}`, course, 'timetable.html');
+            add(`booking-${b.id}-booked-${stamp}`, `New tuition booking: ${studentName(b.studentId)}, ${when}${b.isDemo ? ' (free demo)' : ''}`, course, 'timetable.html');
           } else {
-            add(`booking-cancelled-${b.id}`, `Booking cancelled: ${studentName(b.studentId)}, ${when}`, course, 'timetable.html');
+            add(`booking-${b.id}-cancelled-${stamp}`, `Booking cancelled: ${studentName(b.studentId)}, ${when}`, course, 'timetable.html');
           }
         });
       }
@@ -343,9 +345,9 @@ async function getPortalNotificationItems(user) {
   } else if (user.role === 'student') {
     const access = await getMyAdmissionAccess(user);
     if (access.approved && !access.unlocked) {
-      add('payment-needed', access.tuition ? 'Five prepaid lessons are needed to continue' : `${access.semester.label} payment needs school confirmation`, 'View your payment instructions.', 'dashboard.html');
+      add(`payment-needed-${access.semester.academicYearStart}-${access.semester.semester}`, access.tuition ? 'Five prepaid lessons are needed to continue' : `${access.semester.label} payment needs school confirmation`, 'View your payment instructions.', 'dashboard.html');
     } else if (access.tuition && access.lessonCreditsRemaining > 0) {
-      add('tuition-credit', `${access.lessonCreditsRemaining} prepaid lesson${access.lessonCreditsRemaining === 1 ? '' : 's'} remain`, 'Book a tuition lesson from your timetable.', 'timetable.html');
+      add(`tuition-credit-${access.lessonCreditsRemaining}`, `${access.lessonCreditsRemaining} prepaid lesson${access.lessonCreditsRemaining === 1 ? '' : 's'} remain`, 'Book a tuition lesson from your timetable.', 'timetable.html');
     }
     // The student's own tuition bookings (confirmations + recent cancellations).
     try {
@@ -363,10 +365,11 @@ async function getPortalNotificationItems(user) {
         relevant.forEach(b => {
           const when = tuitionBookingWhen(b);
           const course = courseName(b.courseId);
+          const stamp = Date.parse(b.updatedAt || b.createdAt || '') || 0;
           if (b.status === 'booked') {
-            add(`my-booking-${b.id}`, `Booking confirmed: ${when}${b.isDemo ? ' (free demo)' : ''}`, course, 'timetable.html');
+            add(`my-booking-${b.id}-booked-${stamp}`, `Booking confirmed: ${when}${b.isDemo ? ' (free demo)' : ''}`, course, 'timetable.html');
           } else {
-            add(`my-booking-cancelled-${b.id}`, `Booking cancelled: ${when}`, course, 'timetable.html');
+            add(`my-booking-${b.id}-cancelled-${stamp}`, `Booking cancelled: ${when}`, course, 'timetable.html');
           }
         });
       }
@@ -376,6 +379,73 @@ async function getPortalNotificationItems(user) {
     if (recent.length) add('announcements-recent', `${recent.length} recent school announcement${recent.length === 1 ? '' : 's'}`, 'Open your communication page.', 'communication.html');
   }
   return items;
+}
+
+// ---------------------------------------------------------------------
+// Notification read/dismiss state (migration_42_notification_state).
+// Each generated item has a stable id; per user, an item is unread (no
+// row), 'read' or 'dismissed' (hidden). State is stored in the
+// notification_state table so it follows the user across devices;
+// localStorage is a per-device cache and the fallback when the table is
+// missing or unreachable - the bell must never break because of it.
+// ---------------------------------------------------------------------
+const PORTAL_NOTIF_STATE_CACHE_PREFIX = 'ckh-portal-notif-state:';
+const PORTAL_NOTIF_STATE_MAX_AGE_MS = 60 * 86400000;
+
+function notifStateCacheKey(userId) { return PORTAL_NOTIF_STATE_CACHE_PREFIX + userId; }
+function readNotifStateCache(userId) {
+  try { return JSON.parse(localStorage.getItem(notifStateCacheKey(userId)) || '{}') || {}; }
+  catch (_) { return {}; }
+}
+function writeNotifStateCache(userId, map) {
+  try { localStorage.setItem(notifStateCacheKey(userId), JSON.stringify(map)); } catch (_) {}
+}
+
+// Returns { [notifId]: { s: 'read'|'dismissed', t: epochMs } }.
+async function loadPortalNotificationState(user) {
+  try {
+    const { data, error } = await sb.from('notification_state')
+      .select('notif_id,state,updated_at').eq('user_id', user.id);
+    if (error) throw error;
+    const map = {};
+    (data || []).forEach(row => {
+      map[row.notif_id] = { s: row.state, t: new Date(row.updated_at || 0).getTime() || Date.now() };
+    });
+    writeNotifStateCache(user.id, map);
+    return map;
+  } catch (_) {
+    return readNotifStateCache(user.id);
+  }
+}
+
+async function setPortalNotificationState(user, notifId, state) {
+  const map = readNotifStateCache(user.id);
+  map[String(notifId)] = { s: state, t: Date.now() };
+  writeNotifStateCache(user.id, map);
+  try {
+    const { error } = await sb.from('notification_state').upsert(
+      { user_id: user.id, notif_id: String(notifId), state, updated_at: new Date().toISOString() },
+      { onConflict: 'user_id,notif_id' }
+    );
+    if (error) throw error;
+  } catch (_) { /* table not migrated yet - the localStorage cache already holds it */ }
+}
+
+// Drops state rows whose notification no longer exists and which are older
+// than 60 days. Runs in the background; failures are ignored.
+function prunePortalNotificationState(user, state, items) {
+  const live = new Set(items.map(item => item.id));
+  const cutoff = Date.now() - PORTAL_NOTIF_STATE_MAX_AGE_MS;
+  const stale = Object.keys(state).filter(id => !live.has(id) && (state[id].t || 0) < cutoff);
+  if (!stale.length) return;
+  stale.forEach(id => { delete state[id]; });
+  writeNotifStateCache(user.id, state);
+  (async () => {
+    try {
+      const { error } = await sb.from('notification_state').delete().eq('user_id', user.id).in('notif_id', stale);
+      if (error) throw error;
+    } catch (_) { /* best effort */ }
+  })();
 }
 
 async function initPortalNotificationBell(user) {
@@ -389,28 +459,81 @@ async function initPortalNotificationBell(user) {
   button.setAttribute('aria-expanded', 'false');
   button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="portal-notification-count" hidden></span>';
   const panel = document.createElement('div'); panel.className = 'portal-notification-panel'; panel.hidden = true;
-  panel.innerHTML = '<div class="portal-notification-heading">Notifications</div><div class="portal-notification-items"></div>';
+  panel.innerHTML = '<div class="portal-notification-heading"><span>Notifications</span><span class="portal-notification-actions"><button type="button" class="portal-notif-action" data-notif-action="read">Mark all as read</button><button type="button" class="portal-notif-action" data-notif-action="clear">Clear all</button></span></div><div class="portal-notification-items"></div>';
   wrap.append(button, panel);
   const exitLink = topbar.querySelector('.exit-link');
   if (exitLink) exitLink.before(wrap); else topbar.append(wrap);
-  const seenKey = `${PORTAL_NOTIFICATION_SEEN_KEY}:${user.id}`;
-  const render = async (markSeen = false) => {
+  const badge = button.querySelector('.portal-notification-count');
+  const list = panel.querySelector('.portal-notification-items');
+  let bellItems = [];
+  let bellState = {};
+
+  const render = async () => {
     const items = await getPortalNotificationItems(user);
-    let seen = []; try { seen = JSON.parse(localStorage.getItem(seenKey) || '[]'); } catch (_) {}
-    const count = markSeen ? 0 : items.filter(item => !seen.includes(item.id)).length;
-    const badge = button.querySelector('.portal-notification-count');
-    badge.hidden = count === 0;
-    badge.textContent = count > 0 ? (count > 9 ? '9+' : String(count)) : '';
-    const list = panel.querySelector('.portal-notification-items'); list.innerHTML = '';
-    if (!items.length) { const empty = document.createElement('div'); empty.className = 'portal-notification-empty'; empty.textContent = 'You are all caught up.'; list.appendChild(empty); }
-    items.forEach(item => {
-      const link = document.createElement('a'); link.className = 'portal-notification-item'; link.href = item.href;
+    bellItems = items;
+    bellState = await loadPortalNotificationState(user);
+    prunePortalNotificationState(user, bellState, items);
+    const visible = items.filter(item => (bellState[item.id] || {}).s !== 'dismissed');
+    const unread = visible.filter(item => (bellState[item.id] || {}).s !== 'read').length;
+    badge.hidden = unread === 0;
+    badge.textContent = unread > 9 ? '9+' : String(unread);
+    list.innerHTML = '';
+    if (!visible.length) {
+      const empty = document.createElement('div');
+      empty.className = 'portal-notification-empty'; empty.textContent = 'You are all caught up.';
+      list.appendChild(empty);
+      return;
+    }
+    visible.forEach(item => {
+      const isUnread = (bellState[item.id] || {}).s !== 'read';
+      const row = document.createElement('div');
+      row.className = 'portal-notification-row';
+      const link = document.createElement('a');
+      link.className = 'portal-notification-item' + (isUnread ? ' is-unread' : '');
+      link.href = item.href;
       const title = document.createElement('strong'); title.textContent = item.title;
       const detail = document.createElement('span'); detail.textContent = item.detail;
-      link.append(title, detail); list.appendChild(link);
+      link.append(title, detail);
+      if (isUnread) {
+        const dot = document.createElement('span');
+        dot.className = 'portal-notification-dot'; dot.setAttribute('aria-hidden', 'true');
+        link.appendChild(dot);
+      }
+      link.addEventListener('click', event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        setPortalNotificationState(user, item.id, 'read')
+          .then(() => { window.location.href = item.href; })
+          .catch(() => { window.location.href = item.href; });
+      });
+      const dismiss = document.createElement('button');
+      dismiss.type = 'button';
+      dismiss.className = 'portal-notification-dismiss';
+      dismiss.setAttribute('aria-label', 'Dismiss notification');
+      dismiss.textContent = '×';
+      dismiss.addEventListener('click', async event => {
+        event.preventDefault(); event.stopPropagation();
+        await setPortalNotificationState(user, item.id, 'dismissed');
+        render();
+      });
+      row.append(link, dismiss);
+      list.appendChild(row);
     });
-    if (markSeen) { localStorage.setItem(seenKey, JSON.stringify(items.map(item => item.id))); }
   };
+
+  panel.querySelector('[data-notif-action="read"]').addEventListener('click', async () => {
+    const targets = bellItems.filter(item => {
+      const s = (bellState[item.id] || {}).s;
+      return s !== 'dismissed' && s !== 'read';
+    });
+    await Promise.all(targets.map(item => setPortalNotificationState(user, item.id, 'read')));
+    render();
+  });
+  panel.querySelector('[data-notif-action="clear"]').addEventListener('click', async () => {
+    await Promise.all(bellItems.map(item => setPortalNotificationState(user, item.id, 'dismissed')));
+    render();
+  });
+
   button.addEventListener('click', async () => {
     const open = panel.hidden; panel.hidden = !open; button.setAttribute('aria-expanded', String(open));
     if (open) {
@@ -423,13 +546,13 @@ async function initPortalNotificationBell(user) {
       } else {
         panel.style.top = '';
       }
-      await render(true);
+      await render();
     }
   });
   document.addEventListener('click', event => { if (!wrap.contains(event.target)) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); } });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !panel.hidden) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); } });
-  await render(false);
-  setInterval(() => render(false), 60000);
+  await render();
+  setInterval(() => render(), 60000);
 }
 
 // ---------------------------------------------------------------------
