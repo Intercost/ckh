@@ -321,9 +321,9 @@
                     btn.textContent = 'Uploading ' + file.name + '...';
                     const safeName = String(file.name).replace(/[^\w.\-]+/g, '_');
                     const path = `teachers/${trackedRef}/response/${Date.now()}-${safeName}`;
-                    const stored = await uploadApplicationDocument(path, file);
-                    if (!stored) throw new Error(`Could not upload "${file.name}". Please try again.`);
-                    docs.push({ name: file.name, path: stored, type: file.type || '', kind: '' });
+                    const up = await uploadApplicationDocument(path, file);
+                    if (!up.success) throw new Error(`Could not upload "${file.name}": ${up.message || 'unknown error'}`);
+                    docs.push({ name: file.name, path: up.path, type: file.type || '', kind: '' });
                 }
                 btn.textContent = 'Sending...';
                 const res = await respondToMoreInfoRequest(trackedRef, trackedEmail, docs);

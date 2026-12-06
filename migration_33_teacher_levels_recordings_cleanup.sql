@@ -292,10 +292,13 @@ alter table public.curriculum_term_fees
 
 alter table public.curriculum_term_fees
   add constraint curriculum_term_fees_curriculum_key_check
-  check (curriculum_key in ('cambridge','pearson','ib','american','cbc','coding'));
+  check (curriculum_key in ('cambridge','pearson','ib','american','cbc','coding')) not valid;
 alter table public.curriculum_term_fees
   add constraint curriculum_term_fees_key_stage_check
-  check (key_stage in ('KS1','KS2','KS3','KS4','KS5','Beginner','Intermediate','Advanced'));
+  -- Superset of migration_34's list so this migration can run before OR after
+  -- it. NOT VALID: enforces new writes but does not scan existing rows, so it
+  -- cannot fail on fee rows that were seeded before this constraint existed.
+  check (key_stage in ('KS1','KS2','KS3','KS4','KS5','Beginner','Intermediate','Advanced','Robotics & Coding','Python Programming')) not valid;
 
 insert into public.curriculum_term_fees (curriculum_key, key_stage, term_fee_kes, deposit_percent)
 select 'coding', stage, 0, 50

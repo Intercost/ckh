@@ -896,10 +896,16 @@ async function unenrollStudent(enrollmentId) {
 // Admin: edit another user's profile (name, phone, grade, curriculum,
 // learningType, subjects). Role changes and logins are not touched here.
 async function adminUpdateProfile(userId, updates) {
-  const allowed = ['name', 'phone', 'grade', 'curriculum', 'learningType', 'subjects'];
+  const allowed = ['name', 'phone', 'grade', 'curriculum', 'learningType', 'subjects', 'employmentType'];
   const clean = {};
   allowed.forEach(key => { if (updates[key] !== undefined) clean[key] = updates[key]; });
-  const { data, error } = await sb.from('profiles').update(rowToSnake(clean)).eq('id', userId).select().single();
+  let { data, error } = await sb.from('profiles').update(rowToSnake(clean)).eq('id', userId).select().single();
+  // profiles.employment_type only exists after migration_35 - retry without it
+  // so name/phone/subjects still save if the migration has not been run yet.
+  if (error && clean.employmentType !== undefined && /employment_type/i.test(error.message || '')) {
+    delete clean.employmentType;
+    ({ data, error } = await sb.from('profiles').update(rowToSnake(clean)).eq('id', userId).select().single());
+  }
   if (error) return { success: false, message: error.message };
   return { success: true, profile: rowToCamel(data) };
 }
@@ -967,12 +973,52 @@ async function resetUserPassword(userId) {
 // Supabase Storage helpers for application documents
 // ---------------------------------------------------------------------
 
-// Upload a File object to the 'applications' bucket. Returns the storage
-// path on success, or null on failure.
+// Upload a File object to the 'applications' bucket. Returns
+// { success, path } on success or { success:false, message } on failure.
+// upsert:false matches apply-teacher.html - the anon INSERT policy does not
+// grant UPDATE, so upsert can fail even for a brand-new path.
 async function uploadApplicationDocument(path, file) {
-  const { data, error } = await sb.storage.from('applications').upload(path, file, { upsert: true });
-  if (error) { console.error('uploadApplicationDocument error:', error.message); return null; }
-  return data.path;
+  const { data, error } = await sb.storage.from('applications').upload(path, file, { upsert: false });
+  if (error) { console.error('uploadApplicationDocument error:', error.message); return { success: false, message: error.message }; }
+  return { success: true, path: data.path };
+}
+
+// Admin: attach a document to a teacher application on the applicant's behalf
+// (e.g. they emailed or WhatsApped it after the portal upload failed). When
+// the application is waiting for more info it goes back to 'pending' with the
+// same "Documents received" note the applicant upload uses, so the bell and
+// dashboard counts treat it identically.
+async function adminAttachApplicationDocument(applicationId, doc) {
+  // Tolerate migration_33 not being run yet: fall back to the basic columns.
+  let app = null, fetchErr = null;
+  ({ data: app, error: fetchErr } = await sb.from('teacher_applications')
+    .select('id,status,documents,admin_note_history,info_response_count').eq('id', applicationId).single());
+  let hasHistory = !fetchErr;
+  if (fetchErr) {
+    ({ data: app, error: fetchErr } = await sb.from('teacher_applications')
+      .select('id,status,documents').eq('id', applicationId).single());
+  }
+  if (fetchErr || !app) return { success: false, message: (fetchErr && fetchErr.message) || 'Application not found.' };
+
+  const docs = Array.isArray(app.documents) ? app.documents.slice() : [];
+  docs.push({ name: doc.name, path: doc.path, type: doc.type || '', kind: doc.kind || '' });
+  const update = { documents: docs, reviewed_at: new Date().toISOString() };
+
+  if (hasHistory) {
+    const history = Array.isArray(app.admin_note_history) ? app.admin_note_history.slice() : [];
+    history.push({ at: new Date().toISOString(), by: 'admin', note: `School attached document "${doc.name}" on behalf of the applicant.` });
+    update.admin_note_history = history.slice(-20);
+  }
+  const wasMoreInfo = app.status === 'more_info';
+  if (wasMoreInfo) {
+    update.status = 'pending';
+    update.admin_note = 'Documents received - back in the review queue.';
+    if (hasHistory) update.info_response_count = (Number(app.info_response_count) || 0) + 1;
+  }
+
+  const { error } = await sb.from('teacher_applications').update(update).eq('id', applicationId);
+  if (error) return { success: false, message: error.message };
+  return { success: true, backToReview: wasMoreInfo };
 }
 
 // Generate a temporary signed URL (1-hour expiry) for an admin to view or
@@ -1170,6 +1216,13 @@ async function approveTeacherApplication(applicationId) {
   const mergedSubjects = [...new Set([...(teacher.subjects || []), ...subjectNames])];
   const { error: subjectUpdateError } = await sb.from('profiles').update({ subjects: mergedSubjects }).eq('id', teacher.id);
   if (subjectUpdateError) return { success: false, message: `Teacher account is ready, but subjects could not be saved: ${subjectUpdateError.message}`, user: teacher, accountCreated };
+
+  // Carry the position type the applicant chose onto the teacher profile so
+  // the admin portal can show full-time vs part-time. Best-effort: ignored
+  // when migration_35 has not been run yet.
+  if (['full-time', 'part-time'].includes(application.employment_type)) {
+    await sb.from('profiles').update({ employment_type: application.employment_type }).eq('id', teacher.id);
+  }
 
   const allocations = [];
   for (const vacancyId of vacancyIds) {

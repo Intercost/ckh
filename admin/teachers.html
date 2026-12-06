@@ -205,7 +205,7 @@
     <div class="card">
       <div style="overflow-x:auto;">
         <table class="data-table teachers-table">
-          <thead><tr><th class="t-c-name">Name</th><th class="t-c-email">Email</th><th>Subjects</th><th class="t-c-status">Status</th><th class="t-c-agree">Agreement</th><th class="t-c-actions">Actions</th></tr></thead>
+          <thead><tr><th class="t-c-name">Name</th><th class="t-c-email">Email</th><th>Subjects</th><th>Type</th><th class="t-c-status">Status</th><th class="t-c-agree">Agreement</th><th class="t-c-actions">Actions</th></tr></thead>
           <tbody id="teacherRows"></tbody>
         </table>
       </div>
@@ -295,6 +295,10 @@
           <div class="profile-value" id="jobModalLevels"></div>
         </div>
         <div class="profile-field">
+          <label>Position applied for</label>
+          <div class="profile-value" id="jobModalEmployment"></div>
+        </div>
+        <div class="profile-field">
           <label>TSC Number</label>
           <div class="profile-value" id="jobModalTsc"></div>
         </div>
@@ -326,6 +330,15 @@
         <div class="profile-field" id="jobModalDocsWrap" style="display:none;">
           <label>Uploaded documents</label>
           <div class="doc-btn-list" id="jobModalDocs"></div>
+        </div>
+        <div class="profile-field" id="jobModalAttachWrap">
+          <label>Attach a document for this applicant</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="file" id="jobAttachFile" accept=".pdf,.jpg,.jpeg,.png" style="font-size:13px;flex:1;min-width:200px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="attachJobDocument()">Upload &amp; attach</button>
+          </div>
+          <div class="vacancy-note" style="margin-top:6px;">For applicants who cannot upload themselves (e.g. they emailed or WhatsApped the file). If the application is waiting for more info, attaching a document sends it back to Pending review.</div>
+          <div id="jobAttachMsg" style="font-size:12.5px;margin-top:6px;"></div>
         </div>
         <div id="jobModalActions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
           <button class="btn btn-gold btn-sm" id="jobInviteBtn" onclick="showJobInvitePanel()">Invite for interview</button>
@@ -431,6 +444,14 @@
             </div>
             <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;">Select one or more from the list. Subjects are managed under <em>Open vacancies</em> below.</p>
           </div>
+          <div class="field">
+            <label for="teacherEmployment">Employment type (optional)</label>
+            <select id="teacherEmployment">
+              <option value="">Not set</option>
+              <option value="full-time">Full-time</option>
+              <option value="part-time">Part-time</option>
+            </select>
+          </div>
           <button type="submit" class="btn btn-gold full-btn">Create teacher account</button>
           <div id="addTeacherError" class="error-message"></div>
         </form>
@@ -456,6 +477,14 @@
           <div class="field">
             <label>Subjects taught</label>
             <div id="editSubjectPickerList" class="subject-picker"></div>
+          </div>
+          <div class="field">
+            <label for="editTeacherEmployment">Employment type</label>
+            <select id="editTeacherEmployment">
+              <option value="">Not set</option>
+              <option value="full-time">Full-time</option>
+              <option value="part-time">Part-time</option>
+            </select>
           </div>
           <div class="field">
             <label>Classes this teacher takes</label>
@@ -651,6 +680,13 @@
     window.addEventListener('scroll', () => closeTeacherMenu(false), true);
   }
 
+  function employmentCell(t) {
+    const type = String(t.employmentType || t.employment_type || '').toLowerCase();
+    if (type === 'full-time') return '<span class="status-pill good">Full-time</span>';
+    if (type === 'part-time') return '<span class="status-pill warn">Part-time</span>';
+    return '<span style="color:var(--ink-soft);font-size:12.5px;">—</span>';
+  }
+
   async function renderTeachers() {
     const teachers = await getAllTeachers();
     const rows = document.getElementById('teacherRows');
@@ -684,6 +720,7 @@
         </td>
         <td class="t-ell" data-label="Email" title="${emailSafe}">${emailSafe}</td>
         <td class="t-ell" data-label="Subjects" title="${escapeAttr(subjectList)}">${subjects}</td>
+        <td data-label="Type">${employmentCell(t)}</td>
         <td data-label="Status"><span class="status-pill good">Active</span></td>
         <td data-label="Agreement">${agreementCell}</td>
         <td class="table-actions" data-label="Actions">
@@ -704,11 +741,12 @@
       detail.id = detailId;
       detail.className = 't-detail' + (isOpen ? ' open' : '');
       detail.innerHTML = `
-        <td colspan="6">
+        <td colspan="7">
           <dl class="t-dl">
             <div class="t-mobile-only"><dt>Email</dt><dd>${emailSafe}</dd></div>
             <div><dt>WhatsApp</dt><dd>${escapeAttr(t.phone || '-')}</dd></div>
             <div><dt>Subjects</dt><dd>${subjects}</dd></div>
+            <div class="t-mobile-only"><dt>Type</dt><dd>${employmentCell(t)}</dd></div>
             <div class="t-mobile-only"><dt>Agreement</dt><dd>${agreementCell}</dd></div>
           </dl>
         </td>`;
@@ -756,6 +794,10 @@
     if (!result.success) {
       errEl.textContent = result.message || 'Could not create the account.';
       return false;
+    }
+    const employment = document.getElementById('teacherEmployment').value;
+    if (employment && result.user && result.user.id) {
+      await adminUpdateProfile(result.user.id, { employmentType: employment });
     }
 
     closeAddTeacherModal();
@@ -834,6 +876,8 @@
     document.getElementById('editTeacherEmail').textContent = 'Login email: ' + teacher.email + ' (the login email cannot be changed here)';
     document.getElementById('editTeacherName').value = teacher.name || '';
     document.getElementById('editTeacherPhone').value = teacher.phone || '';
+    document.getElementById('editTeacherEmployment').value = ['full-time', 'part-time'].includes(String(teacher.employmentType || teacher.employment_type || ''))
+      ? (teacher.employmentType || teacher.employment_type) : '';
 
     const courses = await getCertCourses();
     const current = teacher.subjects || [];
@@ -875,7 +919,8 @@
     errEl.textContent = '';
     if (!name) { errEl.textContent = 'Name cannot be empty.'; return false; }
 
-    const result = await adminUpdateProfile(id, { name, phone: phone || null, subjects });
+    const employment = document.getElementById('editTeacherEmployment').value;
+    const result = await adminUpdateProfile(id, { name, phone: phone || null, subjects, employmentType: employment || null });
     if (!result.success) {
       errEl.textContent = result.message || 'Could not save the changes.';
       return false;
@@ -1092,12 +1137,19 @@
     activeJobApplicationId = applicationId;
     activeJobApplication = application;
     hideJobInfoPanel();
+    const attachInput = document.getElementById('jobAttachFile');
+    if (attachInput) attachInput.value = '';
+    const attachMsg = document.getElementById('jobAttachMsg');
+    if (attachMsg) { attachMsg.textContent = ''; attachMsg.style.color = 'var(--ink-soft)'; }
 
     document.getElementById('jobModalRef').textContent = application.id;
     document.getElementById('jobModalName').textContent = application.name;
     document.getElementById('jobModalEmail').textContent = application.email || '-';
     document.getElementById('jobModalPhone').textContent = application.phone || '-';
     document.getElementById('jobModalCourse').textContent = application.certCourseName || '-';
+    const emp = String(application.employmentType || application.employment_type || '').toLowerCase();
+    document.getElementById('jobModalEmployment').textContent =
+      emp === 'full-time' ? 'Full-time' : emp === 'part-time' ? 'Part-time' : 'Not specified';
     document.getElementById('jobModalTsc').textContent = application.tscNumber || 'Not provided';
     document.getElementById('jobModalQualifications').textContent = application.qualifications || 'None provided';
     document.getElementById('jobModalNotes').textContent = application.notes || 'None provided';
@@ -1447,6 +1499,34 @@
       btn.disabled = false;
       btn.textContent = 'Send request + email';
     }
+  }
+
+  // Attach a document the applicant sent another way (email/WhatsApp) to their
+  // application. If they were asked for more info, this returns the
+  // application to Pending review just like the portal upload would.
+  async function attachJobDocument() {
+    const applicationId = activeJobApplicationId;
+    const msgEl = document.getElementById('jobAttachMsg');
+    const fileInput = document.getElementById('jobAttachFile');
+    msgEl.style.color = 'var(--ink-soft)';
+    msgEl.textContent = '';
+    if (!applicationId) return;
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) { msgEl.style.color = '#b3261e'; msgEl.textContent = 'Choose a file first.'; return; }
+    if (file.size > 10 * 1024 * 1024) { msgEl.style.color = '#b3261e'; msgEl.textContent = 'Files must be 10MB or smaller.'; return; }
+    msgEl.textContent = 'Uploading...';
+    const safeName = String(file.name).replace(/[^\w.\-]+/g, '_');
+    const path = `teachers/${applicationId}/admin/${Date.now()}-${safeName}`;
+    const up = await uploadApplicationDocument(path, file);
+    if (!up.success) { msgEl.style.color = '#b3261e'; msgEl.textContent = 'Upload failed: ' + (up.message || 'unknown error'); return; }
+    const res = await adminAttachApplicationDocument(applicationId, { name: file.name, path: up.path, type: file.type || '' });
+    if (!res.success) { msgEl.style.color = '#b3261e'; msgEl.textContent = 'Upload succeeded but could not attach it: ' + (res.message || 'unknown error'); return; }
+    msgEl.style.color = '#176b3a';
+    msgEl.textContent = res.backToReview
+      ? 'Document attached - the application is back to Pending review.'
+      : 'Document attached to the application.';
+    fileInput.value = '';
+    setTimeout(async () => { await openJobApplicationModal(applicationId); await renderJobApplications(); }, 1200);
   }
 
   async function resendMoreInfoEmail() {

@@ -14,7 +14,7 @@ alter table public.curriculum_term_fees
   drop constraint if exists curriculum_term_fees_key_stage_check;
 alter table public.curriculum_term_fees
   add constraint curriculum_term_fees_key_stage_check
-  check (key_stage in ('KS1','KS2','KS3','KS4','KS5','Beginner','Intermediate','Advanced','Robotics & Coding','Python Programming'));
+  check (key_stage in ('KS1','KS2','KS3','KS4','KS5','Beginner','Intermediate','Advanced','Robotics & Coding','Python Programming')) not valid;
 
 -- 2. Confirmed Coding fees. term_fee_kes = ANNUAL (2 x per-term):
 --    Beginner 6,000/term -> 12,000/yr; Intermediate 8,000 -> 16,000;

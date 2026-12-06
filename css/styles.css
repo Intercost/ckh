@@ -408,6 +408,7 @@ nav.links a:hover, nav.links a:focus-visible {
 
 .dash-main {
   padding: 30px 40px 60px;
+  min-width: 0; /* lets the grid column shrink instead of stretching to the widest child */
 }
 
 /* Mobile Header */
@@ -698,7 +699,7 @@ nav.links a:hover, nav.links a:focus-visible {
   }
 
   .dash-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr); /* plain 1fr can grow past the screen and cause sideways scrolling */
   }
 
   .dash-sidebar {
@@ -742,7 +743,7 @@ nav.links a:hover, nav.links a:focus-visible {
   }
 
   .grid-cards {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .card.span2 {
@@ -1326,8 +1327,13 @@ nav.links a:hover, nav.links a:focus-visible {
 .portal-notification-item strong,.portal-notification-item span{display:block}
 .portal-notification-item span,.portal-notification-empty{margin-top:4px;color:var(--ink-soft);font-size:12px;line-height:1.45}
 .portal-notification-empty{padding:18px}
+@media(max-width:980px){
+  /* the topbar stacks and centres on mobile, so centre the bell with it instead of pushing it to the edge */
+  .portal-notification-wrap{margin-left:auto;margin-right:auto}
+  .dash-topbar .portal-vacancy-link{margin-left:0}
+}
 @media(max-width:620px){
-  .portal-notification-wrap{margin-right:7px}
+  .portal-notification-wrap{margin-right:auto}
   .portal-notification-bell{width:38px;height:38px}
   .portal-notification-panel{
     position:fixed;
