@@ -1,7 +1,7 @@
 /* CKH App service worker - makes the portal installable and usable offline.
    Only same-origin GET requests are touched; Sup/EmailJS API calls are
    cross-origin and always go to the network. */
-const CACHE = 'ckh-app-v2';
+const CACHE = 'ckh-app-v3';
 const PRECACHE = [
   './',
   'index.html',
@@ -59,8 +59,25 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Static assets: stale-while-revalidate - instant from cache, refreshed
-  // in the background so updates still arrive.
+  // Code (JS/CSS): network first so a new page never runs against an old
+  // script. The cached copy is only used when the network is unavailable.
+  if (/\.(js|css)$/i.test(url.pathname)) {
+    event.respondWith(
+      fetch(request)
+        .then(response => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then(c => c.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Other static assets (images, fonts, manifest): stale-while-revalidate -
+  // instant from cache, refreshed in the background so updates still arrive.
   if (isStaticAsset(url.pathname)) {
     event.respondWith(
       caches.open(CACHE).then(cache =>
