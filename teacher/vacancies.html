@@ -422,12 +422,15 @@
         }).filter(Boolean);
         return parts.length ? esc(parts.join(' | ')) : '-';
       })();
+      const repliedDocs = a.status === 'pending' && typeof isTeacherApplicationReplied === 'function' && isTeacherApplicationReplied(a);
+      const statusLabel = repliedDocs ? 'Documents received' : (JOB_STATUS_LABEL[a.status] || a.status);
+      const statusClass = repliedDocs ? 'st-replied' : (JOB_STATUS_CLASS[a.status] || '');
       return `<tr>
         <td data-label="Reference">${esc(a.id)}</td>
         <td data-label="Subjects">${esc(a.certCourseName || '-')}</td>
         <td data-label="Levels">${levelsText}</td>
         <td data-label="Applied">${esc((a.submittedAt || '').slice(0, 10) || '-')}</td>
-        <td data-label="Status"><span class="status-pill ${JOB_STATUS_CLASS[a.status] || ''}">${JOB_STATUS_LABEL[a.status] || esc(a.status)}</span></td>
+        <td data-label="Status"><span class="status-pill ${statusClass}">${esc(statusLabel)}</span></td>
         <td data-label="Interview">${interview}</td>
       </tr>`;
     }).join('');

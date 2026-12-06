@@ -254,13 +254,11 @@ async function getPortalNotificationItems(user) {
     const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
     const interviewsToday = jobs.filter(item => item.status === 'interview' && item.interviewAt && new Date(item.interviewAt) >= todayStart && new Date(item.interviewAt) <= todayEnd).length;
     if (interviewsToday) add(`interviews-today-${interviewsToday}`, `${interviewsToday} interview${interviewsToday === 1 ? '' : 's'} today`, 'Open Scheduled Interviews.', 'interviews.html');
-    // Applicants who uploaded documents answering a "more info" request:
-    // respond_to_more_info sets status back to 'pending' with a
-    // "Documents received" admin note, which stays until the admin acts again.
-    const replied = jobs.filter(item => item.status === 'pending'
-      && Number(item.infoResponseCount) > 0
-      && /documents received/i.test(String(item.adminNote || ''))).length;
-    if (replied) add(`teacher-info-replies-${replied}`, `${replied} applicant${replied === 1 ? '' : 's'} replied with documents`, 'Review the new documents in Teacher Management.', 'teachers.html');
+    // Applicants who uploaded documents answering a "more info" request and
+    // have not been opened since (isTeacherApplicationReplied is shared with
+    // the dashboard count and the teachers.html filter).
+    const repliedApps = jobs.filter(isTeacherApplicationReplied);
+    if (repliedApps.length) add(`teacher-info-replies-${repliedApps.length}`, `${repliedApps.length} applicant${repliedApps.length === 1 ? '' : 's'} replied with documents`, 'Review the new documents in Teacher Management.', 'teachers.html?filter=replied');
   } else if (user.role === 'teacher') {
     const [courses, submissions] = await Promise.all([getDB(DB_KEYS.COURSES), getDB(DB_KEYS.SUBMISSIONS)]);
     const names = new Set(getTeacherCourses(courses, user).map(course => course.name));
@@ -1001,7 +999,7 @@ async function adminAttachApplicationDocument(applicationId, doc) {
   if (fetchErr || !app) return { success: false, message: (fetchErr && fetchErr.message) || 'Application not found.' };
 
   const docs = Array.isArray(app.documents) ? app.documents.slice() : [];
-  docs.push({ name: doc.name, path: doc.path, type: doc.type || '', kind: doc.kind || '' });
+  docs.push({ name: doc.name, path: doc.path, type: doc.type || '', kind: doc.kind || '', at: new Date().toISOString() });
   const update = { documents: docs, reviewed_at: new Date().toISOString() };
 
   if (hasHistory) {
@@ -1014,9 +1012,16 @@ async function adminAttachApplicationDocument(applicationId, doc) {
     update.status = 'pending';
     update.admin_note = 'Documents received - back in the review queue.';
     if (hasHistory) update.info_response_count = (Number(app.info_response_count) || 0) + 1;
+    update.last_info_response_at = new Date().toISOString();
+    update.replied_seen_at = null;
   }
 
-  const { error } = await sb.from('teacher_applications').update(update).eq('id', applicationId);
+  let { error } = await sb.from('teacher_applications').update(update).eq('id', applicationId);
+  if (error && /last_info_response_at|replied_seen_at/i.test(error.message || '')) {
+    // migration_35_replied_flag not run yet: retry without the new columns.
+    const { last_info_response_at, replied_seen_at, ...fallback } = update;
+    ({ error } = await sb.from('teacher_applications').update(fallback).eq('id', applicationId));
+  }
   if (error) return { success: false, message: error.message };
   return { success: true, backToReview: wasMoreInfo };
 }
@@ -1183,6 +1188,47 @@ async function getTeacherApplications() {
   return await getDB('teacher_applications');
 }
 
+// "Replied with documents": the applicant answered a "more info" request
+// (status is back to 'pending') and the admin has not opened the application
+// since. Shared by the bell, the admin dashboard and teachers.html so the
+// counts always agree. Works before migration_35_replied_flag.sql runs by
+// falling back to the admin_note/reviewed_at heuristic (the seen flag then
+// simply cannot be cleared).
+function isTeacherApplicationReplied(app) {
+  if (!app || app.status !== 'pending') return false;
+  let respondedAt = app.lastInfoResponseAt ? new Date(app.lastInfoResponseAt).getTime() : 0;
+  if (!respondedAt && Number(app.infoResponseCount) > 0 && /documents received/i.test(String(app.adminNote || ''))) {
+    respondedAt = app.reviewedAt ? new Date(app.reviewedAt).getTime() : Date.now();
+  }
+  if (!respondedAt) return false;
+  const seenAt = app.repliedSeenAt ? new Date(app.repliedSeenAt).getTime() : 0;
+  if (seenAt && seenAt >= respondedAt) return false;
+  const requestedAt = app.lastInfoRequestAt ? new Date(app.lastInfoRequestAt).getTime() : 0;
+  if (requestedAt && respondedAt <= requestedAt) return false;
+  return true;
+}
+
+// Documents uploaded in the latest reply: tagged 'at' by
+// respond_to_more_info/adminAttachApplicationDocument. Falls back to the
+// last infoResponseCount documents for replies recorded before tagging.
+function teacherApplicationNewDocuments(app) {
+  const docs = Array.isArray(app && app.documents) ? app.documents : [];
+  const requestedAt = app && app.lastInfoRequestAt ? new Date(app.lastInfoRequestAt).getTime() : 0;
+  const tagged = docs.filter(d => d && d.at && (!requestedAt || new Date(d.at).getTime() >= requestedAt));
+  if (tagged.length) return tagged;
+  const n = Math.max(1, Number(app && app.infoResponseCount) || 1);
+  return docs.slice(-n);
+}
+
+// Admin opened a replied application: stamp replied_seen_at so it stops
+// counting as "replied". Silently does nothing if migration_35 has not run.
+async function adminMarkTeacherApplicationRepliedSeen(applicationId) {
+  const { error } = await sb.from('teacher_applications')
+    .update({ replied_seen_at: new Date().toISOString() })
+    .eq('id', applicationId);
+  return { success: !error };
+}
+
 // Admin approval creates/reuses the teacher account and schedules the
 // applied-for vacancy before marking the application approved.
 async function approveTeacherApplication(applicationId) {
@@ -1315,15 +1361,22 @@ async function requestMoreInfoForTeacherApplication(applicationId, note) {
   if (fetchErr) return { success: false, message: fetchErr.message };
   const history = Array.isArray(existing && existing.admin_note_history) ? existing.admin_note_history.slice() : [];
   history.push({ at: new Date().toISOString(), by: 'admin', note: note || '' });
-  const { data, error } = await sb.from('teacher_applications')
-    .update({
-      status: 'more_info',
-      admin_note: note || '',
-      admin_note_history: history.slice(-20),
-      info_request_count: (Number(existing && existing.info_request_count) || 0) + 1,
-      reviewed_at: new Date().toISOString()
-    })
+  const baseUpdate = {
+    status: 'more_info',
+    admin_note: note || '',
+    admin_note_history: history.slice(-20),
+    info_request_count: (Number(existing && existing.info_request_count) || 0) + 1,
+    reviewed_at: new Date().toISOString()
+  };
+  // migration_35_replied_flag columns: stamp the request time and clear any
+  // seen flag; if the migration has not run yet, retry without them.
+  let { data, error } = await sb.from('teacher_applications')
+    .update({ ...baseUpdate, last_info_request_at: new Date().toISOString(), replied_seen_at: null })
     .eq('id', applicationId).select().single();
+  if (error && /last_info_request_at|replied_seen_at/i.test(error.message || '')) {
+    ({ data, error } = await sb.from('teacher_applications')
+      .update(baseUpdate).eq('id', applicationId).select().single());
+  }
   if (error) return { success: false, message: error.message };
   return { success: true, application: rowToCamel(data) };
 }

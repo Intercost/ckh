@@ -216,6 +216,7 @@
       <h2>Teaching job applications <span class="more" id="jobPendingCountTag"></span></h2>
     </div>
     <p style="color:var(--ink-soft);font-size:13.5px;margin:-10px 0 16px;">Applications submitted from the "Teach with us" section on the school website. Approving creates or reuses a teacher account and schedules each selected subject/curriculum.</p>
+    <div class="job-filter-pills" id="jobFilterPills"></div>
     <div class="card" style="margin-bottom:24px;">
       <div style="overflow-x:auto;">
         <table class="data-table">
@@ -274,6 +275,7 @@
       <div class="modal-box">
         <div class="modal-close"><button onclick="closeJobApplicationModal()">✕</button></div>
         <h2>Application <span id="jobModalRef"></span></h2>
+        <div id="jobRepliedBanner" class="replied-banner" style="display:none;"></div>
         <div class="profile-field">
           <label>Applicant</label>
           <div class="profile-value" id="jobModalName"></div>
@@ -1104,18 +1106,76 @@
     interview: 'Interview &amp; Demo'
   };
   const JOB_STATUS_CLASS = {
-    pending: 'warn',
-    approved: 'good',
-    rejected: 'bad',
-    more_info: 'warn',
-    interview: 'warn'
+    pending: 'st-pending',
+    approved: 'st-approved',
+    rejected: 'st-rejected',
+    more_info: 'st-more-info',
+    interview: 'st-interview'
   };
+  const JOB_FILTERS = [
+    ['all', 'All'],
+    ['pending', 'Pending review'],
+    ['more_info', 'Info requested'],
+    ['replied', 'Replied with documents'],
+    ['interview', 'Interview'],
+    ['approved', 'Approved'],
+    ['rejected', 'Rejected']
+  ];
+
+  let jobAppFilter = (() => {
+    const f = new URLSearchParams(window.location.search).get('filter');
+    return ['all', 'pending', 'more_info', 'replied', 'interview', 'approved', 'rejected'].includes(f) ? f : 'all';
+  })();
+
+  function jobFilterCounts(applications) {
+    const counts = { all: applications.length, pending: 0, more_info: 0, replied: 0, interview: 0, approved: 0, rejected: 0 };
+    applications.forEach(a => {
+      if (isTeacherApplicationReplied(a)) counts.replied++;
+      else if (counts[a.status] !== undefined) counts[a.status]++;
+    });
+    return counts;
+  }
+
+  function jobFilterMatches(a, filter) {
+    if (filter === 'all') return true;
+    if (filter === 'replied') return isTeacherApplicationReplied(a);
+    if (filter === 'pending') return a.status === 'pending' && !isTeacherApplicationReplied(a);
+    return a.status === filter;
+  }
+
+  function jobStatusHtml(a) {
+    if (isTeacherApplicationReplied(a)) {
+      const when = a.lastInfoResponseAt
+        ? new Date(a.lastInfoResponseAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+        : '';
+      return `<span class="status-pill st-replied"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="vertical-align:-1px;margin-right:3px;"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Documents received</span>${when ? `<div class="replied-when">${when}</div>` : ''}`;
+    }
+    return `<span class="status-pill ${JOB_STATUS_CLASS[a.status] || ''}">${JOB_STATUS_LABEL[a.status] || a.status}</span>`;
+  }
+
+  function setJobAppFilter(filter) {
+    jobAppFilter = filter;
+    const url = new URL(window.location.href);
+    if (filter === 'all') url.searchParams.delete('filter'); else url.searchParams.set('filter', filter);
+    history.replaceState(null, '', url);
+    renderJobApplications();
+  }
 
   async function renderJobApplications() {
-    const applications = (await getTeacherApplications()).slice().sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''));
+    const allApplications = (await getTeacherApplications()).slice().sort((a, b) => {
+      const ra = isTeacherApplicationReplied(a) ? 1 : 0, rb = isTeacherApplicationReplied(b) ? 1 : 0;
+      if (ra !== rb) return rb - ra;
+      return (b.submittedAt || '').localeCompare(a.submittedAt || '');
+    });
+    const applications = allApplications.filter(a => jobFilterMatches(a, jobAppFilter));
+    const counts = jobFilterCounts(allApplications);
+    const pills = document.getElementById('jobFilterPills');
+    pills.innerHTML = JOB_FILTERS.map(([key, label]) =>
+      `<button type="button" class="job-filter-pill${jobAppFilter === key ? ' active' : ''}" onclick="setJobAppFilter('${key}')">${label} <span class="job-filter-count">${counts[key] || 0}</span></button>`
+    ).join('');
     const rows = document.getElementById('jobApplicationRows');
     const empty = document.getElementById('jobApplicationEmpty');
-    const pendingCount = applications.filter(a => a.status === 'pending').length;
+    const pendingCount = allApplications.filter(a => a.status === 'pending' && !isTeacherApplicationReplied(a)).length;
     document.getElementById('jobPendingCountTag').textContent = pendingCount > 0 ? `(${pendingCount} pending)` : '';
 
     if (applications.length === 0) {
@@ -1130,7 +1190,7 @@
         <td data-label="Applicant">${a.name}</td>
         <td data-label="Course applied for">${a.certCourseName || '-'}</td>
         <td data-label="Contact">${a.phone || a.email || '-'}</td>
-        <td data-label="Status"><span class="status-pill ${JOB_STATUS_CLASS[a.status] || ''}">${JOB_STATUS_LABEL[a.status] || a.status}</span></td>
+        <td data-label="Status">${jobStatusHtml(a)}</td>
         <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="openJobApplicationModal('${a.id}')">View</button></td>
       </tr>`).join('');
   }
@@ -1141,6 +1201,35 @@
     activeJobApplicationId = applicationId;
     activeJobApplication = application;
     hideJobInfoPanel();
+
+    // "Replied with documents" banner: shown at the top of the modal and
+    // cleared (replied_seen_at) as soon as the admin opens it, so the
+    // dashboard/bell counts drop by one.
+    const replied = isTeacherApplicationReplied(application);
+    const repliedBanner = document.getElementById('jobRepliedBanner');
+    if (replied) {
+      const newDocs = teacherApplicationNewDocuments(application);
+      const when = application.lastInfoResponseAt
+        ? new Date(application.lastInfoResponseAt).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })
+        : '';
+      repliedBanner.innerHTML =
+        `<div style="font-weight:700;color:#14532d;margin-bottom:8px;">Applicant replied${when ? ' on ' + escapeHtml(when) : ''} with ${newDocs.length} document${newDocs.length === 1 ? '' : 's'}</div>` +
+        (newDocs.length
+          ? `<div style="display:flex;flex-direction:column;gap:6px;">` + newDocs.map(d => `
+              <button class="doc-view-btn" onclick="openDocViewer('${d.path}','${d.name}','${d.type || ''}')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <span class="new-tag">NEW</span> ${d.name}
+              </button>`).join('') + `</div>`
+          : '');
+      repliedBanner.style.display = 'block';
+      adminMarkTeacherApplicationRepliedSeen(applicationId).then(() => {
+        application.repliedSeenAt = new Date().toISOString();
+        renderJobApplications();
+      });
+    } else {
+      repliedBanner.style.display = 'none';
+      repliedBanner.innerHTML = '';
+    }
     const attachInput = document.getElementById('jobAttachFile');
     if (attachInput) attachInput.value = '';
     const attachMsg = document.getElementById('jobAttachMsg');

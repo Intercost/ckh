@@ -635,6 +635,12 @@ nav.links a:hover, nav.links a:focus-visible {
   color: #9a4a1f;
 }
 
+.tag-soft.good {
+  background: rgba(21, 128, 61, 0.12);
+  border-color: rgba(21, 128, 61, 0.4);
+  color: #166534;
+}
+
 .perf-bar {
   height: 8px;
   border-radius: 99px;
@@ -904,6 +910,128 @@ nav.links a:hover, nav.links a:focus-visible {
   background: rgba(220, 38, 38, 0.1);
   color: #dc2626;
   border-color: rgba(220, 38, 38, 0.25);
+}
+
+/* Teacher application statuses - one clearly different colour each.
+   Text colours are dark enough on their tint backgrounds for contrast. */
+.status-pill.st-pending {
+  background: rgba(217, 119, 6, 0.13);
+  color: #92400e;
+  border-color: rgba(217, 119, 6, 0.4);
+}
+
+.status-pill.st-more-info {
+  background: rgba(234, 88, 12, 0.13);
+  color: #9a3412;
+  border-color: rgba(234, 88, 12, 0.4);
+}
+
+.status-pill.st-replied {
+  background: rgba(21, 128, 61, 0.13);
+  color: #166534;
+  border-color: rgba(21, 128, 61, 0.45);
+}
+
+.status-pill.st-interview {
+  background: rgba(29, 78, 216, 0.12);
+  color: #1e40af;
+  border-color: rgba(29, 78, 216, 0.4);
+}
+
+.status-pill.st-approved {
+  background: rgba(6, 78, 59, 0.16);
+  color: #065f46;
+  border-color: rgba(6, 78, 59, 0.5);
+}
+
+.status-pill.st-rejected {
+  background: rgba(107, 114, 128, 0.15);
+  color: #4b5563;
+  border-color: rgba(107, 114, 128, 0.4);
+}
+
+.replied-when {
+  font-size: 11px;
+  color: var(--ink-soft);
+  margin-top: 3px;
+  white-space: nowrap;
+}
+
+/* Application filter pills (admin/teachers.html) */
+.job-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.job-filter-pill {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--navy-900);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.job-filter-pill:hover {
+  border-color: var(--gold-500);
+}
+
+.job-filter-pill.active {
+  background: var(--navy-900);
+  border-color: var(--navy-900);
+  color: var(--ivory-100);
+}
+
+.job-filter-count {
+  background: rgba(10, 39, 79, 0.08);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.job-filter-pill.active .job-filter-count {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* "Applicant replied" banner inside the application modal */
+.replied-banner {
+  border: 1px solid rgba(21, 128, 61, 0.45);
+  background: rgba(21, 128, 61, 0.07);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+}
+
+.replied-banner .doc-view-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.new-tag {
+  background: #15803d;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  border-radius: 4px;
+  padding: 2px 6px;
 }
 
 .modal-overlay {

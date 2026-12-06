@@ -388,14 +388,19 @@
     // so the numbers always match.
     const teacherApps = await getTeacherApplications();
     const pendingTeacherApps = teacherApps.filter(a => a.status === 'pending' || a.status === 'more_info').length;
-    const infoReplies = teacherApps.filter(a => a.status === 'pending' && Number(a.infoResponseCount) > 0 && /documents received/i.test(String(a.adminNote || ''))).length;
+    const repliedApps = teacherApps.filter(isTeacherApplicationReplied);
+    const infoReplies = repliedApps.length;
     const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
     const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
     const interviewsToday = teacherApps.filter(a => a.status === 'interview' && a.interviewAt && new Date(a.interviewAt) >= todayStart && new Date(a.interviewAt) <= todayEnd).length;
     const pendingFeePayments = (semesterPayments || []).filter(p => p.status === 'pending').length;
     const pendingItems = [];
     if (pendingTeacherApps > 0) pendingItems.push({ t: 'Teacher applications awaiting review', d: 'Review applicants, levels and certificates', tag: pendingTeacherApps, cls: 'warn', href: 'teachers.html' });
-    if (infoReplies > 0) pendingItems.push({ t: 'Applicants replied with documents', d: 'Answers to requests for more information', tag: infoReplies, cls: 'warn', href: 'teachers.html' });
+    if (infoReplies > 0) {
+      const names = repliedApps.slice(0, 3).map(a => `${a.name || 'Applicant'} (${a.id})`).join(', ')
+        + (infoReplies > 3 ? ` +${infoReplies - 3} more` : '');
+      pendingItems.push({ t: 'Applicants replied with documents', d: names, tag: infoReplies, cls: 'good', href: 'teachers.html?filter=replied' });
+    }
     if (interviewsToday > 0) pendingItems.push({ t: 'Interviews today', d: 'Join or reschedule from Scheduled Interviews', tag: interviewsToday, cls: 'warn', href: 'interviews.html' });
     if (pendingApplications > 0) pendingItems.push({ t: 'Admission applications awaiting review', d: 'Review in Admissions', tag: pendingApplications, cls: 'warn', href: 'admissions.html' });
     if (pendingFeePayments > 0) pendingItems.push({ t: 'Fee payments to confirm', d: 'Semester payments awaiting confirmation', tag: pendingFeePayments, cls: 'warn', href: 'finance.html' });
