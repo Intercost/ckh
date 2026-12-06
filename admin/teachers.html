@@ -51,7 +51,7 @@
         .t-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .t-date { font-size: 11px; color: var(--ink-soft, #4a5674); margin-top: 2px; white-space: nowrap; }
         .t-actions { display: inline-flex; }
-        .t-menu { position: fixed; z-index: 150; min-width: 200px; padding: 6px; background: #fff; border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 12px; box-shadow: 0 14px 40px rgba(7, 27, 58, 0.2); text-align: left; }
+        .t-menu { position: fixed; z-index: 150; min-width: 200px; max-width: calc(100vw - 16px); padding: 6px; background: #fff; border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 12px; box-shadow: 0 14px 40px rgba(7, 27, 58, 0.2); text-align: left; }
         .t-menu[hidden] { display: none; }
         .t-menu button { display: block; width: 100%; padding: 9px 12px; border: none; border-radius: 8px; background: none; font-size: 13.5px; font-weight: 600; color: var(--navy-900, #0a274f); text-align: left; cursor: pointer; }
         .t-menu button:hover, .t-menu button:focus { background: var(--ivory, #f8f4ea); outline: none; }
@@ -84,6 +84,89 @@
           .t-dl > div, .t-dl > div.t-mobile-only { display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); }
           .t-dl > div:last-child { border-bottom: none; }
           .t-dl dd { text-align: right; }
+        }
+
+        /* ===== Teacher list toolbar (search + status + count) ===== */
+        .t-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 0 4px; position: sticky; top: 0; z-index: 30; background: #fff; }
+        .t-toolbar input[type="search"], .t-toolbar select { padding: 9px 12px; border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 10px; font: inherit; font-size: 13.5px; background: #fff; min-height: 40px; }
+        .t-toolbar input[type="search"] { flex: 1 1 200px; min-width: 0; }
+        .t-toolbar .t-count { font-size: 12.5px; color: var(--ink-soft, #4a5674); font-weight: 600; white-space: nowrap; }
+        @media (max-width: 720px) {
+          .t-toolbar { top: 66px; padding: 10px 0 8px; }
+        }
+
+        /* Compact teacher row: avatar + name/subjects + status + actions */
+        .t-person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+        .t-avatar { position: relative; overflow: hidden; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--navy-900, #0a274f); color: var(--gold-300, #e3c47c); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+        .t-avatar img.avatar-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+        .t-person-text { min-width: 0; flex: 1; }
+        .t-subjects-line { font-size: 12px; color: var(--ink-soft, #4a5674); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+        .t-subjects-line { display: none; }
+        @media (max-width: 720px) {
+          .t-subjects-line { display: block; }
+          .t-more { min-width: 40px; min-height: 40px; }
+          .data-table.teachers-table td[data-label="Type"] { display: none; }
+        }
+
+        /* ===== Job applications: chip bar + search ===== */
+        .job-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; margin-bottom: 4px; }
+        .job-chip-bar { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; flex: 1 1 320px; min-width: 0; padding: 2px 2px 12px;
+          -webkit-mask-image: linear-gradient(90deg, #000 90%, transparent); mask-image: linear-gradient(90deg, #000 90%, transparent); }
+        .job-chip-bar::-webkit-scrollbar { display: none; }
+        .job-chip { flex: none; scroll-snap-align: start; display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line, rgba(10,39,79,0.14)); background: #fff; border-radius: 999px; padding: 8px 14px; font-size: 12.5px; font-weight: 600; color: var(--navy-900, #0a274f); cursor: pointer; min-height: 40px; white-space: nowrap; }
+        .job-chip:hover { border-color: var(--gold-500, #c9a13a); }
+        .job-chip:focus-visible { outline: 2px solid var(--gold-500, #c9a13a); outline-offset: 2px; }
+        .job-chip .chip-count { background: rgba(10,39,79,0.08); border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
+        .job-chip.muted { opacity: 0.5; }
+        .job-chip .chip-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; flex: none; }
+        .job-chip.active { color: #fff; border-color: transparent; }
+        .job-chip.active .chip-count { background: rgba(255,255,255,0.22); }
+        .job-chip.active.st-pending { background: #b45309; }
+        .job-chip.active.st-more-info { background: #ea580c; }
+        .job-chip.active.st-replied { background: #15803d; }
+        .job-chip.active.st-interview { background: #1d4ed8; }
+        .job-chip.active.st-approved { background: #047857; }
+        .job-chip.active.st-rejected { background: #6b7280; }
+        .job-chip.active.st-all { background: var(--navy-900, #0a274f); }
+        .job-search { position: relative; flex: 0 1 240px; min-width: 170px; }
+        .job-search input { width: 100%; box-sizing: border-box; padding: 9px 38px 9px 12px; border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 10px; font: inherit; font-size: 13.5px; background: #fff; min-height: 40px; }
+        .job-search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border: none; background: none; font-size: 17px; line-height: 1; color: var(--ink-soft, #4a5674); cursor: pointer; border-radius: 8px; display: none; align-items: center; justify-content: center; }
+        .job-search-clear:hover { background: var(--ivory, #f8f4ea); }
+        .job-search.has-value .job-search-clear { display: inline-flex; }
+        .job-result-line { font-size: 12.5px; color: var(--ink-soft, #4a5674); margin: 2px 2px 10px; }
+        .job-load-more { display: block; margin: 14px auto 4px; min-height: 44px; padding: 10px 26px; }
+
+        /* Subject chips (applications table cell + phone cards) */
+        .job-subjects { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+        .job-sub-chip { font-size: 11.5px; background: var(--ivory, #f8f4ea); border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 999px; padding: 3px 10px; color: var(--ink, #14213d); white-space: nowrap; }
+        .job-sub-more { border: none; background: none; font-size: 11.5px; font-weight: 700; color: #8a6a1f; cursor: pointer; padding: 3px 6px; border-radius: 6px; white-space: nowrap; }
+        .job-sub-more:hover { background: var(--gold-100, #f3e6c4); }
+        .job-sub-more:focus-visible { outline: 2px solid var(--gold-500, #c9a13a); }
+
+        /* Phone: one card per application instead of the table */
+        .job-app-cards { display: none; }
+        .jac-card { border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 12px; background: #fff; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+        .jac-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+        .jac-name { font-weight: 700; color: var(--navy-900, #0a274f); font-size: 15px; min-width: 0; }
+        .jac-meta { font-size: 12px; color: var(--ink-soft, #4a5674); }
+        .jac-view { width: 100%; justify-content: center; min-height: 44px; }
+
+        /* Desktop applications table: fixed layout, sticky head, hairlines */
+        .job-app-table-wrap { overflow-x: auto; }
+        .job-app-table { table-layout: fixed; width: 100%; }
+        .job-app-table th:nth-child(1) { width: 95px; }
+        .job-app-table th:nth-child(4) { width: 15%; }
+        .job-app-table th:nth-child(5) { width: 165px; }
+        .job-app-table th:nth-child(6) { width: 90px; text-align: right; }
+        .job-app-table td { vertical-align: top; }
+        .job-app-table tbody tr:nth-child(even) { background: rgba(10, 39, 79, 0.025); }
+        .job-app-table thead th { position: sticky; top: 0; background: var(--ivory-100, #fffdf7); z-index: 2; }
+        @media (min-width: 901px) {
+          .job-app-table-wrap { overflow-x: visible; }
+        }
+        @media (max-width: 720px) {
+          .job-app-table-wrap { display: none; }
+          .job-app-cards { display: flex; flex-direction: column; gap: 10px; }
         }
     </style>
 
@@ -203,6 +286,15 @@
     </div>
 
     <div class="card">
+      <div class="t-toolbar">
+        <input type="search" id="teacherSearch" placeholder="Search name, email or subject" aria-label="Search teachers">
+        <select id="teacherStatusFilter" aria-label="Filter by status">
+          <option value="all">All</option>
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+        </select>
+        <span class="t-count" id="teacherCount"></span>
+      </div>
       <div style="overflow-x:auto;">
         <table class="data-table teachers-table">
           <thead><tr><th class="t-c-name">Name</th><th class="t-c-email">Email</th><th>Subjects</th><th>Type</th><th class="t-c-status">Status</th><th class="t-c-agree">Agreement</th><th class="t-c-actions">Actions</th></tr></thead>
@@ -213,18 +305,29 @@
     </div>
 
     <div class="section-head" style="margin-top:32px;">
-      <h2>Teaching job applications <span class="more" id="jobPendingCountTag"></span></h2>
+      <h2>Teaching job applications</h2>
+      <span class="more" id="jobPendingCountTag"></span>
     </div>
-    <p style="color:var(--ink-soft);font-size:13.5px;margin:-10px 0 16px;">Applications submitted from the "Teach with us" section on the school website. Approving creates or reuses a teacher account and schedules each selected subject/curriculum.</p>
-    <div class="job-filter-pills" id="jobFilterPills"></div>
+    <div class="job-subtitle" id="jobAppsSubtitle" style="color:var(--ink-soft);font-size:13px;margin:-8px 0 10px;"></div>
+    <p style="color:var(--ink-soft);font-size:13.5px;margin:0 0 14px;">Applications from the school website. Approving creates the teacher account and schedules their subjects.</p>
+    <div class="job-toolbar">
+      <div class="job-chip-bar" id="jobFilterPills"></div>
+      <div class="job-search" id="jobSearchWrap">
+        <input type="search" id="jobAppSearch" placeholder="Search name, reference or subject" aria-label="Search applications">
+        <button type="button" class="job-search-clear" id="jobAppSearchClear" aria-label="Clear search">&times;</button>
+      </div>
+    </div>
+    <div class="job-result-line" id="jobAppsResultLine"></div>
     <div class="card" style="margin-bottom:24px;">
-      <div style="overflow-x:auto;">
-        <table class="data-table">
-          <thead><tr><th>Reference</th><th>Applicant</th><th>Subjects / curricula applied for</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead>
+      <div class="job-app-table-wrap">
+        <table class="data-table job-app-table">
+          <thead><tr><th>Reference</th><th>Applicant</th><th>Subjects / curricula applied for</th><th>Phone</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody id="jobApplicationRows"></tbody>
         </table>
       </div>
+      <div id="jobAppCards" class="job-app-cards"></div>
       <div id="jobApplicationEmpty" class="empty-state" style="display:none;">No teaching job applications yet. Applications submitted from the school website will appear here.</div>
+      <button type="button" class="btn btn-outline btn-sm job-load-more" id="jobAppsLoadMore" style="display:none;" onclick="loadMoreJobApplications()">Load more</button>
     </div>
 
     <div class="section-head">
@@ -693,20 +796,49 @@
     return '<span style="color:var(--ink-soft);font-size:12.5px;">—</span>';
   }
 
+  // Teacher list toolbar state (search + status filter).
+  let teacherQuery = '';
+  let teacherStatus = 'all';
+
+  function teacherInitials(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    return ((parts[0] || '?')[0] + (parts[1] ? parts[1][0] : '')).toUpperCase();
+  }
+
+  function teacherMatchesFilter(t) {
+    const status = String(t.status || 'active').toLowerCase();
+    if (teacherStatus === 'active' && status === 'inactive') return false;
+    if (teacherStatus === 'inactive' && status !== 'inactive') return false;
+    if (!teacherQuery) return true;
+    const hay = `${t.name || ''} ${t.email || ''} ${(t.subjects || []).join(' ')}`.toLowerCase();
+    return teacherQuery.toLowerCase().split(/\s+/).every(w => hay.includes(w));
+  }
+
   async function renderTeachers() {
-    const teachers = await getAllTeachers();
+    const allTeachers = await getAllTeachers();
+    const teachers = allTeachers.filter(teacherMatchesFilter);
     const rows = document.getElementById('teacherRows');
     const empty = document.getElementById('teacherEmpty');
+    const countEl = document.getElementById('teacherCount');
+    if (countEl) countEl.textContent = teachers.length === allTeachers.length
+      ? `${teachers.length} teacher${teachers.length === 1 ? '' : 's'}`
+      : `${teachers.length} of ${allTeachers.length} teachers`;
     closeTeacherMenu(false);
     rows.innerHTML = '';
     if (teachers.length === 0) {
       empty.style.display = 'block';
+      empty.textContent = allTeachers.length === 0
+        ? 'No teacher accounts yet. Add your first teacher above.'
+        : 'No teachers match your search or filter.';
       return;
     }
     empty.style.display = 'none';
     teachers.forEach((t, i) => {
       const subjectList = (t.subjects && t.subjects.length) ? t.subjects.join(', ') : '';
       const subjects = subjectList ? escapeAttr(subjectList) : '<span style="color:var(--ink-soft);">None assigned</span>';
+      const subjectShort = (t.subjects && t.subjects.length)
+        ? escapeHtml(t.subjects.slice(0, 2).join(', ') + (t.subjects.length > 2 ? ` +${t.subjects.length - 2}` : ''))
+        : '';
       const agreementCell = t.agreementSigned
         ? `<span class="status-pill good">Signed</span><div class="t-date">${new Date(t.agreementSignedAt).toLocaleDateString()}</div>`
         : `<span class="status-pill bad">Not signed</span>`;
@@ -720,9 +852,15 @@
       tr.dataset.tid = t.id;
       tr.innerHTML = `
         <td class="t-ell" data-label="Name">
-          <button type="button" class="t-toggle" aria-expanded="${isOpen}" aria-controls="${detailId}" title="Show or hide details">
-            <span class="t-chev" aria-hidden="true">&#9656;</span><span class="t-name">${nameSafe}</span>
-          </button>
+          <div class="t-person">
+            <span class="t-avatar" data-avatar-id="${escapeAttr(t.id)}">${teacherInitials(t.name)}</span>
+            <div class="t-person-text">
+              <button type="button" class="t-toggle" aria-expanded="${isOpen}" aria-controls="${detailId}" title="Show or hide details">
+                <span class="t-chev" aria-hidden="true">&#9656;</span><span class="t-name">${nameSafe}</span>
+              </button>
+              ${subjectShort ? `<div class="t-subjects-line">${subjectShort}</div>` : ''}
+            </div>
+          </div>
         </td>
         <td class="t-ell" data-label="Email" title="${emailSafe}">${emailSafe}</td>
         <td class="t-ell" data-label="Subjects" title="${escapeAttr(subjectList)}">${subjects}</td>
@@ -760,6 +898,7 @@
       rows.appendChild(tr);
       rows.appendChild(detail);
     });
+    if (typeof hydratePeerAvatars === 'function') hydratePeerAvatars(rows).catch(() => {});
   }
 
   async function openAddTeacherModal() {
@@ -1112,20 +1251,27 @@
     more_info: 'st-more-info',
     interview: 'st-interview'
   };
+  // Workflow order, most urgent first. `cls` doubles as the chip's active
+  // colour (matches the .status-pill st-* palette in styles.css).
   const JOB_FILTERS = [
-    ['all', 'All'],
-    ['pending', 'Pending review'],
-    ['more_info', 'Info requested'],
-    ['replied', 'Replied with documents'],
-    ['interview', 'Interview'],
-    ['approved', 'Approved'],
-    ['rejected', 'Rejected']
+    ['replied', 'Replied with documents', 'st-replied'],
+    ['pending', 'Pending review', 'st-pending'],
+    ['more_info', 'Info requested', 'st-more-info'],
+    ['interview', 'Interview', 'st-interview'],
+    ['approved', 'Approved', 'st-approved'],
+    ['rejected', 'Rejected', 'st-rejected'],
+    ['all', 'All', 'st-all']
   ];
+  const JOB_FILTER_CLASS = Object.fromEntries(JOB_FILTERS.map(([k, , c]) => [k, c]));
+  const JOB_APPS_PAGE = 20;
 
   let jobAppFilter = (() => {
     const f = new URLSearchParams(window.location.search).get('filter');
-    return ['all', 'pending', 'more_info', 'replied', 'interview', 'approved', 'rejected'].includes(f) ? f : 'all';
+    return JOB_FILTERS.some(([k]) => k === f) ? f : 'all';
   })();
+  let jobAppQuery = '';
+  let jobAppsLimit = JOB_APPS_PAGE;
+  const jobExpandedSubjects = new Set();
 
   function jobFilterCounts(applications) {
     const counts = { all: applications.length, pending: 0, more_info: 0, replied: 0, interview: 0, approved: 0, rejected: 0 };
@@ -1143,6 +1289,33 @@
     return a.status === filter;
   }
 
+  function jobAppMatchesQuery(a, q) {
+    if (!q) return true;
+    const hay = `${a.id || ''} ${a.name || ''} ${a.certCourseName || ''} ${a.email || ''}`.toLowerCase();
+    return q.toLowerCase().split(/\s+/).every(w => hay.includes(w));
+  }
+
+  function jobSubjectsList(a) {
+    return String(a.certCourseName || '').split(',').map(s => s.trim()).filter(Boolean);
+  }
+
+  function jobSubjectsHtml(a) {
+    const subjects = jobSubjectsList(a);
+    if (!subjects.length) return '<span style="color:var(--ink-soft);font-size:12.5px;">-</span>';
+    const open = jobExpandedSubjects.has(a.id);
+    const shown = open ? subjects : subjects.slice(0, 2);
+    const chips = shown.map(s => `<span class="job-sub-chip">${escapeHtml(s)}</span>`).join('');
+    const more = subjects.length > 2
+      ? `<button type="button" class="job-sub-more" onclick="toggleJobSubjects('${a.id}')">${open ? 'Show less' : `+${subjects.length - 2} more`}</button>`
+      : '';
+    return `<div class="job-subjects">${chips}${more}</div>`;
+  }
+
+  function toggleJobSubjects(id) {
+    if (jobExpandedSubjects.has(id)) jobExpandedSubjects.delete(id); else jobExpandedSubjects.add(id);
+    renderJobApplications();
+  }
+
   function jobStatusHtml(a) {
     if (isTeacherApplicationReplied(a)) {
       const when = a.lastInfoResponseAt
@@ -1155,9 +1328,22 @@
 
   function setJobAppFilter(filter) {
     jobAppFilter = filter;
+    jobAppsLimit = JOB_APPS_PAGE;
     const url = new URL(window.location.href);
     if (filter === 'all') url.searchParams.delete('filter'); else url.searchParams.set('filter', filter);
     history.replaceState(null, '', url);
+    renderJobApplications();
+  }
+
+  function loadMoreJobApplications() {
+    jobAppsLimit += JOB_APPS_PAGE;
+    renderJobApplications();
+  }
+
+  function onJobAppSearch(value) {
+    jobAppQuery = (value || '').trim();
+    jobAppsLimit = JOB_APPS_PAGE;
+    document.getElementById('jobSearchWrap').classList.toggle('has-value', !!jobAppQuery);
     renderJobApplications();
   }
 
@@ -1167,32 +1353,68 @@
       if (ra !== rb) return rb - ra;
       return (b.submittedAt || '').localeCompare(a.submittedAt || '');
     });
-    const applications = allApplications.filter(a => jobFilterMatches(a, jobAppFilter));
     const counts = jobFilterCounts(allApplications);
-    const pills = document.getElementById('jobFilterPills');
-    pills.innerHTML = JOB_FILTERS.map(([key, label]) =>
-      `<button type="button" class="job-filter-pill${jobAppFilter === key ? ' active' : ''}" onclick="setJobAppFilter('${key}')">${label} <span class="job-filter-count">${counts[key] || 0}</span></button>`
-    ).join('');
-    const rows = document.getElementById('jobApplicationRows');
-    const empty = document.getElementById('jobApplicationEmpty');
-    const pendingCount = allApplications.filter(a => a.status === 'pending' && !isTeacherApplicationReplied(a)).length;
-    document.getElementById('jobPendingCountTag').textContent = pendingCount > 0 ? `(${pendingCount} pending)` : '';
+    const filtered = allApplications.filter(a => jobFilterMatches(a, jobAppFilter) && jobAppMatchesQuery(a, jobAppQuery));
+    const visible = filtered.slice(0, jobAppsLimit);
 
-    if (applications.length === 0) {
+    // Chip bar: workflow order, muted at zero, active chip in its status colour.
+    const pills = document.getElementById('jobFilterPills');
+    pills.innerHTML = JOB_FILTERS.map(([key, label, cls]) => {
+      const n = counts[key] || 0;
+      const dot = key === 'replied' && n > 0 ? '<span class="chip-dot" title="New documents to review"></span>' : '';
+      return `<button type="button" class="job-chip ${cls}${n === 0 ? ' muted' : ''}${jobAppFilter === key ? ' active' : ''}" onclick="setJobAppFilter('${key}')">${dot}${label} <span class="chip-count">${n}</span></button>`;
+    }).join('');
+    const activeChip = pills.querySelector('.job-chip.active');
+    if (activeChip) activeChip.scrollIntoView({ inline: 'center', block: 'nearest' });
+
+    // Summary subtitle + result line.
+    const bits = JOB_FILTERS.filter(([k]) => k !== 'all' && counts[k] > 0)
+      .map(([k, label]) => `${counts[k]} ${label.toLowerCase()}`);
+    document.getElementById('jobAppsSubtitle').textContent = bits.length ? bits.join(' · ') : '';
+    document.getElementById('jobPendingCountTag').textContent = '';
+    const resultLine = document.getElementById('jobAppsResultLine');
+    if (allApplications.length === 0) {
+      resultLine.textContent = '';
+    } else if (filtered.length === allApplications.length) {
+      resultLine.textContent = `Showing ${visible.length} of ${allApplications.length} applications`;
+    } else {
+      resultLine.textContent = `Showing ${visible.length} of ${filtered.length} matching applications (${allApplications.length} total)`;
+    }
+    const loadMore = document.getElementById('jobAppsLoadMore');
+    loadMore.style.display = filtered.length > visible.length ? '' : 'none';
+    loadMore.textContent = `Load more (${filtered.length - visible.length} remaining)`;
+
+    const rows = document.getElementById('jobApplicationRows');
+    const cards = document.getElementById('jobAppCards');
+    const empty = document.getElementById('jobApplicationEmpty');
+    if (visible.length === 0) {
       empty.style.display = 'block';
+      empty.textContent = allApplications.length === 0
+        ? 'No teaching job applications yet. Applications submitted from the school website will appear here.'
+        : 'No applications in this view. Try a different filter or search.';
       rows.innerHTML = '';
+      cards.innerHTML = '';
       return;
     }
     empty.style.display = 'none';
-    rows.innerHTML = applications.map(a => `
+
+    rows.innerHTML = visible.map(a => `
       <tr>
         <td data-label="Reference">${a.id}</td>
         <td data-label="Applicant">${a.name}</td>
-        <td data-label="Course applied for">${a.certCourseName || '-'}</td>
-        <td data-label="Contact">${a.phone || a.email || '-'}</td>
+        <td data-label="Subjects">${jobSubjectsHtml(a)}</td>
+        <td data-label="Phone" class="t-ell" title="${escapeAttr(a.phone || '')}">${a.phone || '-'}</td>
         <td data-label="Status">${jobStatusHtml(a)}</td>
         <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="openJobApplicationModal('${a.id}')">View</button></td>
       </tr>`).join('');
+
+    cards.innerHTML = visible.map(a => `
+      <div class="jac-card">
+        <div class="jac-top"><span class="jac-name">${escapeHtml(a.name || '')}</span>${jobStatusHtml(a)}</div>
+        <div class="jac-meta">${a.id} · applied ${(a.submittedAt || '').slice(0, 10) || '-'}</div>
+        ${jobSubjectsHtml(a)}
+        <button type="button" class="btn btn-gold btn-sm jac-view" onclick="openJobApplicationModal('${a.id}')">View application</button>
+      </div>`).join('');
   }
 
   async function openJobApplicationModal(applicationId) {
@@ -1658,6 +1880,13 @@
     if (!currentUser) return;
     setupTeacherTable();
     document.getElementById('jobInviteDateTime').addEventListener('change', onJobInviteDateTimeChange);
+    document.getElementById('teacherSearch').addEventListener('input', e => { teacherQuery = e.target.value.trim(); renderTeachers(); });
+    document.getElementById('teacherStatusFilter').addEventListener('change', e => { teacherStatus = e.target.value; renderTeachers(); });
+    document.getElementById('jobAppSearch').addEventListener('input', e => onJobAppSearch(e.target.value));
+    document.getElementById('jobAppSearchClear').addEventListener('click', () => {
+      document.getElementById('jobAppSearch').value = '';
+      onJobAppSearch('');
+    });
     await Promise.all([renderTeachers(), renderCertCourses(), renderJobApplications()]);
     // Deep link from admin/interviews.html: ?app=<reference> opens that application.
     const appParam = new URLSearchParams(window.location.search).get('app');

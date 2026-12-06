@@ -12,6 +12,8 @@
   const CHILD_KEY = 'ckh-parent-child';
   const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const SUPPORT_WA = 'https://wa.me/254791197950?text=' + encodeURIComponent('Hello CKH support, I need help with the parent portal.');
+  let ppRecById = {};
+  let ppWatchApi = null;
 
   const NAV = [
     ['dashboard', 'dashboard.html', 'Overview', '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>'],
@@ -521,6 +523,7 @@
         .sort((a, b) => (DAY_ORDER.indexOf(a.day) - DAY_ORDER.indexOf(b.day)) || String(a.time).localeCompare(String(b.time)));
       const { data: recData } = await sb.from('lesson_recordings').select('*').order('lesson_date', { ascending: false }).limit(150);
       const recordings = (recData || []).map(rowToCamel);
+      ppRecById = Object.fromEntries(recordings.map(r => [String(r.id), r]));
       const names = courses.map(c => norm(c.name)).filter(Boolean);
       const mine = recordings.filter(r => names.some(n => norm(r.subject).includes(n) || n.includes(norm(r.subject)) && norm(r.subject)));
       const subjects = Array.from(new Set(recordings.map(r => r.subject).filter(Boolean))).sort();
@@ -538,13 +541,67 @@
         const list = f === '__mine' ? (mine.length ? mine : recordings) : recordings.filter(r => !f || r.subject === f);
         $('recList').innerHTML = list.length ? `<div class="pp-scroll"><table class="pp-table"><thead><tr><th>Date</th><th>Lesson</th><th>Subject</th><th>Teacher</th><th></th></tr></thead><tbody>${list.slice(0, 100).map(r => {
           const safe = /^https:\/\/drive\.google\.com\//.test(String(r.driveUrl || ''));
-          return `<tr><td>${fmtDate(r.lessonDate)}</td><td>${esc(r.title)}${r.notes ? `<div class="pp-muted">${esc(r.notes)}</div>` : ''}</td><td>${esc(r.subject || '-')}</td><td>${esc(r.teacherName || '-')}</td><td>${safe ? `<a class="btn btn-outline btn-sm" href="${esc(r.driveUrl)}" target="_blank" rel="noopener">Watch</a>` : ''}</td></tr>`;
+          return `<tr><td>${fmtDate(r.lessonDate)}</td><td>${esc(r.title)}${r.notes ? `<div class="pp-muted">${esc(r.notes)}</div>` : ''}</td><td>${esc(r.subject || '-')}</td><td>${esc(r.teacherName || '-')}</td><td>${safe ? `<button type="button" class="btn btn-outline btn-sm" onclick="ParentPortal.openRecording('${esc(String(r.id))}')">Watch</button>` : ''}</td></tr>`;
         }).join('')}</tbody></table></div>` : '<p class="pp-muted">No recordings have been uploaded yet.</p>';
       };
       $('recFilter').addEventListener('change', draw);
       draw();
     }
   };
+
+  // ---- Lesson recording player (in-page, with expand/theatre controls) ----
+  function ensureWatchModal() {
+    let modal = document.getElementById('ppWatchModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'ppWatchModal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(7,27,58,.6);z-index:5000;display:none;align-items:center;justify-content:center;padding:16px;';
+    modal.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:900px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;position:relative;box-shadow:0 20px 60px rgba(0,0,0,.3);">
+      <button type="button" id="ppWatchClose" aria-label="Close" style="position:absolute;top:10px;right:12px;background:none;border:none;font-size:22px;cursor:pointer;color:var(--ink-soft);z-index:2;">&#10005;</button>
+      <h2 id="ppWatchTitle" style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 4px;font-size:19px;padding-right:34px;"></h2>
+      <div id="ppWatchMeta" style="font-size:12.5px;color:var(--ink-soft);margin-bottom:12px;"></div>
+      <iframe id="ppWatchFrame" style="display:none;width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000;" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
+      <div id="ppWatchErr" style="display:none;text-align:center;padding:20px;color:#991b1b;">The video could not be loaded. <a id="ppWatchOpen" href="#" target="_blank" rel="noopener">Open it in Google Drive instead</a>.</div>
+    </div>`;
+    document.body.appendChild(modal);
+    const close = () => { modal.style.display = 'none'; const f = document.getElementById('ppWatchFrame'); if (f) f.src = 'about:blank'; if (ppWatchApi) ppWatchApi.exitTheatre(); };
+    document.getElementById('ppWatchClose').addEventListener('click', close);
+    modal.addEventListener('click', e => { if (e.target === modal) close(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal.style.display !== 'none') close(); });
+    if (window.RecordingPlayer) {
+      ppWatchApi = RecordingPlayer.attach({
+        backdrop: modal,
+        box: modal.firstElementChild,
+        player: document.getElementById('ppWatchFrame'),
+        close
+      });
+    }
+    return modal;
+  }
+
+  function openRecording(id) {
+    const r = ppRecById[String(id)];
+    if (!r) return;
+    const modal = ensureWatchModal();
+    document.getElementById('ppWatchTitle').textContent = r.title || 'Lesson recording';
+    document.getElementById('ppWatchMeta').textContent = [r.subject, r.grade, r.lessonDate ? fmtDate(r.lessonDate) : '', r.teacherName ? 'Teacher: ' + r.teacherName : ''].filter(Boolean).join(' · ');
+    const frame = document.getElementById('ppWatchFrame');
+    const errBox = document.getElementById('ppWatchErr');
+    frame.style.display = 'none';
+    errBox.style.display = 'none';
+    frame.src = 'about:blank';
+    document.getElementById('ppWatchOpen').href = r.driveUrl || '#';
+    const fileId = r.driveFileId || (String(r.driveUrl || '').match(/\/d\/([^/?#]+)/) || [])[1] || (String(r.driveUrl || '').match(/[?&]id=([^&]+)/) || [])[1];
+    if (fileId) {
+      frame.src = 'https://drive.google.com/file/d/' + encodeURIComponent(fileId) + '/preview';
+      frame.style.display = 'block';
+    } else {
+      errBox.style.display = 'block';
+    }
+    modal.style.display = 'flex';
+  }
 
   // ---- Announcements ----
   PAGES.announcements = {
@@ -615,5 +672,5 @@
     }
   };
 
-  window.ParentPortal = { boot, openChild, logout };
+  window.ParentPortal = { boot, openChild, logout, openRecording };
 })();

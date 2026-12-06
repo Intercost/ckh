@@ -413,15 +413,6 @@
       line-height: 1.4;
     }
 
-    .curr-card .curr-img {
-      width: 100%;
-      height: 72px;
-      object-fit: cover;
-      border-radius: 8px;
-      margin-bottom: 10px;
-      display: block;
-    }
-
     .admissions {
       padding: 72px 0;
       background: var(--ivory-100);
@@ -1502,11 +1493,11 @@
     <a class="brand" href="#top">
       <img src="ckh-nobg.png" alt="CKH Crest">
       <span class="brand-text">
-        <span class="name">CKH International</span><br>
+        <span class="name">CKH International</span>
         <span class="sub">Inspire · Learn · Lead</span>
       </span>
     </a>
-    <nav class="links">
+    <nav class="links" id="siteNavLinks">
       <a href="#about">About</a>
  <a href="#pillars">Why CKH</a>
       <a href="#curricula">Curricula</a>
@@ -1515,7 +1506,10 @@
       <a href="#portal">Portal</a>
       <a href="#contact">Contact</a>
     </nav>
-    <button class="btn btn-outline" onclick="showLogin()">Portal Login</button>
+    <button class="nav-burger" id="navBurger" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="siteNavLinks">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <button class="btn btn-outline nav-login" onclick="showLogin()">Portal Login</button>
   </div>
 </header>
 
@@ -1622,7 +1616,7 @@
         <div class="curr-card" onclick="openCurriculumLevels('American')" style="cursor:pointer"><div class="tag">USA</div><div class="full">American Curriculum</div></div>
         <div class="curr-card" onclick="openCurriculumLevels('SAT')" style="cursor:pointer"><div class="tag">SAT</div><div class="full">SAT Preparation</div></div>
         <div class="curr-card" onclick="openCurriculumLevels('CBE')" style="cursor:pointer"><div class="tag">CBE</div><div class="full">Competency-Based Ed.</div></div>
-        <div class="curr-card" onclick="window.location.href='coding.html'" style="cursor:pointer"><img class="curr-img" src="coding-hero.jpg" alt="Children learning to code together online" width="1024" height="684" loading="lazy"><div class="tag">CODE</div><div class="full">Coding</div></div>
+        <div class="curr-card" onclick="window.location.href='coding.html'" style="cursor:pointer"><div class="tag">CODE</div><div class="full">Coding</div></div>
       </div>
     </div>
     <div class="curricula-photo">
@@ -2313,6 +2307,23 @@
         localStorage.setItem(VISITED_KEY, '1');
       }
     }, 5000);
+  }
+
+  // Mobile nav: burger toggles the section links as a dropdown panel.
+  const navBurger = document.getElementById('navBurger');
+  const siteNavLinks = document.getElementById('siteNavLinks');
+  if (navBurger && siteNavLinks) {
+    navBurger.addEventListener('click', () => {
+      const open = siteNavLinks.classList.toggle('open');
+      navBurger.setAttribute('aria-expanded', String(open));
+      navBurger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    });
+    siteNavLinks.addEventListener('click', e => {
+      if (e.target.tagName === 'A') {
+        siteNavLinks.classList.remove('open');
+        navBurger.setAttribute('aria-expanded', 'false');
+      }
+    });
   }
 
   // If a Supabase session already exists (from a previous visit), skip

@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/recording-player.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
 
   <style>
@@ -307,7 +308,7 @@
   <div class="modal-box" style="max-width:920px;">
     <div class="modal-close"><button type="button" onclick="closeWatch()" aria-label="Close">✕</button></div>
     <h2 id="watchTitle">Lesson</h2>
-    <div class="lt-video"><iframe id="watchFrame" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
+    <div class="lt-video"><iframe id="watchFrame" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>
     <p class="lt-note">If the video says it is still processing, wait a few minutes and reopen it (Google prepares new videos for playback). <a id="watchOpen" href="#" target="_blank" rel="noopener" style="color:var(--navy-900);font-weight:700;">Open in Google Drive</a></p>
   </div>
 </div>
@@ -685,6 +686,12 @@
     $('watchFrame').src = `https://drive.google.com/file/d/${encodeURIComponent(r.drive_file_id)}/preview`;
     $('watchOpen').href = r.drive_url;
     $('watchModal').classList.add('open');
+    if (window.RecordingPlayer) RecordingPlayer.attach({
+      backdrop: $('watchModal'),
+      box: $('watchModal').querySelector('.modal-box'),
+      player: $('watchModal').querySelector('.lt-video'),
+      close: closeWatch
+    });
   }
   function closeWatch() {
     $('watchModal').classList.remove('open');

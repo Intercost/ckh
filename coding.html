@@ -32,10 +32,11 @@
         .container { max-width: 960px; margin: 36px auto; padding: 0 20px; width: 100%; flex-grow: 1; }
         .card { background: #fff; border-radius: var(--radius); padding: 32px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); margin-bottom: 20px; }
         .muted { color: var(--ink-soft); font-size: 14.5px; line-height: 1.55; }
-        .hero-img { width: 100%; height: auto; border-radius: var(--radius); display: block; margin-bottom: 8px; }
+        .hero-img { width: 100%; aspect-ratio: 3 / 2; height: auto; object-fit: cover; border-radius: var(--radius); display: block; margin-bottom: 8px; }
         .level { display: flex; gap: 24px; align-items: center; padding: 22px 0; border-top: 1px solid var(--line); }
         .level:first-of-type { border-top: 0; padding-top: 4px; }
-        .level-img { flex: 0 0 240px; width: 240px; aspect-ratio: 1; object-fit: cover; border-radius: 12px; display: block; }
+        .level-img-wrap { flex: 0 0 240px; width: 240px; aspect-ratio: 1 / 1; border-radius: 12px; overflow: hidden; }
+        .level-img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; display: block; }
         .level-body { flex: 1; min-width: 0; }
         .level h3 { margin: 0 0 4px; font-size: 20px; }
         .level .ages { display: inline-block; font-size: 12px; font-weight: 600; color: var(--gold-700); background: var(--gold-100); border-radius: 999px; padding: 3px 10px; margin-bottom: 10px; }
@@ -55,7 +56,8 @@
             .card { padding: 22px; }
             .header h1 { font-size: 19px; }
             .level { flex-direction: column; align-items: stretch; gap: 14px; }
-            .level-img { flex: none; width: 100%; max-width: 320px; margin: 0 auto; }
+            .level-img-wrap { flex: none; width: 100%; max-width: 420px; margin: 0 auto; border-radius: 16px; }
+            .level-img-wrap .level-img { border-radius: 16px; }
             .fee-table th:nth-child(2), .fee-table td:nth-child(2) { display: none; }
         }
     </style>
@@ -89,7 +91,7 @@
             <h2 style="font-size:22px;">Choose a level</h2>
 
             <div class="level">
-                <img class="level-img" src="coding-level-1-beginner.jpg" alt="Beginner coding level - Scratch and block coding for ages 6-9" width="800" height="800" loading="lazy">
+                <div class="level-img-wrap"><img class="level-img" src="coding-level-1-beginner.jpg" alt="Beginner coding level - Scratch and block coding for ages 6-9" width="800" height="800" loading="lazy"></div>
                 <div class="level-body">
                     <h3>Level 1: Beginner</h3>
                     <span class="ages">Ages 6-9</span>
@@ -104,7 +106,7 @@
             </div>
 
             <div class="level">
-                <img class="level-img" src="coding-level-2-intermediate.jpg" alt="Intermediate coding level - web and game development for ages 10-13" width="800" height="800" loading="lazy">
+                <div class="level-img-wrap"><img class="level-img" src="coding-level-2-intermediate.jpg" alt="Intermediate coding level - web and game development for ages 10-13" width="800" height="800" loading="lazy"></div>
                 <div class="level-body">
                     <h3>Level 2: Intermediate</h3>
                     <span class="ages">Ages 10-13</span>
@@ -119,7 +121,7 @@
             </div>
 
             <div class="level">
-                <img class="level-img" src="coding-level-3-advanced.jpg" alt="Advanced coding level - Python, JavaScript and AI for ages 14-18" width="800" height="800" loading="lazy">
+                <div class="level-img-wrap"><img class="level-img" src="coding-level-3-advanced.jpg" alt="Advanced coding level - Python, JavaScript and AI for ages 14-18" width="800" height="800" loading="lazy"></div>
                 <div class="level-body">
                     <h3>Level 3: Advanced</h3>
                     <span class="ages">Ages 14-18</span>

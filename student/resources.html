@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/recording-player.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
 
   <style>
@@ -164,7 +165,7 @@
     <h2 id="watchTitle">Lesson recording</h2>
     <div class="res-modal-meta" id="watchMeta"></div>
     <div id="watchLoading" style="text-align:center;padding:30px;color:var(--ink-soft);">Loading video…</div>
-    <iframe id="watchFrame" style="display:none;" allow="autoplay; fullscreen" allowfullscreen></iframe>
+    <iframe id="watchFrame" style="display:none;" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
     <div id="watchError" style="display:none;text-align:center;padding:24px;color:#991b1b;">The video could not be loaded. <a id="watchOpenLink" href="#" target="_blank" rel="noopener">Open it in Google Drive instead</a>.</div>
   </div>
 </div>
@@ -204,6 +205,12 @@
     loading.style.display='block';errBox.style.display='none';frame.style.display='none';frame.src='about:blank';
     document.getElementById('watchOpenLink').href=r.drive_url;
     document.getElementById('watchModal').classList.add('open');
+    if (window.RecordingPlayer) RecordingPlayer.attach({
+      backdrop: document.getElementById('watchModal'),
+      box: document.querySelector('#watchModal .res-modal-box'),
+      player: frame,
+      close: closeWatch
+    });
     if(r.drive_file_id){
       frame.src='https://drive.google.com/file/d/'+encodeURIComponent(r.drive_file_id)+'/preview';
       frame.style.display='block';

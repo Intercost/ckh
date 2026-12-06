@@ -24,6 +24,7 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 76px; /* keep anchored sections clear of the sticky site header */
 }
 
 body {
@@ -184,6 +185,7 @@ header.site {
 }
 
 .brand-text .sub {
+  display: block;
   font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -207,6 +209,24 @@ nav.links a {
 
 nav.links a:hover, nav.links a:focus-visible {
   color: var(--navy-900);
+}
+
+.nav-burger {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--navy-900);
+  cursor: pointer;
+  flex: none;
+}
+
+.nav-burger:hover {
+  border-color: var(--gold-500);
 }
 
 /* Dashboard Layout */
@@ -700,6 +720,43 @@ nav.links a:hover, nav.links a:focus-visible {
     display: none;
   }
 
+  nav.links.open {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: rgba(248, 244, 234, 0.98);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 14px 30px rgba(7, 27, 58, 0.12);
+    padding: 8px 20px 14px;
+    z-index: 60;
+  }
+
+  nav.links.open a {
+    padding: 12px 4px;
+    font-size: 15px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  nav.links.open a:last-child {
+    border-bottom: none;
+  }
+
+  .nav-burger {
+    display: inline-flex;
+  }
+
+  header.site .nav-login {
+    padding: 9px 16px;
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+
   .mobile-header {
     display: flex;
   }
@@ -1165,6 +1222,69 @@ nav.links a:hover, nav.links a:focus-visible {
     grid-template-columns: 1fr;
   }
   .data-table {
+    font-size: 12.5px;
+  }
+
+  /* Compact site header */
+  header.site {
+    box-shadow: 0 4px 18px rgba(7, 27, 58, 0.08);
+  }
+  .nav-row {
+    padding: 8px 14px;
+    gap: 10px;
+  }
+  .brand {
+    gap: 9px;
+    min-width: 0;
+  }
+  .brand img {
+    height: 38px;
+    width: 38px;
+  }
+  .brand-text {
+    min-width: 0;
+  }
+  .brand-text .name {
+    display: block;
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-text .sub {
+    display: none;
+  }
+  header.site .nav-login {
+    height: 38px;
+    padding: 0 14px;
+    font-size: 13.5px;
+    flex: none;
+  }
+}
+
+@media (max-width: 380px) {
+  /* squeeze a bit more so "CKH International" fits without ellipsis */
+  .nav-row {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .brand {
+    gap: 7px;
+  }
+  .brand img {
+    height: 34px;
+    width: 34px;
+  }
+  .brand-text .name {
+    font-size: 13.5px;
+  }
+  .nav-burger {
+    width: 38px;
+    height: 38px;
+  }
+  header.site .nav-login {
+    height: 36px;
+    padding: 0 10px;
     font-size: 12.5px;
   }
 }
