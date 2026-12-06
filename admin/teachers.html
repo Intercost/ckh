@@ -1950,7 +1950,7 @@
 
   window.onload = async function() {
     currentUser = await requireAdmin();
-    if (!currentUser) return;
+    if (!currentUser || !requireAdminScope(currentUser, 'teachers')) return;
     setupTeacherTable();
     document.getElementById('jobInviteDateTime').addEventListener('change', onJobInviteDateTimeChange);
     document.getElementById('teacherSearch').addEventListener('input', e => { teacherQuery = e.target.value.trim(); renderTeachers(); });

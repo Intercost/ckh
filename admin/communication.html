@@ -164,7 +164,7 @@
 
   window.onload = async function() {
     const user = await requireAdmin();
-    if (!user) return;
+    if (!user || !requireAdminScope(user, 'communication')) return;
     await Messaging.mount(document.getElementById('messagingRoot'), { role: 'admin' });
   };
 </script>

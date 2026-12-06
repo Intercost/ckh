@@ -250,7 +250,7 @@
   window.onload = async function() {
     attachPasswordStrength('newPass');
     currentUser = await requireAdmin();
-    if (!currentUser) return;
+    if (!currentUser || !requireAdminScope(currentUser, 'account')) return;
     renderAvatarUploader(document.getElementById('avatarBox'), currentUser);
     document.getElementById('profName').textContent = currentUser.name;
     document.getElementById('profEmail').textContent = currentUser.email;

@@ -38,7 +38,10 @@ create table profiles (
   agreement_signed      boolean not null default false,
   agreement_signed_at   timestamptz,
   agreement_version     text,
-  agreement_signed_name text  -- the typed name entered as their signature
+  agreement_signed_name text,  -- the typed name entered as their signature
+  -- Scoped admin accounts (migration_43): 'full' = everything (default for
+  -- admins), 'people' = Admissions & Staff, 'operations' = Finance & Ops.
+  admin_scope           text check (admin_scope in ('full', 'people', 'operations'))
 );
 
 -- Auto-create a profile row whenever a new auth user signs up (self signup
@@ -81,6 +84,19 @@ create function public.is_admin() returns boolean as $$
   select public.current_role() = 'admin';
 $$ language sql stable security definer set search_path = public;
 
+-- Scoped admins (migration_43): admin_scope() returns the caller's scope
+-- ('full' | 'people' | 'operations') or null for non-admins;
+-- is_admin_scope(text[]) is true for 'full' admins or a matching scope.
+create function public.admin_scope() returns text as $$
+  select p.admin_scope from public.profiles p
+  where p.id = auth.uid() and p.role = 'admin';
+$$ language sql stable security definer set search_path = public;
+
+create function public.is_admin_scope(p_scopes text[]) returns boolean as $$
+  select coalesce(public.admin_scope(), '') = 'full'
+      or coalesce(public.admin_scope(), '') = any(coalesce(p_scopes, '{}'::text[]));
+$$ language sql stable security definer set search_path = public;
+
 create function public.is_teacher() returns boolean as $$
   select public.current_role() = 'teacher';
 $$ language sql stable security definer set search_path = public;
@@ -104,15 +120,29 @@ $$ language sql stable security definer set search_path = public;
 create function public.prevent_role_self_escalation()
 returns trigger as $$
 begin
-  if new.role is distinct from old.role and not public.is_admin() then
-    raise exception 'Only an admin can change a user''s role';
+  -- SQL editor / service role / signup trigger have no JWT user; RLS still
+  -- blocks anonymous callers from profiles, so this bypass is unreachable
+  -- from the browser.
+  if auth.uid() is null then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    if (new.role = 'admin' or new.admin_scope is not null)
+       and not public.is_admin_scope(array['full']) then
+      raise exception 'Only a full admin can create an admin account';
+    end if;
+    return new;
+  end if;
+  if (new.role is distinct from old.role or new.admin_scope is distinct from old.admin_scope)
+     and not public.is_admin_scope(array['full']) then
+    raise exception 'Only a full admin can change a user''s role or admin scope';
   end if;
   return new;
 end;
 $$ language plpgsql security definer set search_path = public;
 
 create trigger trg_prevent_role_self_escalation
-  before update on profiles
+  before insert or update on profiles
   for each row execute procedure public.prevent_role_self_escalation();
 
 -- ---------------------------------------------------------------------

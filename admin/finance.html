@@ -865,7 +865,7 @@
 
   window.onload = async function() {
     currentUser = await requireAdmin();
-    if (!currentUser) return;
+    if (!currentUser || !requireAdminScope(currentUser, 'finance')) return;
     await renderFinance();
     await renderPaymentDetails();
     await renderFeeStructure();

@@ -106,12 +106,17 @@ Deno.serve(async (req) => {
   const { data: { user: caller }, error: callerErr } = await callerClient.auth.getUser();
   if (callerErr || !caller) return json({ success: false, message: 'Not signed in' }, 401);
 
+  // select('*') so this keeps working before migration_43 adds admin_scope.
   const { data: callerProfile, error: profileErr } = await callerClient
     .from('profiles')
-    .select('role')
+    .select('*')
     .eq('id', caller.id)
     .single();
-  if (profileErr || !callerProfile || callerProfile.role !== 'admin') {
+  // Parent password retrieval sits on the same Password Retrieval page as
+  // teacher resets -> Finance & Operations scope. Missing scope = 'full'.
+  const callerScope = (callerProfile?.admin_scope as string | undefined) || 'full';
+  if (profileErr || !callerProfile || callerProfile.role !== 'admin'
+      || !['full', 'operations'].includes(callerScope)) {
     return json({ success: false, message: 'Admin access required' }, 403);
   }
 

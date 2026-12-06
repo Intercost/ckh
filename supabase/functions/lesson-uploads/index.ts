@@ -150,11 +150,20 @@ Deno.serve(async (req) => {
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
   const { data: { user }, error: authErr } = await db.auth.getUser(token);
   if (authErr || !user) return json({ success: false, message: 'Not signed in' }, 401);
-  const { data: profile } = await db.from('profiles').select('role, name').eq('id', user.id).single();
+  // admin_scope only exists after migration_43 - fall back if the column is missing.
+  let { data: profile } = await db.from('profiles').select('role, name, admin_scope').eq('id', user.id).single();
+  if (!profile) {
+    const fallback = await db.from('profiles').select('role, name').eq('id', user.id).single();
+    profile = fallback.data;
+  }
   if (!profile) return json({ success: false, message: 'Profile not found' }, 403);
   const userId = user.id as string;
   const role = profile.role as string;
   const userName = (profile.name as string) ?? '';
+  // Recording management belongs to the Admissions & Staff scope; a missing
+  // admin_scope column/value means 'full' (pre-migration_43 behaviour).
+  const adminScope = (profile.admin_scope as string | undefined) || 'full';
+  const isScopedAdmin = role === 'admin' && ['full', 'people'].includes(adminScope);
 
   let body: Record<string, any>;
   try {
@@ -322,7 +331,7 @@ Deno.serve(async (req) => {
       const id = String(body.id ?? '');
       const { data: row } = await db.from('lesson_recordings').select('id, teacher_id, drive_file_id').eq('id', id).maybeSingle();
       if (!row) return json({ success: false, message: 'Recording not found' }, 404);
-      if (role !== 'admin') return json({ success: false, message: 'Only an administrator can delete a recording.' }, 403);
+      if (!isScopedAdmin) return json({ success: false, message: 'Only an administrator can delete a recording.' }, 403);
 
       if (CONFIGURED) {
         const r = await driveFetch(`https://www.googleapis.com/drive/v3/files/${row.drive_file_id}?supportsAllDrives=true`, { method: 'DELETE' });

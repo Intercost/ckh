@@ -139,7 +139,7 @@
         <div id="overviewList"></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="feeCollectionCard">
         <h3>Fee collection this term</h3>
         <div class="attend-ring"><span id="feeCollectedPct">-</span></div>
         <div style="text-align:center;font-size:12.5px;color:var(--ink-soft);" id="feeInfo">Collected vs billed</div>
@@ -150,7 +150,7 @@
         <div id="pendingList" class="pending-list"></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="recentTeachersCard">
         <h3>Recently added teachers <span class="more" style="cursor:pointer;" onclick="window.location.href='teachers.html'">Manage →</span></h3>
         <div id="recentTeachersList"></div>
       </div>
@@ -178,7 +178,7 @@
       </table>
     </div>
     <div id="studentsEmpty" class="empty-state" style="display:none;">No students found.</div>
-    <div style="margin-top:14px;"><a href="admissions.html" class="btn btn-outline btn-sm">Go to Admissions →</a></div>
+    <div id="studentsModalFooter" style="margin-top:14px;"><a href="admissions.html" class="btn btn-outline btn-sm">Go to Admissions →</a></div>
   </div>
 </div>
 
@@ -227,6 +227,11 @@
   }
 
   let currentUser = null;
+  let dashScope = 'full';
+  function canSee(pageKey) {
+    const allowed = (typeof ADMIN_SCOPE_PAGES !== 'undefined' && ADMIN_SCOPE_PAGES[pageKey]) || ['full'];
+    return allowed.includes(dashScope);
+  }
 
   // ---- School overview popups -------------------------------------
   let dashStudents = [];
@@ -310,6 +315,10 @@
   }
 
   async function loadDashboard() {
+    dashScope = adminScopeOf(currentUser) || 'full';
+    document.getElementById('feeCollectionCard').style.display = canSee('finance') ? '' : 'none';
+    document.getElementById('recentTeachersCard').style.display = canSee('teachers') ? '' : 'none';
+    document.getElementById('studentsModalFooter').style.display = canSee('admissions') ? '' : 'none';
     const teachers = await getAllTeachers();
     const students = await getAllStudents();
     const courses = await getDB(DB_KEYS.COURSES) || [];
@@ -341,7 +350,7 @@
     });
     const urgentList = document.getElementById('urgentStudentList');
     const urgentCard = document.getElementById('urgentStudentCard');
-    urgentCard.style.display = studentsWithoutTeacher.length ? '' : 'none';
+    urgentCard.style.display = (studentsWithoutTeacher.length && canSee('academics')) ? '' : 'none';
     urgentList.innerHTML = studentsWithoutTeacher.length
       ? `<p style="margin:0 0 10px;color:#7f1d1d;">${studentsWithoutTeacher.length} approved full-time student${studentsWithoutTeacher.length === 1 ? ' has' : 's have'} no teacher-linked class. They may not be able to see lessons or submit work to the right teacher.</p>` +
         studentsWithoutTeacher.slice(0, 8).map(student => `<button type="button" class="list-row list-row-link" onclick="window.location.href='academics.html'"><div><div class="t">${esc(student.name)}</div><div class="d">${esc(student.grade || 'Year not set')} · ${esc(student.curriculum || 'Curriculum not set')}</div></div><span class="tag-soft bad">Assign class</span></button>`).join('') +
@@ -352,12 +361,13 @@
 
     // School overview
     const overview = document.getElementById('overviewList');
-    overview.innerHTML = `
-      <button type="button" class="list-row list-row-link" onclick="window.location.href='teachers.html'"><div><div class="t">Teaching staff</div><div class="d">Active teacher accounts</div></div><span class="tag-soft">${teachers.length}</span></button>
-      <button type="button" class="list-row list-row-link" onclick="openStudentsModal()"><div><div class="t">Enrolled students</div><div class="d">Across all year groups</div></div><span class="tag-soft">${students.length}</span></button>
-      <button type="button" class="list-row list-row-link" onclick="window.location.href='academics.html'"><div><div class="t">Courses running</div><div class="d">Active subjects this term</div></div><span class="tag-soft">${courses.length}</span></button>
-      <button type="button" class="list-row list-row-link" onclick="openAnnouncementsModal()"><div><div class="t">Announcements this week</div><div class="d">Sent by staff &amp; registrar</div></div><span class="tag-soft">${announcementsThisWeek}</span></button>
-    `;
+    const overviewRows = [
+      canSee('teachers') ? `<button type="button" class="list-row list-row-link" onclick="window.location.href='teachers.html'"><div><div class="t">Teaching staff</div><div class="d">Active teacher accounts</div></div><span class="tag-soft">${teachers.length}</span></button>` : '',
+      `<button type="button" class="list-row list-row-link" onclick="openStudentsModal()"><div><div class="t">Enrolled students</div><div class="d">Across all year groups</div></div><span class="tag-soft">${students.length}</span></button>`,
+      canSee('academics') ? `<button type="button" class="list-row list-row-link" onclick="window.location.href='academics.html'"><div><div class="t">Courses running</div><div class="d">Active subjects this term</div></div><span class="tag-soft">${courses.length}</span></button>` : '',
+      `<button type="button" class="list-row list-row-link" onclick="openAnnouncementsModal()"><div><div class="t">Announcements this week</div><div class="d">Sent by staff &amp; registrar</div></div><span class="tag-soft">${announcementsThisWeek}</span></button>`
+    ];
+    overview.innerHTML = overviewRows.join('');
 
     // Fee collection ring (visual is decorative; percentage text is accurate)
     const paidSemesterPayments = semesterPayments.filter(payment => payment.status === 'paid');
@@ -407,10 +417,11 @@
     if (unpaidInvoices > 0) pendingItems.push({ t: 'Outstanding fee invoices', d: 'Awaiting payment', tag: unpaidInvoices, cls: 'warn', href: 'finance.html' });
     if (teachersNoSubjects > 0) pendingItems.push({ t: 'Teachers without subjects', d: 'Assign subjects in Teacher Management', tag: teachersNoSubjects, cls: 'warn', href: 'teachers.html' });
     if (coursesNoTeacher > 0) pendingItems.push({ t: 'Courses without a teacher', d: 'Assign a teacher in Academics', tag: coursesNoTeacher, cls: 'warn', href: 'academics.html' });
-    if (pendingItems.length === 0) {
+    const scopedPending = pendingItems.filter(p => canSee(String(p.href).replace(/\.html.*$/, '')));
+    if (scopedPending.length === 0) {
       pendingList.innerHTML = '<div class="empty-state">Nothing needs your attention. 🎉</div>';
     } else {
-      pendingList.innerHTML = pendingItems.map(p => `<button type="button" class="list-row list-row-link" onclick="window.location.href='${p.href}'"><div><div class="t">${p.t}</div><div class="d">${p.d}</div></div><span class="tag-soft ${p.cls}">${p.tag}</span></button>`).join('');
+      pendingList.innerHTML = scopedPending.map(p => `<button type="button" class="list-row list-row-link" onclick="window.location.href='${p.href}'"><div><div class="t">${p.t}</div><div class="d">${p.d}</div></div><span class="tag-soft ${p.cls}">${p.tag}</span></button>`).join('');
     }
 
     // Recently added teachers
@@ -448,7 +459,7 @@
 
   window.onload = async function() {
     currentUser = await requireAdmin();
-    if (!currentUser) return;
+    if (!currentUser || !requireAdminScope(currentUser, 'dashboard')) return;
     await loadDashboard();
   };
 

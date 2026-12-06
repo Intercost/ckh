@@ -273,7 +273,7 @@
     if(e.target.id==='watchModal'||e.target.id==='deleteModal'){if(e.target.id==='watchModal')closeWatch();else closeDelete();}
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeWatch();closeDelete();}});
-  window.onload=async function(){const user=await getCurrentUser();if(!user){location.href='../index.html';return;}if(user.role!=='admin'){location.href=user.role==='teacher'?'../teacher/dashboard.html':'../student/dashboard.html';return;}await loadLessons();};
+  window.onload=async function(){const user=await getCurrentUser();if(!user){location.href='../index.html';return;}if(user.role!=='admin'){location.href=user.role==='teacher'?'../teacher/dashboard.html':'../student/dashboard.html';return;}if(!requireAdminScope(user,'recordings'))return;await loadLessons();};
 </script>
 
 </body>

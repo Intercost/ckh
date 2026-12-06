@@ -158,14 +158,21 @@ Deno.serve(async (req) => {
   let userId = '';
   let role = '';
   let userName = '';
+  let adminScope = 'full';
   if (!isSystem) {
     const { data: { user }, error: authErr } = await db.auth.getUser(token);
     if (authErr || !user) return json({ success: false, message: 'Not signed in' }, 401);
-    const { data: profile } = await db.from('profiles').select('role, name').eq('id', user.id).single();
+    // admin_scope only exists after migration_43 - fall back if missing.
+    let { data: profile } = await db.from('profiles').select('role, name, admin_scope').eq('id', user.id).single();
+    if (!profile) {
+      const fallback = await db.from('profiles').select('role, name').eq('id', user.id).single();
+      profile = fallback.data;
+    }
     if (!profile) return json({ success: false, message: 'Profile not found' }, 403);
     userId = user.id;
     role = profile.role;
     userName = profile.name;
+    adminScope = (profile.admin_scope as string | undefined) || 'full';
   }
 
   let body: Record<string, any>;
@@ -176,7 +183,9 @@ Deno.serve(async (req) => {
   }
   const action = String(body.action ?? '');
 
-  const isAdmin = isSystem || role === 'admin';
+  // Class-recording management belongs to the Admissions & Staff scope
+  // (admin/recordings.html); isSystem (service role / pg_cron) always passes.
+  const isAdmin = isSystem || (role === 'admin' && ['full', 'people'].includes(adminScope));
   const requireTeacher = () => role === 'teacher';
 
   try {

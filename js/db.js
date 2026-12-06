@@ -250,6 +250,78 @@ async function getCurrentUser() {
   return user;
 }
 
+// ---------------------------------------------------------------------
+// Scoped admin accounts (migration_43_admin_scopes).
+// profiles.admin_scope: 'full' (owner, default) | 'people' (Admissions &
+// Staff) | 'operations' (Finance & Operations). Everything degrades to
+// 'full' when the column does not exist yet, so the site keeps working
+// before the migration is run.
+// ---------------------------------------------------------------------
+const ADMIN_SCOPE_LABELS = {
+  full: 'Owner',
+  people: 'Admissions & Staff admin',
+  operations: 'Finance & Operations admin'
+};
+
+// pageKey -> scopes allowed to open it. THIS IS THE SINGLE PLACE to change
+// when the director moves a section (e.g. Scheduled Interviews).
+const ADMIN_SCOPE_PAGES = {
+  'dashboard': ['full', 'people', 'operations'],
+  'teachers': ['full', 'people'],
+  'admissions': ['full', 'people'],
+  'academics': ['full', 'people'],
+  'recordings': ['full', 'people'],
+  'finance': ['full', 'operations'],
+  'reports': ['full', 'operations'],
+  'password-retrieval': ['full', 'operations'],
+  'communication': ['full', 'operations'],
+  'interviews': ['full', 'operations'],
+  'account': ['full', 'people', 'operations']
+};
+
+function adminScopeOf(user) {
+  if (!user || user.role !== 'admin') return null;
+  const s = user.adminScope || user.admin_scope || 'full';
+  return ADMIN_SCOPE_LABELS[s] ? s : 'full';
+}
+
+function adminScopeLabel(user) {
+  const s = adminScopeOf(user);
+  return s ? ADMIN_SCOPE_LABELS[s] : '';
+}
+
+// Hides sidebar links the scope cannot use and tags the account box with
+// the scope label. Idempotent; safe to call on every admin page.
+function applyAdminScopeChrome(user) {
+  const scope = adminScopeOf(user);
+  if (!scope || document.documentElement.dataset.ckhAdminScopeApplied) return;
+  document.documentElement.dataset.ckhAdminScopeApplied = '1';
+  document.querySelectorAll('a.dash-nav-item[href]').forEach(a => {
+    const key = (a.getAttribute('href') || '').split('/').pop().replace(/\.html.*$/i, '');
+    const allowed = ADMIN_SCOPE_PAGES[key];
+    if (allowed && !allowed.includes(scope)) a.style.display = 'none';
+  });
+  const roleEl = document.querySelector('.dash-user-role');
+  if (roleEl && !roleEl.dataset.ckhScopeLabel) {
+    roleEl.dataset.ckhScopeLabel = '1';
+    roleEl.textContent = (roleEl.textContent || 'Administrator').trim() + ' · ' + ADMIN_SCOPE_LABELS[scope];
+  }
+}
+
+// Call right after requireAdmin() on every admin page. Returns false (and
+// redirects to the dashboard with a notice) when the scope may not open
+// the page - callers must stop loading data when it returns false.
+function requireAdminScope(user, pageKey) {
+  const scope = adminScopeOf(user);
+  if (!scope) return true; // not an admin - requireAdmin() already handled it
+  applyAdminScopeChrome(user);
+  const allowed = ADMIN_SCOPE_PAGES[pageKey];
+  if (allowed && allowed.includes(scope)) return true;
+  showPortalToast('This section is managed by another admin.', 'error');
+  setTimeout(() => { window.location.href = 'dashboard.html'; }, 1200);
+  return false;
+}
+
 const TUITION_DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 function tuitionBookingWhen(booking) {
@@ -377,6 +449,17 @@ async function getPortalNotificationItems(user) {
     const announcements = await getDB(DB_KEYS.ANNOUNCEMENTS);
     const recent = announcements.filter(item => { const date = new Date(item.date || item.createdAt || 0).getTime(); return date && Date.now() - date < 7 * 86400000; });
     if (recent.length) add('announcements-recent', `${recent.length} recent school announcement${recent.length === 1 ? '' : 's'}`, 'Open your communication page.', 'communication.html');
+  }
+  if (user.role === 'admin') {
+    // Scoped admins only see notifications for sections they manage:
+    // people -> admissions/teachers/academics items, operations -> interviews.
+    const scope = adminScopeOf(user);
+    if (scope === 'people') {
+      return items.filter(item => !item.id.startsWith('interviews-today'));
+    }
+    if (scope === 'operations') {
+      return items.filter(item => item.id.startsWith('interviews-today'));
+    }
   }
   return items;
 }
@@ -626,6 +709,9 @@ async function refreshAdminInterviewBadge() {
 
 function initAdminInterviewBadge(user) {
   if (!user || user.role !== 'admin') return;
+  // Scheduled Interviews lives under the 'operations' scope.
+  const scope = adminScopeOf(user);
+  if (scope !== 'full' && scope !== 'operations') return;
   if (!document.querySelector('.dash-sidebar a[href="interviews.html"], #sidebar a[href="interviews.html"]')) return;
   refreshAdminInterviewBadge();
   clearInterval(interviewBadgeTimer);

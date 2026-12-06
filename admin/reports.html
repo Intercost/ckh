@@ -203,7 +203,7 @@
 
   window.onload = async function() {
     currentUser = await requireAdmin();
-    if (!currentUser) return;
+    if (!currentUser || !requireAdminScope(currentUser, 'reports')) return;
 
     const teachers = await getAllTeachers();
     const students = await getAllStudents();

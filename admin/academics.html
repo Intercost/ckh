@@ -855,7 +855,7 @@
 
   window.onload = async function() {
     currentUser = await requireAdmin();
-    if (!currentUser) return;
+    if (!currentUser || !requireAdminScope(currentUser, 'academics')) return;
     populateGridYearOptions();
     await Promise.all([renderCalendar(), renderSubjects(), renderTimetable(), refreshAcademics()]);
   };

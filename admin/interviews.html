@@ -354,7 +354,7 @@
 
   window.onload = async function() {
     const user = await requireAdmin();
-    if (!user) return;
+    if (!user || !requireAdminScope(user, 'interviews')) return;
     await render();
   };
 </script>
