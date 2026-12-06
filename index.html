@@ -2043,15 +2043,23 @@
     document.getElementById('errorMessage').textContent = '';
     document.getElementById('loginPass').value = '';
 
-    // Admin: hide the email field — email is hardcoded, password only
+    // Admin: the email field stays visible (each admin has their own login)
     const emailField = document.getElementById('loginId').closest('.field');
     const adminHint  = document.getElementById('adminLoginHint');
+    const idLabel = document.querySelector('label[for="loginId"]');
     if (role === 'admin') {
-      emailField.style.display = 'none';
-      document.getElementById('loginId').removeAttribute('required');
-      if (adminHint) adminHint.style.display = 'block';
-      document.getElementById('loginPass').focus();
+      emailField.style.display = '';
+      if (idLabel) idLabel.textContent = 'Admin email';
+      document.getElementById('loginId').type = 'email';
+      document.getElementById('loginId').setAttribute('required', '');
+      document.getElementById('loginId').placeholder = meta.placeholder;
+      let savedAdmin = ''; try { savedAdmin = localStorage.getItem('ckh_admin_email') || ''; } catch (_) {}
+      document.getElementById('loginId').value = savedAdmin;
+      if (adminHint) adminHint.style.display = 'none';
+      (savedAdmin ? document.getElementById('loginPass') : document.getElementById('loginId')).focus();
     } else {
+      if (idLabel) idLabel.textContent = 'School email or admission number';
+      document.getElementById('loginId').type = 'text';
       emailField.style.display = '';
       document.getElementById('loginId').setAttribute('required', '');
       document.getElementById('loginId').placeholder = meta.placeholder;
@@ -2136,21 +2144,22 @@
 
   async function enterPortal(e) {
     e.preventDefault();
-    // Admin login uses a hardcoded email — only the password is entered
-    const ADMIN_EMAIL = 'ckh@gmail.com';
-    const email    = currentRole === 'admin' ? ADMIN_EMAIL : document.getElementById('loginId').value;
+    // Admin login: each admin signs in with their own email and password
+    const email    = document.getElementById('loginId').value.trim();
     const password = document.getElementById('loginPass').value;
     const errorElement = document.getElementById('errorMessage');
     errorElement.textContent = '';
 
     const user = await getUser(email, password);
 
-    if (user) {
+    if (user && currentRole === 'admin' && user.role !== 'admin') {
+      try { await sb.auth.signOut(); } catch (_) {}
+      errorElement.textContent = 'This account is not an administrator account.';
+    } else if (user) {
+      if (currentRole === 'admin') { try { localStorage.setItem('ckh_admin_email', email); } catch (_) {} }
       goToPortal(user);
     } else {
-      errorElement.textContent = currentRole === 'admin'
-        ? 'Incorrect password. Please try again.'
-        : 'Invalid email or password. Please try again.';
+      errorElement.textContent = 'Invalid email or password. Please try again.';
     }
 
     return false;
