@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bell test harness</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabaseClient.js"></script>
+  <script src="js/db.js"></script>
+</head>
+<body>
+<div class="mobile-header"><div class="mobile-brand"><span class="name">CKH Admin Portal</span></div></div>
+<div class="dash-shell">
+  <aside class="dash-sidebar" id="sidebar"><div class="dash-brand"><span class="name">CKH Admin Portal</span></div></aside>
+  <main class="dash-main">
+    <div class="dash-topbar">
+      <div><h1>Dashboard</h1><div class="who">Administrator</div></div>
+      <a href="#" class="exit-link">&larr; Exit to school site</a>
+    </div>
+    <div style="height:2200px;background:linear-gradient(#fff,#eee);">scrollable content</div>
+  </main>
+</div>
+<script>
+  // Stub the notification source so the REAL initPortalNotificationBell runs
+  // with a known set of items (7 unread, like the reported bug).
+  window.getPortalNotificationItems = async function () {
+    const items = [];
+    for (let i = 1; i <= 7; i++) {
+      items.push({ id: 'n' + i, title: i === 1 ? '7 teacher applications need review' : 'Notification ' + i, detail: 'Review item ' + i, href: '#' });
+    }
+    return items;
+  };
+  initPortalNotificationBell({ id: 'test-admin', role: 'admin' });
+</script>
+</body>
+</html>

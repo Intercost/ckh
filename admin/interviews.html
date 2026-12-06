@@ -286,6 +286,7 @@
       <h3>${esc(app.name)}</h3>
       <div class="iv-ref">${esc(app.id)}</div>
       <div class="iv-row"><span class="k">Subjects</span><span>${esc(app.certCourseName || '-')}</span></div>
+      ${levelsSummary(app) ? `<div class="iv-row"><span class="k">Levels</span><span>${esc(levelsSummary(app))}</span></div>` : ''}
       <div class="iv-row"><span class="k">When</span><span class="iv-when">${esc(fmtWhen(app.interviewAt))}</span></div>
       <div class="iv-row"><span class="k">Phone</span><span>${waLink ? `<a href="${esc(waLink)}" target="_blank" rel="noopener">${esc(app.phone)}</a>` : esc(app.phone || '-')}</span></div>
       <div class="iv-row"><span class="k">Email</span><span>${esc(app.email || '-')}</span></div>
@@ -302,6 +303,17 @@
 
   // Keep a lookup so the calendar/copy buttons can find the application.
   let interviewApps = [];
+  let courseNameById = new Map();
+
+  function levelsSummary(app) {
+    const tl = app.teachingLevels || app.teaching_levels || null;
+    if (!tl || typeof tl !== 'object') return '';
+    const parts = Object.entries(tl).map(([id, list]) => {
+      const name = courseNameById.get(String(id)) || 'Subject';
+      return `${name}: ${Array.isArray(list) ? list.join(', ') : list}`;
+    }).filter(Boolean);
+    return parts.join(' | ');
+  }
   window.copyInterviewLink = function(link, btn) { copyLink(link, btn); };
   window.downloadInterviewIcs = function(ref) {
     const app = interviewApps.find(a => a.id === ref);
@@ -313,6 +325,9 @@
       .filter(a => a.status === 'interview' && a.interviewAt)
       .sort((a, b) => new Date(a.interviewAt) - new Date(b.interviewAt));
     interviewApps = apps;
+    try {
+      courseNameById = new Map((await getCertCourses()).map(c => [String(c.id), c.name]));
+    } catch (_) { courseNameById = new Map(); }
     const now = Date.now();
     const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
     const startTomorrow = new Date(startToday.getTime() + 86400000);

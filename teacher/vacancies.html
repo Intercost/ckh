@@ -9,8 +9,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../css/styles.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/emailservice.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
   <style>
     .vac-toolbar { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; margin-bottom:16px; }
@@ -29,6 +31,14 @@
     .vac-row .vac-cur { font-size:12px; color:var(--ink-soft); }
     .vac-note { width:100%; max-width:640px; margin-top:4px; }
     .vac-applied-pill { font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:999px; background:#eef1f6; color:var(--ink-soft); }
+    .vac-levels { width:100%; padding:4px 0 10px 28px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+    .vac-levels .lvl-label { font-size:12px; color:var(--ink-soft); margin-right:4px; }
+    .vac-level-chip { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border:1px solid var(--line); border-radius:999px; background:#fff; font-size:12px; cursor:pointer; user-select:none; }
+    .vac-level-chip input { margin:0; }
+    .vac-level-chip:has(input:checked) { border-color:var(--gold-500); background:#fdf6e3; font-weight:600; }
+    .cert-upload { border:1px dashed #d8b45a; border-radius:10px; padding:14px; background:#fdf9ec; }
+    .cert-upload input[type=file] { font-size:12.5px; }
+    .cert-upload .cert-name { font-size:12.5px; font-weight:600; color:var(--navy-900); margin-top:6px; word-break:break-all; }
   </style>
 
   <!-- PWA: installable CKH App -->
@@ -156,6 +166,18 @@
       <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
     </div>
 
+    <div id="moreInfoBanner" class="card" style="display:none;border-color:rgba(201,161,58,0.6);background:#fffaf0;margin-bottom:16px;">
+      <h2 style="margin:0 0 6px;font-size:17px;" id="moreInfoTitle">The school needs more information</h2>
+      <p id="moreInfoNote" style="margin:0 0 12px;font-size:14px;white-space:pre-wrap;"></p>
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px;">Attach the requested files (PDF, JPG or PNG, max 5MB each) and press Send - your application goes straight back into the review queue.</p>
+      <input type="file" id="moreInfoFiles" multiple accept=".pdf,.jpg,.jpeg,.png" style="font-size:13px;">
+      <div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <button class="btn btn-gold btn-sm" id="moreInfoSendBtn" onclick="sendMoreInfoDocs()">Send documents</button>
+        <a id="moreInfoTrackLink" href="../track-application.html" class="btn btn-outline btn-sm">Open tracker instead</a>
+        <span id="moreInfoStatus" role="status" style="font-size:13px;"></span>
+      </div>
+    </div>
+
     <div class="section-head">
       <h2>Open vacancies</h2>
     </div>
@@ -166,6 +188,14 @@
       </div>
       <div id="vacancyGroups"></div>
       <div id="vacancyEmpty" class="empty-state" style="display:none;">No open vacancies match your filters.</div>
+
+      <div id="certUploadCard" class="cert-upload" style="display:none;margin-top:16px;">
+        <strong>Teacher registration certificate (TSC) required</strong>
+        <p style="font-size:12.5px;color:var(--ink-soft);margin:6px 0 10px;">Your earlier application has no registration certificate on file. Upload it (PDF, JPG or PNG, max 5MB) before applying.</p>
+        <input type="file" id="certFileInput" accept=".pdf,.jpg,.png">
+        <div class="cert-name" id="certFileName"></div>
+        <div class="error-message" id="err-cert" style="display:none;color:#b3261e;font-size:12.5px;margin-top:6px;"></div>
+      </div>
 
       <div style="margin-top:16px;">
         <div class="field vac-note"><label for="vacNote">Note for the school (optional, max 500 characters)</label>
@@ -182,7 +212,7 @@
     <div class="card">
       <div style="overflow-x:auto;">
         <table class="data-table">
-          <thead><tr><th>Reference</th><th>Subjects</th><th>Applied</th><th>Status</th><th>Interview</th></tr></thead>
+          <thead><tr><th>Reference</th><th>Subjects</th><th>Levels</th><th>Applied</th><th>Status</th><th>Interview</th></tr></thead>
           <tbody id="myApplicationRows"></tbody>
         </table>
       </div>
@@ -241,11 +271,15 @@
 
   let currentUser = null;
   let allVacancies = [];
+  let allCourses = [];
   let myApplications = [];
   let taughtVacancyIds = new Set();
   let taughtClasses = [];
   let ambiguousNames = new Set();
   let appliedIds = new Set();
+  let levelSel = {};      // vacancyId -> [levels] the teacher picked
+  let certOnFile = false; // an earlier application already has a TSC certificate
+  let certFile = null;    // File picked in the upload box (when certOnFile is false)
 
   function canonLabel(value) {
     return typeof canonicalLearningLabel === 'function' ? canonicalLearningLabel(value) : String(value || '').toLowerCase();
@@ -277,6 +311,10 @@
     });
   }
 
+  function levelsForCourse(course) {
+    return typeof teachingLevelsForCurriculum === 'function' ? teachingLevelsForCurriculum(course.curriculum) : [];
+  }
+
   function renderVacancies() {
     const groups = {};
     visibleVacancies().forEach(c => {
@@ -294,14 +332,45 @@
           const applied = state === 'applied';
           return `<div class="vac-row">
             <label style="display:flex;align-items:center;gap:8px;cursor:${applied ? 'default' : 'pointer'};">
-              <input type="checkbox" class="vac-check" value="${esc(c.id)}" ${applied ? 'disabled' : ''}>
+              <input type="checkbox" class="vac-check" value="${esc(c.id)}" data-name="${esc(c.name)}" ${applied ? 'disabled' : ''}>
               <span class="vac-name">${esc(c.name)}</span>
             </label>
             <span class="vac-cur">${esc(c.curriculum || '')}</span>
             ${applied ? '<span class="vac-applied-pill">Applied</span>' : ''}
+          </div>
+          <div class="vac-levels" data-for="${esc(c.id)}" style="display:none;">
+            <span class="lvl-label">I will teach:</span>
+            ${levelsForCourse(c).map(l => `<label class="vac-level-chip"><input type="checkbox" class="vac-level-check" value="${esc(l)}"> ${esc(l)}</label>`).join('')}
           </div>`;
         }).join('')}
       </details>`).join('');
+    // Restore tick state: a vacancy counts as selected when it has stored levels.
+    container.querySelectorAll('.vac-check').forEach(box => {
+      if ((levelSel[box.value] || []).length) box.checked = true;
+      const lvlBox = container.querySelector(`.vac-levels[data-for="${box.value}"]`);
+      if (lvlBox) lvlBox.style.display = box.checked ? 'flex' : 'none';
+      if (box.checked) markLevelChecks(box.value);
+    });
+  }
+
+  function markLevelChecks(vacancyId) {
+    const box = document.querySelector(`.vac-levels[data-for="${vacancyId}"]`);
+    if (!box) return;
+    const picked = new Set(levelSel[vacancyId] || []);
+    box.querySelectorAll('.vac-level-check').forEach(chip => { chip.checked = picked.has(chip.value); });
+  }
+
+  function syncVacancySelection() {
+    document.querySelectorAll('.vac-check').forEach(box => {
+      const lvlBox = document.querySelector(`.vac-levels[data-for="${box.value}"]`);
+      if (lvlBox) lvlBox.style.display = box.checked ? 'flex' : 'none';
+      if (box.checked) {
+        if (!levelSel[box.value]) levelSel[box.value] = [];
+        markLevelChecks(box.value);
+      } else {
+        delete levelSel[box.value];
+      }
+    });
   }
 
   async function renderMyApplications() {
@@ -310,6 +379,7 @@
       .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')));
     const rows = document.getElementById('myApplicationRows');
     const empty = document.getElementById('myApplicationEmpty');
+    renderMoreInfoBanner();
     if (!myApplications.length) { empty.style.display = 'block'; rows.innerHTML = ''; return; }
     empty.style.display = 'none';
     rows.innerHTML = myApplications.map(a => {
@@ -320,14 +390,86 @@
         const safeLink = link && /^https:\/\//i.test(link) ? link : null;
         interview = `${esc(when)}${safeLink ? ` &middot; <a href="${esc(safeLink)}" target="_blank" rel="noopener">Join the online meeting</a>` : ''}`;
       }
+      const nameById = new Map(allCourses.map(c => [String(c.id), c.name]));
+      const levelsText = (() => {
+        const tl = a.teachingLevels || a.teaching_levels || null;
+        if (!tl || typeof tl !== 'object') return '-';
+        const parts = Object.entries(tl).map(([id, list]) => {
+          const name = nameById.get(String(id)) || 'Subject';
+          return `${name}: ${Array.isArray(list) ? list.join(', ') : list}`;
+        }).filter(Boolean);
+        return parts.length ? esc(parts.join(' | ')) : '-';
+      })();
       return `<tr>
         <td data-label="Reference">${esc(a.id)}</td>
         <td data-label="Subjects">${esc(a.certCourseName || '-')}</td>
+        <td data-label="Levels">${levelsText}</td>
         <td data-label="Applied">${esc((a.submittedAt || '').slice(0, 10) || '-')}</td>
         <td data-label="Status"><span class="status-pill ${JOB_STATUS_CLASS[a.status] || ''}">${JOB_STATUS_LABEL[a.status] || esc(a.status)}</span></td>
         <td data-label="Interview">${interview}</td>
       </tr>`;
     }).join('');
+  }
+
+  // Banner + upload box when the school asked this teacher for more info on
+  // one of their job applications (status 'more_info').
+  function renderMoreInfoBanner() {
+    const banner = document.getElementById('moreInfoBanner');
+    const pending = myApplications.filter(a => a.status === 'more_info');
+    if (!pending.length) { banner.style.display = 'none'; return; }
+    const app = pending[0];
+    banner.style.display = 'block';
+    document.getElementById('moreInfoTitle').textContent = `${app.id}: the school needs more information`;
+    document.getElementById('moreInfoNote').textContent = app.adminNote || 'Our team needs a little more information about your application.';
+    document.getElementById('moreInfoTrackLink').href = `../track-application.html?ref=${encodeURIComponent(app.id)}`;
+    document.getElementById('moreInfoStatus').textContent = '';
+    document.getElementById('moreInfoStatus').style.color = '';
+    document.getElementById('moreInfoFiles').value = '';
+  }
+
+  async function sendMoreInfoDocs() {
+    const pending = myApplications.filter(a => a.status === 'more_info');
+    const statusEl = document.getElementById('moreInfoStatus');
+    const btn = document.getElementById('moreInfoSendBtn');
+    statusEl.style.color = '#b3261e';
+    statusEl.textContent = '';
+    if (!pending.length) { document.getElementById('moreInfoBanner').style.display = 'none'; return; }
+    const app = pending[0];
+    const files = Array.from(document.getElementById('moreInfoFiles').files || []);
+    if (!files.length) { statusEl.textContent = 'Please choose at least one file to upload.'; return; }
+    const tooBig = files.find(f => f.size > 5 * 1024 * 1024);
+    if (tooBig) { statusEl.textContent = `"${tooBig.name}" is larger than 5MB - please use a smaller file.`; return; }
+
+    btn.disabled = true;
+    statusEl.style.color = 'var(--ink-soft)';
+    const docs = [];
+    try {
+      for (const file of files) {
+        statusEl.textContent = 'Uploading ' + file.name + '...';
+        const safeName = String(file.name).replace(/[^\w.\-]+/g, '_');
+        const path = `teachers/${app.id}/response/${Date.now()}-${safeName}`;
+        const { error: upErr } = await sb.storage.from('applications').upload(path, file, { upsert: false });
+        if (upErr) throw new Error(`Could not upload "${file.name}": ${upErr.message}`);
+        docs.push({ name: file.name, path, type: file.type || '', kind: '' });
+      }
+      statusEl.textContent = 'Sending...';
+      const res = await respondToMoreInfoRequest(app.id, currentUser.email, docs);
+      if (!res.success) { statusEl.style.color = '#b3261e'; statusEl.textContent = res.message || 'Could not send your documents.'; return; }
+      sendApplicantResponseAdminEmail({
+        refNumber: app.id,
+        applicantName: currentUser.name,
+        applicantEmail: currentUser.email,
+        docCount: docs.length
+      }).catch(() => {});
+      statusEl.style.color = '#176b3a';
+      statusEl.textContent = 'Documents sent - your application is back in the review queue.';
+      await loadAll();
+    } catch (err) {
+      statusEl.style.color = '#b3261e';
+      statusEl.textContent = (err && err.message) || 'Something went wrong. Please try again.';
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   async function applySelected() {
@@ -336,12 +478,59 @@
     const ids = Array.from(document.querySelectorAll('.vac-check:checked')).map(c => c.value);
     status.style.color = ''; status.textContent = '';
     if (!ids.length) { status.style.color = '#b3261e'; status.textContent = 'Select at least one vacancy first.'; return; }
+
+    // Collect the levels picked under each ticked vacancy and require at
+    // least one per subject (the server enforces the same rule).
+    const levels = {};
+    const missing = [];
+    document.querySelectorAll('.vac-check:checked').forEach(box => {
+      const picked = Array.from(document.querySelectorAll(`.vac-levels[data-for="${box.value}"] .vac-level-check:checked`)).map(i => i.value);
+      if (picked.length) levels[box.value] = picked;
+      else missing.push(box.dataset.name || 'a selected subject');
+    });
+    if (missing.length) {
+      status.style.color = '#b3261e';
+      status.textContent = 'Choose at least one level you will teach for: ' + missing.join(', ') + '.';
+      return;
+    }
+
+    // Registration certificate: reuse the one on the latest application, or
+    // upload the file picked in the box above first.
+    let registrationDoc = null;
+    if (!certOnFile) {
+      if (!certFile) {
+        status.style.color = '#b3261e';
+        status.textContent = 'Please upload your teacher registration certificate (TSC) first.';
+        document.getElementById('err-cert').style.display = 'block';
+        document.getElementById('certUploadCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (certFile.size > 5 * 1024 * 1024) {
+        status.style.color = '#b3261e';
+        status.textContent = 'The certificate file must be 5MB or smaller.';
+        return;
+      }
+      btn.disabled = true;
+      status.style.color = 'var(--ink-soft)';
+      status.textContent = 'Uploading your certificate...';
+      const safeName = String(certFile.name).replace(/[^\w.\-]+/g, '_');
+      const path = `teachers/vacancy-${currentUser.id}/${Date.now()}-${safeName}`;
+      const { error: upErr } = await sb.storage.from('applications').upload(path, certFile, { upsert: false });
+      btn.disabled = false;
+      if (upErr) {
+        status.style.color = '#b3261e';
+        status.textContent = 'Certificate upload failed: ' + upErr.message;
+        return;
+      }
+      registrationDoc = { name: 'Teacher registration certificate (TSC)', path, type: certFile.type, kind: 'registration_certificate' };
+    }
+
     if (!confirm(`Apply for ${ids.length} ${ids.length === 1 ? 'vacancy' : 'vacancies'}?`)) return;
     const note = document.getElementById('vacNote').value.trim();
     btn.disabled = true;
     status.style.color = 'var(--ink-soft)';
     status.textContent = 'Submitting your application...';
-    const res = await applyForVacancies(ids, note);
+    const res = await applyForVacancies(ids, note, levels, registrationDoc);
     btn.disabled = false;
     if (!res.success) {
       status.style.color = '#b3261e';
@@ -360,15 +549,25 @@
     status.style.color = created ? '#176b3a' : '#b3261e';
     status.textContent = text;
     document.getElementById('vacNote').value = '';
+    if (created) { levelSel = {}; certFile = null; document.getElementById('certFileInput').value = ''; document.getElementById('certFileName').textContent = ''; }
     await loadAll();
     if (typeof refreshVacancyBadge === 'function') refreshVacancyBadge();
   }
 
   async function loadAll() {
-    const allCourses = await getCertCourses();
+    allCourses = await getCertCourses();
     allVacancies = allCourses.filter(isOpenVacancy);
     const courses = await getDB(DB_KEYS.COURSES) || [];
     myApplications = await getTeacherApplications();
+
+    // Does the teacher's most recent application already carry a registration
+    // certificate? Old applications only count if a document is clearly a TSC
+    // certificate (tagged kind, or named registration/TSC).
+    const latest = myApplications.slice().sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')))[0];
+    const docs = latest && Array.isArray(latest.documents) ? latest.documents : [];
+    certOnFile = docs.some(d => d && (d.kind === 'registration_certificate' || /registration|tsc/i.test(String(d.name || ''))));
+    document.getElementById('certUploadCard').style.display = certOnFile ? 'none' : 'block';
+    if (certOnFile) { certFile = null; document.getElementById('certFileInput').value = ''; document.getElementById('certFileName').textContent = ''; }
 
     taughtVacancyIds = new Set();
     taughtClasses = [];
@@ -402,6 +601,27 @@
 
   document.getElementById('vacSearch').addEventListener('input', renderVacancies);
   document.getElementById('vacCurriculum').addEventListener('change', renderVacancies);
+
+  // Vacancy checkbox -> reveal its level chips; level chip -> remember picks.
+  document.getElementById('vacancyGroups').addEventListener('change', e => {
+    if (e.target.classList.contains('vac-check')) { syncVacancySelection(); return; }
+    if (e.target.classList.contains('vac-level-check')) {
+      const group = e.target.closest('.vac-levels');
+      if (!group) return;
+      const id = group.dataset.for;
+      const picked = Array.from(group.querySelectorAll('.vac-level-check:checked')).map(i => i.value);
+      if (picked.length) levelSel[id] = picked; else delete levelSel[id];
+      // A ticked vacancy with no levels left should not silently stay ticked.
+      const box = document.querySelector(`.vac-check[value="${id}"]`);
+      if (box && !picked.length) { box.checked = false; syncVacancySelection(); }
+    }
+  });
+
+  document.getElementById('certFileInput').addEventListener('change', e => {
+    certFile = e.target.files && e.target.files[0] ? e.target.files[0] : null;
+    document.getElementById('certFileName').textContent = certFile ? certFile.name : '';
+    document.getElementById('err-cert').style.display = 'none';
+  });
 
   window.onload = async function() {
     currentUser = await requireTeacher();

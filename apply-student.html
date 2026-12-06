@@ -1016,6 +1016,7 @@
                             <option value="American Curriculum">American Curriculum</option>
                             <option value="IB">IB</option>
                             <option value="CBC">CBC</option>
+                            <option value="Coding">Coding</option>
                             <option value="Other">Other</option>
                         </select>
                         <div class="error-message">This field is required</div>
@@ -1123,10 +1124,15 @@
             'IB': 'year',
             'CBC': 'grade',
             'American Curriculum': 'grade',
+            'Coding': 'stage',
             'Other': 'text'
         };
         const EASY_YEAR_LEVELS = Array.from({ length: 13 }, (_, i) => `Year ${i + 1}`);
         const EASY_GRADE_LEVELS = Array.from({ length: 12 }, (_, i) => `Grade ${i + 1}`);
+        // Stored values keep the "Beginner (Ages 6-9)" form: codingStageForLevel()
+        // and matchProgrammeForApplication() still parse the level keyword, and
+        // the age range is shown to the applicant and the admin.
+        const EASY_STAGE_LEVELS = ['Beginner (Ages 6-9)', 'Intermediate (Ages 10-13)', 'Advanced (Ages 14-18)'];
 
         function updateEasyLevelField() {
             const curriculum = document.getElementById('easy-curriculum').value;
@@ -1137,7 +1143,7 @@
             otherField.style.display = 'none';
             gradeField.style.display = '';
             gradeField.disabled = !kind;
-            gradeField.required = kind === 'year' || kind === 'grade';
+            gradeField.required = kind === 'year' || kind === 'grade' || kind === 'stage';
             otherField.required = kind === 'text';
             if (!kind) {
                 gradeField.innerHTML = '<option value="">Choose a curriculum first</option>';
@@ -1149,7 +1155,7 @@
                 otherField.style.display = '';
                 return;
             }
-            const levels = kind === 'year' ? EASY_YEAR_LEVELS : EASY_GRADE_LEVELS;
+            const levels = kind === 'year' ? EASY_YEAR_LEVELS : kind === 'grade' ? EASY_GRADE_LEVELS : EASY_STAGE_LEVELS;
             gradeField.innerHTML = '<option value="">Select...</option>' + levels.map(l => `<option value="${l}">${l}</option>`).join('');
         }
 
@@ -1177,7 +1183,8 @@
                 ib: 'IB',
                 cbc: 'CBC',
                 american: 'American Curriculum',
-                americancurriculum: 'American Curriculum'
+                americancurriculum: 'American Curriculum',
+                coding: 'Coding'
             };
             return map[canon] || '';
         }
@@ -1198,8 +1205,13 @@
                     if (otherField && !otherField.value) otherField.value = prefillLevel;
                 } else if (kind) {
                     const gradeField = document.getElementById('easy-grade');
-                    const valid = Array.from(gradeField.options).some(o => o.value === prefillLevel);
-                    if (valid && !gradeField.value) gradeField.value = prefillLevel;
+                    // Exact match first, then a prefix match so links like
+                    // ?curriculum=Coding&level=Beginner pick "Beginner (Ages 6-9)".
+                    const wanted = String(prefillLevel).trim().toLowerCase();
+                    const options = Array.from(gradeField.options);
+                    const match = options.find(o => o.value === prefillLevel)
+                        || options.find(o => o.value.toLowerCase().startsWith(wanted));
+                    if (match && !gradeField.value) gradeField.value = match.value;
                 }
             }
         }
@@ -1462,12 +1474,28 @@
                     if (insertError) throw insertError;
                 }
 
+                // For Coding, spell out the matched programme and the confirmed
+                // per-term fee so the applicant knows what they are applying for.
+                let extraDetails = `Grade: ${easyData.grade} | Curriculum: ${easyData.curriculum}`;
+                if (easyData.curriculum === 'Coding' && typeof getCurriculumTermFeeForApplication === 'function') {
+                    try {
+                        const [rate, programmes] = await Promise.all([
+                            getCurriculumTermFeeForApplication({ curriculum: 'Coding', level: easyData.grade }),
+                            getProgrammes()
+                        ]);
+                        const programme = matchProgrammeForApplication({ curriculum: 'Coding', level: easyData.grade }, programmes);
+                        const perTerm = rate ? Math.round((Number(rate.termFeeKes) || 0) / 2) : 0;
+                        extraDetails += ` | Programme: ${programme ? programme.name : 'Coding'}`;
+                        if (perTerm > 0) extraDetails += ` | Fee: KES ${perTerm.toLocaleString()} per term`;
+                    } catch (feeErr) { console.warn('Coding fee lookup failed:', feeErr); }
+                }
+
                 await sendApplicationEmails({
                     toName:          easyData.name,
                     toEmail:         easyData.studentEmail,
                     refNumber:       ref,
                     applicationType: `Student Application (${typeLabel})`,
-                    extraDetails:    `Grade: ${easyData.grade} | Curriculum: ${easyData.curriculum}`
+                    extraDetails:    extraDetails
                 }).catch(e => console.warn(`[EmailJS] ${typeLabel} student email error:`, e));
 
                 for (const parent of easyData.parents) {
@@ -1476,7 +1504,7 @@
                         toEmail:         parent.email,
                         refNumber:       ref,
                         applicationType: `Student Application (${typeLabel})`,
-                        extraDetails:    `Grade: ${easyData.grade} | Curriculum: ${easyData.curriculum}`,
+                        extraDetails:    extraDetails,
                         notifyStaff:     false   // the team already got one notice for this application
                     }).catch(e => console.warn(`[EmailJS] ${typeLabel} parent email error:`, e));
                 }

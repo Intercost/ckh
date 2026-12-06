@@ -348,3 +348,86 @@ async function sendParentCredentialsEmail({ toName, toEmail, studentName, tempPa
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }
+
+/**
+ * Emails a teacher applicant that the school needs more information for their
+ * application. Uses the decision template (its subject is {{subject}}).
+ * Never throws. Returns { success: boolean, message?: string }.
+ *
+ * @param {object} opts
+ * @param {string} opts.toName
+ * @param {string} opts.toEmail
+ * @param {string} opts.refNumber
+ * @param {string} opts.note      - what the school team needs (the admin's message)
+ */
+async function sendMoreInfoRequestEmail({ toName, toEmail, refNumber, note }) {
+    if (!toEmail) return { success: false, message: 'This applicant has no email address saved.' };
+    if (typeof emailjs === 'undefined') {
+        console.warn('[EmailJS] SDK not available - skipping more-info email.');
+        return { success: false, message: 'The email service did not load. Check your internet connection and refresh.' };
+    }
+
+    const trackUrl = `${TRACK_URL}?ref=${encodeURIComponent(refNumber)}`;
+    const body =
+        `Hello ${toName},\n\n` +
+        `Thank you for your interest in teaching at CKH International School. While reviewing your teacher application (${refNumber}) our team needs a little more information from you:\n\n` +
+        `${note}\n\n` +
+        `How to send it:\n` +
+        `1. Open your application tracker: ${trackUrl}\n` +
+        `2. Enter your reference number (${refNumber}) and the email address you applied with.\n` +
+        `3. You will see this message and an upload box - attach the requested documents there and press Send.\n\n` +
+        `As soon as we receive your documents your application goes back into the review queue and we will be in touch.\n\n` +
+        `If you have any questions, just reply to this email.`;
+
+    const params = {
+        to_name:          toName,
+        to_email:         toEmail,
+        ref_number:       refNumber,
+        application_type: 'Teacher Application: More Information Needed',
+        subject:          `Action needed: more information for your CKH teacher application (${refNumber})`,
+        message:          body,
+        extra_details:    `Reference: ${refNumber} | Track: ${trackUrl}`,
+        reply_to:         ADMIN_EMAIL
+    };
+
+    try {
+        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
+        console.log(`[EmailJS] More-info request sent to: ${toEmail}`);
+        return { success: true };
+    } catch (err) {
+        console.error(`[EmailJS] Failed to send more-info request to ${toEmail}:`, err);
+        return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
+    }
+}
+
+/**
+ * Lets the admissions team know an applicant answered a "more info" request
+ * with uploaded documents. Uses the decision template addressed to ADMIN_EMAIL.
+ * Never throws.
+ */
+async function sendApplicantResponseAdminEmail({ refNumber, applicantName = '', applicantEmail = '', docCount = 0 }) {
+    if (typeof emailjs === 'undefined') {
+        console.warn('[EmailJS] SDK not available - skipping applicant-response notification.');
+        return { success: false, message: 'The email service did not load.' };
+    }
+    const body =
+        `${applicantName || 'An applicant'} (${applicantEmail || 'no email'}) has uploaded ${docCount || 'some'} document${docCount === 1 ? '' : 's'} ` +
+        `in response to the school's request for more information on teacher application ${refNumber}.\n\n` +
+        `The application is back to Pending review. Open Teacher Management to view the new documents.`;
+    try {
+        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, {
+            to_name:          'CKH Admissions',
+            to_email:         ADMIN_EMAIL,
+            ref_number:       refNumber,
+            application_type: 'Teacher Application: Applicant Responded',
+            subject:          `Applicant replied with documents: ${refNumber}`,
+            message:          body,
+            extra_details:    `Reference: ${refNumber}`,
+            reply_to:         ADMIN_EMAIL
+        }, { publicKey: EMAILJS_PUBLIC_KEY });
+        return { success: true };
+    } catch (err) {
+        console.error('[EmailJS] Failed to notify admin of applicant response:', err);
+        return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
+    }
+}

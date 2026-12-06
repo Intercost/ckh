@@ -280,6 +280,7 @@
         <div class="field"><label for="studentGrade">Grade / year</label><input id="studentGrade" type="text" placeholder="e.g. Year 8"></div>
         <div class="field"><label for="studentCurriculum">Curriculum</label><select id="studentCurriculum"></select></div>
         <div class="field"><label for="studentLearningType">Type of learning</label><select id="studentLearningType"><option value="Full-Time">Full-Time</option><option value="Tuition">Tuition</option></select></div>
+        <div class="field"><label for="studentFeePlan">Fee plan / programme (optional)</label><select id="studentFeePlan"></select><div class="vacancy-note" style="margin-top:4px;">Overrides the programme matched from the application - e.g. put a Coding student on Robotics &amp; Coding or Python Programming. Leave on "Auto" to use the application.</div></div>
         <button type="button" class="btn btn-gold full-btn" onclick="saveStudentDetails()">Save details</button>
         <p class="vacancy-note">Saving re-checks this student's <em>automatic</em> classes. Classes you add by hand are never removed automatically.</p>
 
@@ -556,8 +557,8 @@
   // correct or add to it by hand.
   // ---------------------------------------------------------------------
   const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-  const STUDENT_CURRICULA = ['Cambridge IGCSE', 'Pearson Edexcel', 'IB', 'CBC', 'Other'];
-  const adminData = { courses: [], timetable: [], enrollments: [], teachers: [], students: [], admissions: [] };
+  const STUDENT_CURRICULA = ['Cambridge IGCSE', 'Pearson Edexcel', 'IB', 'CBC', 'American Curriculum', 'Coding', 'Other'];
+  const adminData = { courses: [], timetable: [], enrollments: [], teachers: [], students: [], admissions: [], programmes: [] };
   let activeCourseId = null;
   let activeStudentId = null;
 
@@ -572,9 +573,9 @@
   }
 
   async function refreshAcademics() {
-    const [coursesRes, slotsRes, enrolRes, admissionsRes, teachers, students] = await Promise.all([
+    const [coursesRes, slotsRes, enrolRes, admissionsRes, teachers, students, programmes] = await Promise.all([
       getDBResult(DB_KEYS.COURSES), getDBResult(TIMETABLE_KEY), getDBResult('course_enrollments'),
-      getDBResult('admissions'), getAllTeachers(), getAllStudents()
+      getDBResult('admissions'), getAllTeachers(), getAllStudents(), getProgrammes()
     ]);
     const failed = [coursesRes, slotsRes, enrolRes, admissionsRes].find(result => !result.success);
     document.getElementById('classError').textContent = failed ? `Could not load classes: ${failed.message}` : '';
@@ -585,6 +586,7 @@
     adminData.admissions = admissionsRes.data;
     adminData.teachers = teachers.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
     adminData.students = students.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    adminData.programmes = programmes || [];
     renderClassRows();
     renderStudentRows();
     if (activeCourseId) renderCourseModal();
@@ -763,6 +765,14 @@
     document.getElementById('studentCurriculum').innerHTML = options.map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join('');
     document.getElementById('studentCurriculum').value = student.curriculum || 'Other';
     document.getElementById('studentLearningType').value = String(student.learningType || '').toLowerCase() === 'tuition' ? 'Tuition' : 'Full-Time';
+    // Fee plan: the programme_id stored on the student's latest approved admission.
+    const feePlanSelect = document.getElementById('studentFeePlan');
+    const latestApproved = adminData.admissions
+      .filter(a => a.studentId === student.id && a.status === 'approved')
+      .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')))[0];
+    feePlanSelect.innerHTML = '<option value="">Auto - from their application</option>'
+      + adminData.programmes.map(p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)}${p.curriculum ? ' (' + escapeHTML(p.curriculum) + ')' : ''}</option>`).join('');
+    feePlanSelect.value = (latestApproved && latestApproved.programmeId) || '';
     renderStudentModal();
     document.getElementById('studentModal').classList.add('open');
   }
@@ -823,6 +833,13 @@
       learningType: document.getElementById('studentLearningType').value
     });
     if (!result.success) { setMsg('studentModalMsg', result.message, false); return; }
+    // Only touch the fee plan when the student actually has an approved
+    // admission - everyone else has no programme_id to set or clear.
+    const hasApprovedAdmission = adminData.admissions.some(a => a.studentId === activeStudentId && a.status === 'approved');
+    if (hasApprovedAdmission) {
+      const feePlan = await adminSetStudentFeeProgramme(activeStudentId, document.getElementById('studentFeePlan').value || null);
+      if (!feePlan.success) { setMsg('studentModalMsg', 'Details saved, but the fee plan was not changed: ' + (feePlan.message || 'unknown error'), false); return; }
+    }
     setMsg('studentModalMsg', 'Details saved. Automatic classes were re-checked.', true);
     await refreshAll();
   }

@@ -413,6 +413,15 @@
       line-height: 1.4;
     }
 
+    .curr-card .curr-img {
+      width: 100%;
+      height: 72px;
+      object-fit: cover;
+      border-radius: 8px;
+      margin-bottom: 10px;
+      display: block;
+    }
+
     .admissions {
       padding: 72px 0;
       background: var(--ivory-100);
@@ -1263,6 +1272,10 @@
       width: 100%;
       max-width: 960px;
       min-height: 520px;
+      /* The overlay is a column flexbox: without this the wrap shrinks to the
+         viewport height (flex-shrink:1 + min-height:0 on small screens) and its
+         own overflow:hidden clips the lower cards, so nothing can scroll. */
+      flex-shrink: 0;
       margin: auto;
       border-radius: 22px;
       overflow: hidden;
@@ -1609,6 +1622,7 @@
         <div class="curr-card" onclick="openCurriculumLevels('American')" style="cursor:pointer"><div class="tag">USA</div><div class="full">American Curriculum</div></div>
         <div class="curr-card" onclick="openCurriculumLevels('SAT')" style="cursor:pointer"><div class="tag">SAT</div><div class="full">SAT Preparation</div></div>
         <div class="curr-card" onclick="openCurriculumLevels('CBE')" style="cursor:pointer"><div class="tag">CBE</div><div class="full">Competency-Based Ed.</div></div>
+        <div class="curr-card" onclick="window.location.href='coding.html'" style="cursor:pointer"><img class="curr-img" src="coding-hero.jpg" alt="Children learning to code together online" width="1024" height="684" loading="lazy"><div class="tag">CODE</div><div class="full">Coding</div></div>
       </div>
     </div>
     <div class="curricula-photo">
@@ -1625,7 +1639,7 @@
     <div class="wrap admissions-wrap admissions-copy">
       <span class="eyebrow">Admissions</span>
       <h2>Applying to CKH starts here.</h2>
-      <p class="admissions-lede">Browse the programmes we currently offer, see open vacancies, what's required to apply, and the documents you'll need, then submit your application in a couple of minutes.</p>
+      <p class="admissions-lede">Browse the programmes we currently offer, see what's required to apply and the documents you'll need, then submit your application in a couple of minutes.</p>
       <button class="btn btn-gold" onclick="openAdmissionsModal()">Explore Admissions</button>
     </div>
   </div>
@@ -1636,7 +1650,7 @@
     <div class="wrap admissions-wrap careers-copy">
       <span class="eyebrow">Careers</span>
       <h2>Teach with us.</h2>
-      <p class="admissions-lede">See the certificate courses we're currently looking for teachers on, apply for the one you teach, and our school team will contact you with additional details.</p>
+      <p class="admissions-lede">See the open vacancies we're currently looking for teachers for, apply for the subject you teach, and our school team will contact you with additional details.</p>
       <a href="apply-teacher.html" class="btn btn-gold">Apply to Teach</a>
     </div>
     <div class="careers-photo">
@@ -1775,7 +1789,7 @@
 
     <div id="programmeListView">
       <h2>Programmes open for admission</h2>
-      <p style="font-size:13.5px;color:var(--ink-soft);margin:-12px 0 20px;">Tap a programme to see vacancies, how to apply, and the documents you'll need.</p>
+      <p style="font-size:13.5px;color:var(--ink-soft);margin:-12px 0 20px;">Tap a programme to see how to apply and the documents you'll need.</p>
       <div class="prog-grid" id="programmeGrid"></div>
     </div>
 
@@ -1789,7 +1803,6 @@
         <div class="prog-tags">
           <span class="status-pill" id="progDetailCurriculum"></span>
           <span class="status-pill" id="progDetailLevel"></span>
-          <span class="status-pill" id="progDetailVacancies"></span>
         </div>
         <div class="prog-detail-section">
           <h4>About this programme</h4>
@@ -1984,6 +1997,15 @@
       description: 'A flexible, well-rounded education that opens doors worldwide.',
       levels: [
         { name: 'American Curriculum Track', ageRange: '', description: 'A broad range of subjects and electives, with emphasis on innovation, creativity and leadership, and strong preparation for college and beyond.' }
+      ]
+    },
+    Coding: {
+      name: 'Coding',
+      description: 'Hands-on coding for children and teens, taught live online by CKH teachers.',
+      levels: [
+        { name: 'Beginner (Ages 6-9)', ageRange: 'Ages 6-9', description: 'Introduction to computers, Scratch programming, animation and storytelling, and simple games.' },
+        { name: 'Intermediate (Ages 10-13)', ageRange: 'Ages 10-13', description: 'Scratch advanced projects, HTML and CSS, web development basics and game development.' },
+        { name: 'Advanced (Ages 14-18)', ageRange: 'Ages 14-18', description: 'Python programming, JavaScript, app development and artificial intelligence fundamentals.' }
       ]
     }
   };
@@ -2202,21 +2224,15 @@
   async function renderProgrammeGrid() {
     const programmes = await getOpenProgrammes();
     const grid = document.getElementById('programmeGrid');
-    grid.innerHTML = programmes.map(p => {
-      const vacancyText = typeof p.vacancies === 'number'
-        ? (p.vacancies > 0 ? `${p.vacancies} vacancy(ies)` : 'Full - waitlist open')
-        : 'Contact admissions';
-      const pillClass = typeof p.vacancies === 'number' && p.vacancies === 0 ? 'warn' : 'good';
-      return `
+    grid.innerHTML = programmes.map(p => `
         <div class="prog-card" onclick="showProgrammeDetail('${p.id}')">
           <h3>${p.name}</h3>
           <div class="prog-tags">
             <span class="status-pill">${p.curriculum || ''}</span>
-            <span class="status-pill ${pillClass}">${vacancyText}</span>
+            ${p.level ? `<span class="status-pill">${p.level}</span>` : ''}
           </div>
           <p>${p.summary || ''}</p>
-        </div>`;
-    }).join('') || '<p style="color:var(--ink-soft);">No programmes are currently open for admission. Please check back soon or contact the school directly.</p>';
+        </div>`).join('') || '<p style="color:var(--ink-soft);">No programmes are currently open for admission. Please check back soon or contact the school directly.</p>';
   }
 
   async function showProgrammeDetail(programmeId) {
@@ -2227,15 +2243,6 @@
     document.getElementById('progDetailName').textContent = programme.name;
     document.getElementById('progDetailCurriculum').textContent = programme.curriculum || '';
     document.getElementById('progDetailLevel').textContent = programme.level || '';
-
-    const vacancyEl = document.getElementById('progDetailVacancies');
-    if (typeof programme.vacancies === 'number') {
-      vacancyEl.textContent = programme.vacancies > 0 ? `${programme.vacancies} vacancy(ies)` : 'Full - waitlist open';
-      vacancyEl.className = 'status-pill ' + (programme.vacancies > 0 ? 'good' : 'warn');
-    } else {
-      vacancyEl.textContent = 'Contact admissions';
-      vacancyEl.className = 'status-pill';
-    }
 
     document.getElementById('progDetailDescription').textContent = programme.description || programme.summary || '';
     document.getElementById('progDetailHowToApply').textContent = programme.howToApply || 'Submit an application below and our admissions team will contact you.';

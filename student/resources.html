@@ -18,8 +18,15 @@
     .lesson-resource{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#fff}
     .lesson-resource h3{margin:0 0 4px;font-size:15px;color:var(--navy-900)}
     .lesson-resource p{margin:0;color:var(--ink-soft);font-size:12.5px}
-    .lesson-watch{display:inline-block;padding:8px 14px;border-radius:999px;background:var(--gold-500);color:var(--navy-900);font-weight:700;text-decoration:none}
+    .lesson-watch{display:inline-block;padding:8px 14px;border-radius:999px;background:var(--gold-500);color:var(--navy-900);font-weight:700;text-decoration:none;border:none;cursor:pointer;font:inherit;font-size:13px}
     @media(max-width:600px){.lesson-watch{width:100%;text-align:center}}
+    .res-modal{position:fixed;inset:0;background:rgba(7,27,58,.6);z-index:3000;display:none;align-items:center;justify-content:center;padding:16px}
+    .res-modal.open{display:flex}
+    .res-modal-box{background:#fff;border-radius:16px;max-width:860px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+    .res-modal-box h2{font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 4px;font-size:19px}
+    .res-modal-meta{font-size:12.5px;color:var(--ink-soft);margin-bottom:14px}
+    .res-modal-box iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000}
+    .res-modal-close{float:right;background:none;border:none;font-size:20px;cursor:pointer;color:var(--ink-soft)}
   </style>
 
   <!-- PWA: installable CKH App -->
@@ -150,6 +157,18 @@
   </main>
 </div>
 
+<!-- In-browser lesson player -->
+<div class="res-modal" id="watchModal">
+  <div class="res-modal-box">
+    <button class="res-modal-close" onclick="closeWatch()" aria-label="Close">✕</button>
+    <h2 id="watchTitle">Lesson recording</h2>
+    <div class="res-modal-meta" id="watchMeta"></div>
+    <div id="watchLoading" style="text-align:center;padding:30px;color:var(--ink-soft);">Loading video…</div>
+    <iframe id="watchFrame" style="display:none;" allow="autoplay; fullscreen" allowfullscreen></iframe>
+    <div id="watchError" style="display:none;text-align:center;padding:24px;color:#991b1b;">The video could not be loaded. <a id="watchOpenLink" href="#" target="_blank" rel="noopener">Open it in Google Drive instead</a>.</div>
+  </div>
+</div>
+
 <script>
   function toggleSidebar() {
     const sidebar = document.getElementById('sidebar');
@@ -166,14 +185,39 @@
 
   function escHtml(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
+  let recordedLessons=[];
   async function loadRecordedLessons() {
     const box=document.getElementById('recordedLessons');
-    const {data,error}=await sb.from('lesson_recordings').select('id,title,subject,grade,lesson_date,notes,drive_url').order('lesson_date',{ascending:false}).order('created_at',{ascending:false});
+    const {data,error}=await sb.from('lesson_recordings').select('id,title,subject,grade,lesson_date,notes,drive_url,drive_file_id,teacher_name').order('lesson_date',{ascending:false}).order('created_at',{ascending:false});
     if(error){box.innerHTML='<p style="color:#b91c1c;">Recorded lessons could not be loaded. Please try again later.</p>';return;}
-    if(!data || !data.length){box.innerHTML='<p style="color:var(--ink-soft);font-size:13.5px;">No recorded lessons are available yet.</p>';return;}
+    recordedLessons=data||[];
+    if(!recordedLessons.length){box.innerHTML='<p style="color:var(--ink-soft);font-size:13.5px;">No recorded lessons are available yet.</p>';return;}
     const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    box.innerHTML=data.map(r=>{const parts=String(r.lesson_date||'').split('-').map(Number);const date=parts.length===3?parts[2]+' '+months[parts[1]-1]+' '+parts[0]:'';const meta=[r.subject,r.grade,date].filter(Boolean).map(escHtml).join(' · ');return '<article class="lesson-resource"><div><h3>'+escHtml(r.title)+'</h3><p>'+meta+(r.notes?' · '+escHtml(r.notes):'')+'</p></div><a class="lesson-watch" href="'+escHtml(r.drive_url)+'" target="_blank" rel="noopener">Watch lesson</a></article>';}).join('');
+    box.innerHTML=recordedLessons.map(r=>{const parts=String(r.lesson_date||'').split('-').map(Number);const date=parts.length===3?parts[2]+' '+months[parts[1]-1]+' '+parts[0]:'';const meta=[r.subject,r.grade,date].filter(Boolean).map(escHtml).join(' · ');return '<article class="lesson-resource"><div><h3>'+escHtml(r.title)+'</h3><p>'+meta+(r.notes?' · '+escHtml(r.notes):'')+'</p></div><button type="button" class="lesson-watch" data-watch="'+escHtml(r.id)+'">Watch lesson</button></article>';}).join('');
   }
+
+  function openWatch(id){
+    const r=recordedLessons.find(x=>x.id===id);if(!r)return;
+    document.getElementById('watchTitle').textContent=r.title;
+    document.getElementById('watchMeta').textContent=[r.subject,r.grade,r.teacher_name?('Teacher: '+r.teacher_name):''].filter(Boolean).join(' · ');
+    const frame=document.getElementById('watchFrame'),loading=document.getElementById('watchLoading'),errBox=document.getElementById('watchError');
+    loading.style.display='block';errBox.style.display='none';frame.style.display='none';frame.src='about:blank';
+    document.getElementById('watchOpenLink').href=r.drive_url;
+    document.getElementById('watchModal').classList.add('open');
+    if(r.drive_file_id){
+      frame.src='https://drive.google.com/file/d/'+encodeURIComponent(r.drive_file_id)+'/preview';
+      frame.style.display='block';
+      setTimeout(()=>{loading.style.display='none';},4000);
+    }else{
+      loading.style.display='none';errBox.style.display='block';
+    }
+  }
+  function closeWatch(){document.getElementById('watchModal').classList.remove('open');document.getElementById('watchFrame').src='about:blank';}
+  document.addEventListener('click',e=>{
+    const w=e.target.closest('[data-watch]');if(w){openWatch(w.getAttribute('data-watch'));return;}
+    if(e.target.id==='watchModal')closeWatch();
+  });
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeWatch();});
 
   window.onload = async function() {
     const user = await getCurrentUser();

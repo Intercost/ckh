@@ -114,6 +114,15 @@
                     <a id="interviewLink" href="#" target="_blank" rel="noopener" style="display:none;margin-top:6px;">Join the online meeting</a>
                 </div>
             </div>
+            <div id="moreInfoBox" style="display:none;margin-top:16px;padding:16px;border:1px solid rgba(201,161,58,0.5);border-radius:12px;background:#fffaf0;">
+                <h3 style="margin:0 0 6px;font-size:16px;">Send the requested documents</h3>
+                <p class="muted" style="margin:0 0 12px;">Attach the files the school asked for below (PDF, JPG or PNG, up to 5MB each). When you press Send, your application goes straight back into the review queue.</p>
+                <div class="form-group">
+                    <input id="moreInfoFiles" type="file" multiple accept=".pdf,.jpg,.jpeg,.png">
+                </div>
+                <button class="btn-primary" id="moreInfoSendBtn" type="button">Send documents</button>
+                <div class="error" id="moreInfoMsg" role="alert" style="color:var(--good);"></div>
+            </div>
             <ol class="steps" id="stepsList"></ol>
             <p style="margin:18px 0 0;"><button type="button" class="btn-link" id="checkAnotherBtn">Check another application</button></p>
         </div>
@@ -122,8 +131,10 @@
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
     <script src="js/supabaseClient.js"></script>
     <script src="js/db.js"></script>
+    <script src="js/emailservice.js"></script>
     <script>
         // Steps 1-7 mirror the application form. Steps 8 and 9 happen on the school's side.
         const STEPS = [
@@ -141,6 +152,9 @@
         const form = document.getElementById('trackForm');
         const errorBox = document.getElementById('trackError');
         const trackBtn = document.getElementById('trackBtn');
+        let trackedRef = '';
+        let trackedEmail = '';
+        let trackedApp = null;
 
         function formatWhen(value) {
             return new Date(value).toLocaleString('en-GB', {
@@ -165,7 +179,7 @@
             if (s === 'more_info') return {
                 done: 7, current: 0, next: 0, stopped: false, tone: 'warn',
                 title: 'We need a little more information',
-                text: app.adminNote || 'Please reply to the email we sent you with the extra details we asked for.'
+                text: app.adminNote || 'Our team needs a little more information about your application.'
             };
             if (s === 'rejected') return {
                 done: 7, current: 0, next: 0, stopped: true, tone: 'bad',
@@ -206,6 +220,15 @@
                 }
             } else {
                 box.style.display = 'none';
+            }
+
+            const moreInfoBox = document.getElementById('moreInfoBox');
+            if (app.status === 'more_info') {
+                moreInfoBox.style.display = 'block';
+                document.getElementById('moreInfoMsg').textContent = '';
+                document.getElementById('moreInfoMsg').style.color = 'var(--good)';
+            } else {
+                moreInfoBox.style.display = 'none';
             }
 
             const list = document.getElementById('stepsList');
@@ -266,6 +289,9 @@
                         : 'Something went wrong while checking your application. Please try again in a moment.';
                     return;
                 }
+                trackedRef = ref;
+                trackedEmail = email;
+                trackedApp = result.application;
                 render(result.application);
             } catch (err) {
                 console.error(err);
@@ -273,6 +299,58 @@
             } finally {
                 trackBtn.disabled = false;
                 trackBtn.textContent = 'Track application';
+            }
+        });
+
+        document.getElementById('moreInfoSendBtn').addEventListener('click', async () => {
+            const msgEl = document.getElementById('moreInfoMsg');
+            const btn = document.getElementById('moreInfoSendBtn');
+            const files = Array.from(document.getElementById('moreInfoFiles').files || []);
+            msgEl.style.color = '#b3261e';
+            msgEl.textContent = '';
+            if (!files.length) { msgEl.textContent = 'Please choose at least one file to upload.'; return; }
+            const tooBig = files.find(f => f.size > 5 * 1024 * 1024);
+            if (tooBig) { msgEl.textContent = `"${tooBig.name}" is larger than 5MB - please use a smaller file.`; return; }
+            if (!trackedRef || !trackedEmail) { msgEl.textContent = 'Please look up your application first.'; return; }
+
+            btn.disabled = true;
+            btn.textContent = 'Uploading...';
+            const docs = [];
+            try {
+                for (const file of files) {
+                    btn.textContent = 'Uploading ' + file.name + '...';
+                    const safeName = String(file.name).replace(/[^\w.\-]+/g, '_');
+                    const path = `teachers/${trackedRef}/response/${Date.now()}-${safeName}`;
+                    const stored = await uploadApplicationDocument(path, file);
+                    if (!stored) throw new Error(`Could not upload "${file.name}". Please try again.`);
+                    docs.push({ name: file.name, path: stored, type: file.type || '', kind: '' });
+                }
+                btn.textContent = 'Sending...';
+                const res = await respondToMoreInfoRequest(trackedRef, trackedEmail, docs);
+                if (!res.success) {
+                    msgEl.textContent = res.message || 'Could not send your documents. Please try again.';
+                    return;
+                }
+                // Let the school team know straight away (bell + email).
+                sendApplicantResponseAdminEmail({
+                    refNumber: trackedRef,
+                    applicantName: trackedApp && trackedApp.name,
+                    applicantEmail: trackedEmail,
+                    docCount: docs.length
+                }).catch(() => {});
+                msgEl.style.color = 'var(--good)';
+                msgEl.textContent = 'Thank you - your documents were sent. Your application is back in the review queue.';
+                document.getElementById('moreInfoFiles').value = '';
+                document.getElementById('moreInfoBox').style.display = 'none';
+                // Refresh the status display.
+                const fresh = await trackTeacherApplication(trackedRef, trackedEmail);
+                if (fresh.success) render(fresh.application);
+            } catch (err) {
+                console.error(err);
+                msgEl.textContent = (err && err.message) || 'Something went wrong. Please try again.';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Send documents';
             }
         });
 

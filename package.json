@@ -1,0 +1,24 @@
+{
+  "name": "ckh-supabase",
+  "version": "1.0.0",
+  "description": "",
+  "main": "sw.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Intercost/ckh.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Intercost/ckh/issues"
+  },
+  "homepage": "https://github.com/Intercost/ckh#readme",
+  "dependencies": {
+    "playwright": "^1.49.1"
+  }
+}

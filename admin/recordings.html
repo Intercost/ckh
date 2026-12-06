@@ -173,6 +173,36 @@
   </main>
 </div>
 
+<!-- In-browser lesson player -->
+<div class="modal-backdrop" id="watchModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div>
+        <h2 id="watchTitle">Lesson recording</h2>
+        <div class="rec-sub" id="watchMeta"></div>
+      </div>
+      <button class="rec-btn" onclick="closeWatch()" aria-label="Close">✕</button>
+    </div>
+    <div id="watchLoading" style="text-align:center;padding:30px;color:var(--ink-soft);">Loading video…</div>
+    <div class="player"><iframe id="watchFrame" style="display:none;width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000;" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
+    <div id="watchError" style="display:none;text-align:center;padding:24px;color:#991b1b;">The video could not be loaded. <a id="watchOpenLink" href="#" target="_blank" rel="noopener">Open it in Google Drive instead</a>.</div>
+    <div style="margin-top:12px;"><a id="watchOpenLink2" href="#" target="_blank" rel="noopener" style="font-size:12.5px;color:var(--ink-soft);">Open in Google Drive</a></div>
+  </div>
+</div>
+
+<!-- Delete confirmation -->
+<div class="modal-backdrop" id="deleteModal">
+  <div class="modal-box" style="max-width:460px;">
+    <div class="modal-head"><h2>Delete recording?</h2><button class="rec-btn" onclick="closeDelete()" aria-label="Close">✕</button></div>
+    <p style="font-size:13.5px;color:var(--ink);" id="deleteSummary"></p>
+    <p style="font-size:12.5px;color:var(--ink-soft);">This permanently removes the video from Google Drive and from the student Resources page. This cannot be undone.</p>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
+      <button class="rec-btn" onclick="closeDelete()">Cancel</button>
+      <button class="rec-btn danger" id="deleteConfirmBtn" onclick="confirmDeleteLesson()">Delete recording</button>
+    </div>
+  </div>
+</div>
+
 <script>
   function toggleSidebar(){document.getElementById('sidebar').classList.toggle('open');document.getElementById('sidebarOverlay').classList.toggle('open');}
   async function logout(e){e.preventDefault();await sb.auth.signOut();window.location.href='../index.html';}
@@ -180,15 +210,62 @@
   const fmtBytes=value=>{const n=Number(value)||0;return n>=1024**3?(n/1024**3).toFixed(2)+' GB':n>=1024**2?(n/1024**2).toFixed(1)+' MB':n>=1024?Math.round(n/1024)+' KB':n+' B';};
   const fmtLessonDate=value=>{const a=String(value||'').split('-').map(Number);const m=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];return a.length===3&&a[1]?a[2]+' '+m[a[1]-1]+' '+a[0]:'—';};
   function showLessonMessage(text){const el=document.getElementById('lessonMessage');el.textContent=text;el.style.display='block';}
+  let lessonRowsData = [];
+  let pendingDeleteId = null;
   async function loadLessons(){
     const body=document.getElementById('lessonRows'),empty=document.getElementById('lessonEmpty');body.innerHTML='<tr><td colspan="6">Loading lessons…</td></tr>';
     const {data,error}=await sb.from('lesson_recordings').select('*').order('lesson_date',{ascending:false}).order('created_at',{ascending:false});
     if(error){body.innerHTML='';showLessonMessage('Could not load lessons: '+error.message);return;}
-    empty.style.display=data&&data.length?'none':'block';
-    body.innerHTML=(data||[]).map(r=>'<tr><td>'+escHtml(fmtLessonDate(r.lesson_date))+'</td><td><strong>'+escHtml(r.title)+'</strong>'+(r.notes?'<div style="font-size:12px;color:var(--ink-soft);">'+escHtml(r.notes)+'</div>':'')+'</td><td>'+escHtml([r.subject,r.grade].filter(Boolean).join(' · ')||'—')+'</td><td>'+escHtml(r.teacher_name||'—')+'</td><td>'+escHtml(fmtBytes(r.size_bytes))+'</td><td><div style="display:flex;gap:8px;flex-wrap:wrap;"><a class="btn-outline" href="'+escHtml(r.drive_url)+'" target="_blank" rel="noopener">Open</a><button type="button" class="btn-outline" data-delete-lesson="'+escHtml(r.id)+'" style="color:#b91c1c;">Delete</button></div></td></tr>').join('');
+    lessonRowsData=data||[];
+    empty.style.display=lessonRowsData.length?'none':'block';
+    body.innerHTML=lessonRowsData.map(r=>'<tr><td>'+escHtml(fmtLessonDate(r.lesson_date))+'</td><td><strong>'+escHtml(r.title)+'</strong>'+(r.notes?'<div style="font-size:12px;color:var(--ink-soft);">'+escHtml(r.notes)+'</div>':'')+'</td><td>'+escHtml([r.subject,r.grade].filter(Boolean).join(' · ')||'—')+'</td><td>'+escHtml(r.teacher_name||'—')+'</td><td>'+escHtml(fmtBytes(r.size_bytes))+'</td><td><div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn-outline" data-watch="'+escHtml(r.id)+'">Watch</button><button type="button" class="btn-outline" data-delete-lesson="'+escHtml(r.id)+'" style="color:#b91c1c;">Delete</button></div></td></tr>').join('');
   }
+
+  // ---- In-browser playback (Google Drive preview embed, same as teachers) --
+  function openWatch(id){
+    const r=lessonRowsData.find(x=>x.id===id);if(!r)return;
+    document.getElementById('watchTitle').textContent=r.title;
+    document.getElementById('watchMeta').textContent=[r.subject,r.grade,fmtLessonDate(r.lesson_date),r.teacher_name?('Teacher: '+r.teacher_name):''].filter(Boolean).join(' · ');
+    const frame=document.getElementById('watchFrame'),loading=document.getElementById('watchLoading'),errBox=document.getElementById('watchError');
+    loading.style.display='block';errBox.style.display='none';frame.style.display='none';frame.src='about:blank';
+    document.getElementById('watchOpenLink').href=r.drive_url;
+    document.getElementById('watchOpenLink2').href=r.drive_url;
+    document.getElementById('watchModal').classList.add('open');
+    if(r.drive_file_id){
+      frame.src='https://drive.google.com/file/d/'+encodeURIComponent(r.drive_file_id)+'/preview';
+      frame.style.display='block';
+      loading.style.display='none';
+      // Drive may take a moment to be playable; the iframe shows its own
+      // processing state, so we only surface our error if it never loads.
+      setTimeout(()=>{ if(frame.src!=='about:blank'){ loading.style.display='none'; } },4000);
+    }else{
+      loading.style.display='none';errBox.style.display='block';
+    }
+  }
+  function closeWatch(){document.getElementById('watchModal').classList.remove('open');document.getElementById('watchFrame').src='about:blank';}
+
+  // ---- Admin-only delete ----------------------------------------------------
+  function openDelete(id){
+    const r=lessonRowsData.find(x=>x.id===id);if(!r)return;
+    pendingDeleteId=id;
+    document.getElementById('deleteSummary').innerHTML='Delete <strong>'+escHtml(r.title)+'</strong>'+(r.subject||r.grade?' ('+escHtml([r.subject,r.grade].filter(Boolean).join(' · '))+')':'')+' from '+escHtml(fmtLessonDate(r.lesson_date))+(r.teacher_name?' by '+escHtml(r.teacher_name):'')+'?';
+    document.getElementById('deleteModal').classList.add('open');
+  }
+  function closeDelete(){document.getElementById('deleteModal').classList.remove('open');pendingDeleteId=null;}
   async function deleteLesson(id){const {data,error}=await sb.functions.invoke('lesson-uploads',{body:{action:'delete',id}});if(error||!data?.success){showLessonMessage((data&&data.message)||(error&&error.message)||'Could not delete the lesson.');return;}await loadLessons();}
-  document.addEventListener('click',e=>{const b=e.target.closest('[data-delete-lesson]');if(!b)return;const id=b.getAttribute('data-delete-lesson');if(confirm('Delete this lesson from Drive and remove it from student Resources?'))deleteLesson(id);});
+  async function confirmDeleteLesson(){
+    if(!pendingDeleteId)return;
+    const btn=document.getElementById('deleteConfirmBtn');btn.disabled=true;btn.textContent='Deleting…';
+    await deleteLesson(pendingDeleteId);
+    btn.disabled=false;btn.textContent='Delete recording';
+    closeDelete();
+  }
+  document.addEventListener('click',e=>{
+    const w=e.target.closest('[data-watch]');if(w){openWatch(w.getAttribute('data-watch'));return;}
+    const b=e.target.closest('[data-delete-lesson]');if(!b)return;openDelete(b.getAttribute('data-delete-lesson'));
+    if(e.target.id==='watchModal'||e.target.id==='deleteModal'){if(e.target.id==='watchModal')closeWatch();else closeDelete();}
+  });
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeWatch();closeDelete();}});
   window.onload=async function(){const user=await getCurrentUser();if(!user){location.href='../index.html';return;}if(user.role!=='admin'){location.href=user.role==='teacher'?'../teacher/dashboard.html':'../student/dashboard.html';return;}await loadLessons();};
 </script>
 

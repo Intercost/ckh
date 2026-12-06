@@ -241,7 +241,7 @@ async function getPortalNotificationItems(user) {
   if (user.role === 'admin') {
     const [admissions, jobs] = await Promise.all([getDB(DB_KEYS.ADMISSIONS), getDB(DB_KEYS.TEACHER_APPLICATIONS)]);
     const pendingAdmissions = admissions.filter(item => item.status === 'pending').length;
-    const pendingJobs = jobs.filter(item => item.status === 'pending').length;
+    const pendingJobs = jobs.filter(item => item.status === 'pending' || item.status === 'more_info').length;
     if (pendingAdmissions) add(`admissions-pending-${pendingAdmissions}`, `${pendingAdmissions} admission application${pendingAdmissions === 1 ? '' : 's'} need review`, 'Review student applications.', 'admissions.html');
     if (pendingJobs) add(`teacher-apps-pending-${pendingJobs}`, `${pendingJobs} teacher application${pendingJobs === 1 ? '' : 's'} need review`, 'Review applicants and their selected subjects.', 'teachers.html');
     const [students, courses, enrollments] = await Promise.all([getAllStudents(), getDB(DB_KEYS.COURSES), getDB('course_enrollments')]);
@@ -254,6 +254,13 @@ async function getPortalNotificationItems(user) {
     const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
     const interviewsToday = jobs.filter(item => item.status === 'interview' && item.interviewAt && new Date(item.interviewAt) >= todayStart && new Date(item.interviewAt) <= todayEnd).length;
     if (interviewsToday) add(`interviews-today-${interviewsToday}`, `${interviewsToday} interview${interviewsToday === 1 ? '' : 's'} today`, 'Open Scheduled Interviews.', 'interviews.html');
+    // Applicants who uploaded documents answering a "more info" request:
+    // respond_to_more_info sets status back to 'pending' with a
+    // "Documents received" admin note, which stays until the admin acts again.
+    const replied = jobs.filter(item => item.status === 'pending'
+      && Number(item.infoResponseCount) > 0
+      && /documents received/i.test(String(item.adminNote || ''))).length;
+    if (replied) add(`teacher-info-replies-${replied}`, `${replied} applicant${replied === 1 ? '' : 's'} replied with documents`, 'Review the new documents in Teacher Management.', 'teachers.html');
   } else if (user.role === 'teacher') {
     const [courses, submissions] = await Promise.all([getDB(DB_KEYS.COURSES), getDB(DB_KEYS.SUBMISSIONS)]);
     const names = new Set(getTeacherCourses(courses, user).map(course => course.name));
@@ -266,6 +273,12 @@ async function getPortalNotificationItems(user) {
         if (vacancyCount) add(`vacancies-open-${vacancyCount}`, `${vacancyCount} open teaching vacancy${vacancyCount === 1 ? '' : 'ies'}`, 'Review and apply for open vacancies.', 'vacancies.html');
       }
     } catch (_) { /* migration_32 not run yet */ }
+    try {
+      const apps = await getTeacherApplications();
+      const mine = apps.filter(a => a.status === 'more_info'
+        && String(a.email || '').toLowerCase() === String(user.email || '').toLowerCase());
+      mine.forEach(a => add(`teacher-info-needed-${a.id}`, `${a.id}: the school needs more information`, a.adminNote || 'Open Job Vacancies to see what is needed and reply.', 'vacancies.html'));
+    } catch (_) { /* teacher_applications unavailable */ }
   } else if (user.role === 'student') {
     const access = await getMyAdmissionAccess(user);
     if (access.approved && !access.unlocked) {
@@ -301,7 +314,8 @@ async function initPortalNotificationBell(user) {
     let seen = []; try { seen = JSON.parse(localStorage.getItem(seenKey) || '[]'); } catch (_) {}
     const count = markSeen ? 0 : items.filter(item => !seen.includes(item.id)).length;
     const badge = button.querySelector('.portal-notification-count');
-    badge.hidden = count === 0; badge.textContent = count > 9 ? '9+' : String(count);
+    badge.hidden = count === 0;
+    badge.textContent = count > 0 ? (count > 9 ? '9+' : String(count)) : '';
     const list = panel.querySelector('.portal-notification-items'); list.innerHTML = '';
     if (!items.length) { const empty = document.createElement('div'); empty.className = 'portal-notification-empty'; empty.textContent = 'You are all caught up.'; list.appendChild(empty); }
     items.forEach(item => {
@@ -314,9 +328,21 @@ async function initPortalNotificationBell(user) {
   };
   button.addEventListener('click', async () => {
     const open = panel.hidden; panel.hidden = !open; button.setAttribute('aria-expanded', String(open));
-    if (open) await render(true);
+    if (open) {
+      // On phones the panel is position:fixed - pin its top just under the
+      // topbar however tall the wrapped header currently is.
+      if (window.innerWidth <= 620) {
+        const bar = document.querySelector('.dash-topbar');
+        const bottom = bar ? bar.getBoundingClientRect().bottom : 64;
+        panel.style.top = Math.max(8, bottom + 8) + 'px';
+      } else {
+        panel.style.top = '';
+      }
+      await render(true);
+    }
   });
   document.addEventListener('click', event => { if (!wrap.contains(event.target)) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); } });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !panel.hidden) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); } });
   await render(false);
   setInterval(() => render(false), 60000);
 }
@@ -401,10 +427,12 @@ function initAdminInterviewBadge(user) {
 // Teacher self-service vacancy application (migration_32). The database
 // validates vacancies, skips ones already taught/applied for, and enforces
 // the daily rate limit; it returns { reference, created, skipped }.
-async function applyForVacancies(vacancyIds, notes) {
+async function applyForVacancies(vacancyIds, notes, teachingLevels, registrationDoc) {
   const { data, error } = await sb.rpc('apply_for_vacancies', {
     p_vacancy_ids: vacancyIds,
-    p_notes: notes || null
+    p_notes: notes || null,
+    p_teaching_levels: teachingLevels || null,
+    p_registration_doc: registrationDoc || null
   });
   if (error) return { success: false, message: error.message };
   const row = Array.isArray(data) ? data[0] : data;
@@ -814,6 +842,19 @@ function canonicalLearningLabel(value) {
   return v;
 }
 
+// Levels a teacher can pick per subject when applying (mirrors the student
+// form's Year/Grade split; Coding uses beginner stages).
+const TEACHING_LEVEL_YEARS = Array.from({ length: 13 }, (_, i) => `Year ${i + 1}`);
+const TEACHING_LEVEL_GRADES = Array.from({ length: 12 }, (_, i) => `Grade ${i + 1}`);
+const TEACHING_LEVEL_STAGES = ['Beginner', 'Intermediate', 'Advanced'];
+
+function teachingLevelsForCurriculum(curriculum) {
+  const c = canonicalLearningLabel(curriculum);
+  if (c === 'coding') return TEACHING_LEVEL_STAGES;
+  if (c === 'cbc' || c === 'american' || c === 'americancurriculum') return TEACHING_LEVEL_GRADES;
+  return TEACHING_LEVEL_YEARS;
+}
+
 function learningLabelsMatch(left, right) {
   const a = canonicalLearningLabel(left), b = canonicalLearningLabel(right);
   if (!a || !b) return false;
@@ -861,6 +902,27 @@ async function adminUpdateProfile(userId, updates) {
   const { data, error } = await sb.from('profiles').update(rowToSnake(clean)).eq('id', userId).select().single();
   if (error) return { success: false, message: error.message };
   return { success: true, profile: rowToCamel(data) };
+}
+
+// Admin: set which programme (fee plan) a student's approved admission uses.
+// Pass null/'' to clear it so the programme is matched from the application
+// again. Used for Coding sub-programmes like Robotics & Coding / Python
+// Programming that the application form cannot express.
+async function adminSetStudentFeeProgramme(studentId, programmeId) {
+  const { data: apps, error: fetchErr } = await sb.from('admissions')
+    .select('id').eq('student_id', studentId).eq('status', 'approved');
+  if (fetchErr) return { success: false, message: fetchErr.message };
+  const ids = (apps || []).map(a => a.id);
+  if (!ids.length) return { success: false, message: 'This student has no approved admission to attach a fee plan to.' };
+  if (programmeId) {
+    const programmes = await getProgrammes();
+    if (!programmes.some(p => p.id === programmeId)) return { success: false, message: 'Programme not found.' };
+  }
+  const { error } = await sb.from('admissions')
+    .update({ programme_id: programmeId || null })
+    .in('id', ids);
+  if (error) return { success: false, message: error.message };
+  return { success: true };
 }
 
 // Admin: change which teacher takes a course. Keeps the display name and the
@@ -986,14 +1048,6 @@ async function approveAdmissionApplication(applicationId) {
     await sb.from('profiles').update({ grade: application.level, curriculum: application.curriculum }).eq('id', application.student_id);
   }
 
-  // Decrement the programme's vacancy count, if tracked and available.
-  if (application.programme_id) {
-    const { data: programme } = await sb.from('programmes').select('*').eq('id', application.programme_id).single();
-    if (programme && typeof programme.vacancies === 'number' && programme.vacancies > 0) {
-      await sb.from('programmes').update({ vacancies: programme.vacancies - 1 }).eq('id', programme.id);
-    }
-  }
-
   let feeProgrammeId = application.programme_id || null;
   if (!feeProgrammeId) {
     const matched = matchProgrammeForApplication(rowToCamel(application), await getProgrammes());
@@ -1048,15 +1102,17 @@ async function getOpenCertCourses() {
   return (await getCertCourses()).filter(c => c.status !== 'closed');
 }
 
-async function submitTeacherApplication({ name, email, phone, certCourseId, qualifications, notes }) {
+async function submitTeacherApplication({ name, email, phone, certCourseId, certCourseIds, teachingLevels, qualifications, notes }) {
   const certCourses = await getCertCourses();
-  const certCourse = certCourses.find(c => c.id === certCourseId);
+  const certCourse = certCourses.find(c => c.id === certCourseId) || certCourses.find(c => c.id === (certCourseIds || [])[0]);
   const application = {
     id: generateJobApplicationRef(),
     name,
     email,
     phone,
-    certCourseId: certCourseId || null,
+    certCourseId: certCourseId || (certCourseIds || [])[0] || null,
+    certCourseIds: certCourseIds || (certCourseId ? [certCourseId] : []),
+    teachingLevels: teachingLevels || null,
     certCourseName: certCourse ? certCourse.name : 'Not specified',
     curriculum: certCourse ? certCourse.curriculum : '',
     qualifications: qualifications || '',
@@ -1126,6 +1182,21 @@ async function approveTeacherApplication(applicationId) {
     allocations.push(allocation);
   }
 
+  // Fill each created course's grade from the levels the teacher picked -
+  // but only when there is exactly one level, because courses.grade is
+  // matched against a single student grade and a joined list would break
+  // automatic enrolment. Multi-level picks stay on the application only.
+  try {
+    const levelsMap = application.teaching_levels && typeof application.teaching_levels === 'object' ? application.teaching_levels : {};
+    const { data: levelCourses } = await sb.from('courses').select('id,vacancy_id').eq('teacher_id', teacher.id).in('vacancy_id', vacancyIds);
+    for (const course of levelCourses || []) {
+      const picked = levelsMap[String(course.vacancy_id)];
+      if (Array.isArray(picked) && picked.length === 1 && picked[0]) {
+        await sb.from('courses').update({ grade: String(picked[0]) }).eq('id', course.id);
+      }
+    }
+  } catch (_) { /* grade fill is best-effort; levels remain on the application */ }
+
   const { data: updatedApplication, error: updateError } = await sb.from('teacher_applications')
     .update({ status: 'approved', reviewed_at: new Date().toISOString() }).eq('id', applicationId).select().single();
   if (updateError) return {
@@ -1184,11 +1255,38 @@ async function inviteTeacherApplicationToInterview(applicationId, interviewAt, d
 }
 
 async function requestMoreInfoForTeacherApplication(applicationId, note) {
+  // Fetch first so the note can be appended to admin_note_history and the
+  // request counter bumped (the admin bell counts responses vs requests).
+  const { data: existing, error: fetchErr } = await sb.from('teacher_applications')
+    .select('id,admin_note_history,info_request_count').eq('id', applicationId).single();
+  if (fetchErr) return { success: false, message: fetchErr.message };
+  const history = Array.isArray(existing && existing.admin_note_history) ? existing.admin_note_history.slice() : [];
+  history.push({ at: new Date().toISOString(), by: 'admin', note: note || '' });
   const { data, error } = await sb.from('teacher_applications')
-    .update({ status: 'more_info', admin_note: note || '', reviewed_at: new Date().toISOString() })
+    .update({
+      status: 'more_info',
+      admin_note: note || '',
+      admin_note_history: history.slice(-20),
+      info_request_count: (Number(existing && existing.info_request_count) || 0) + 1,
+      reviewed_at: new Date().toISOString()
+    })
     .eq('id', applicationId).select().single();
   if (error) return { success: false, message: error.message };
   return { success: true, application: rowToCamel(data) };
+}
+
+// Applicant-facing reply to a "more info" request (track-application.html and
+// the teacher vacancies page). The RPC verifies ref + email, appends the
+// uploaded documents and moves the application back to 'pending'.
+async function respondToMoreInfoRequest(ref, email, documents) {
+  const { data, error } = await sb.rpc('respond_to_more_info', {
+    p_ref: ref,
+    p_email: email,
+    p_documents: documents || []
+  });
+  if (error) return { success: false, message: error.message };
+  const row = Array.isArray(data) ? data[0] : data;
+  return { success: true, application: row ? rowToCamel(row) : null };
 }
 
 // ---------------------------------------------------------------------
@@ -1272,6 +1370,7 @@ function curriculumFeeKey(application) {
   if (/american|\bus curriculum\b|\busd\b/.test(label)) return 'american';
   if (/pearson|edexcel/.test(label)) return 'pearson';
   if (/cambridge|igcse/.test(label)) return 'cambridge';
+  if (/coding|programming|computer science/.test(label)) return 'coding';
   return null;
 }
 
@@ -1285,9 +1384,49 @@ function keyStageForApplication(application) {
   return year <= 2 ? 'KS1' : year <= 6 ? 'KS2' : year <= 9 ? 'KS3' : year <= 11 ? 'KS4' : 'KS5';
 }
 
+// Coding applicants pick Beginner / Intermediate / Advanced instead of a
+// year/grade; those are the "key stages" used for Coding fee lookups.
+function codingStageForLevel(level) {
+  const v = String(level || '').toLowerCase();
+  if (/beginner|starter|intro/.test(v)) return 'Beginner';
+  if (/advanced|expert/.test(v)) return 'Advanced';
+  if (/intermediate/.test(v)) return 'Intermediate';
+  return null;
+}
+
+// Coding has five priced programmes. Robotics & Coding and Python Programming
+// are separate fee plans the admin can assign (stored as programme_id on the
+// student's approved admission); Beginner/Intermediate/Advanced come from the
+// level picked on the application form. An assigned programme wins over the
+// level because the admin chose it deliberately.
+const CODING_STAGE_MATCHERS = [
+  { re: /robotics/, stage: 'Robotics & Coding' },
+  { re: /python/, stage: 'Python Programming' },
+  { re: /beginner|starter|intro/, stage: 'Beginner' },
+  { re: /intermediate/, stage: 'Intermediate' },
+  { re: /advanced|expert/, stage: 'Advanced' }
+];
+
+async function codingStageForApplication(application) {
+  if (!application) return null;
+  let programmeName = '';
+  if (application.programmeId) {
+    const programmes = await getProgrammes();
+    const programme = programmes.find(p => p.id === application.programmeId);
+    if (programme) programmeName = programme.name || '';
+  }
+  const text = `${programmeName} ${application.programmeName || ''} ${application.level || ''}`.toLowerCase();
+  for (const { re, stage } of CODING_STAGE_MATCHERS) {
+    if (re.test(text)) return stage;
+  }
+  return codingStageForLevel(application.level);
+}
+
 async function getCurriculumTermFeeForApplication(application) {
   const curriculumKey = curriculumFeeKey(application);
-  const keyStage = keyStageForApplication(application);
+  const keyStage = curriculumKey === 'coding'
+    ? await codingStageForApplication(application)
+    : keyStageForApplication(application);
   if (!curriculumKey || !keyStage) return null;
   const fees = await getCurriculumTermFees();
   return fees.find(fee => fee.curriculumKey === curriculumKey && fee.keyStage === keyStage) || null;
@@ -1328,7 +1467,9 @@ function formatUsd(n) { return '$' + Number(n || 0).toLocaleString('en-US'); }
 // What a tuition student pays for the next five lessons. `semesterPackages` is the list of
 // packs already paid this semester (used for the counts shown to the student and the admin).
 async function getTuitionPrepaymentQuote(application, semesterPackages = [], academicYearStart = null, semester = null) {
-  const keyStage = keyStageForApplication(application);
+  const keyStage = curriculumFeeKey(application) === 'coding'
+    ? await codingStageForApplication(application)
+    : keyStageForApplication(application);
   if (!keyStage) return { hasFee: false, message: 'We could not work out the Key Stage from the year or grade on this application.' };
   const rates = (await getTuitionSessionRates()).filter(rate => rate.keyStage === keyStage);
   const types = {};
@@ -1376,8 +1517,23 @@ function matchProgrammeForApplication(application, programmes) {
   else if (isIB) candidates = programmes.filter(p => curriculumOf(p).includes('baccalaureate'));
   else if (cur.includes('edexcel') || cur.includes('pearson')) candidates = programmes.filter(p => curriculumOf(p).includes('edexcel'));
   else if (cur.includes('cambridge')) candidates = programmes.filter(p => curriculumOf(p).includes('cambridge'));
+  else if (cur === 'coding' || cur.includes('coding')) candidates = programmes.filter(p => curriculumOf(p).includes('coding'));
 
   if (!candidates.length) return null;
+
+  // Coding has one programme per level/fee plan - pick it from the level the
+  // applicant chose (or an admin-assigned programme) instead of a year/grade.
+  if (candidates.length > 1 && (cur === 'coding' || cur.includes('coding'))) {
+    const assigned = application.programmeId ? programmes.find(p => p.id === application.programmeId) : null;
+    const hay = `${assigned ? assigned.name : ''} ${application.programmeName || ''} ${application.level || ''}`.toLowerCase();
+    const pick = re => candidates.find(p => re.test(String(p.name || '').toLowerCase())) || null;
+    if (/robotics/.test(hay)) return pick(/robotics/);
+    if (/python/.test(hay)) return pick(/python/);
+    if (/beginner|starter|intro/.test(hay)) return pick(/beginner|starter|intro/);
+    if (/intermediate/.test(hay)) return pick(/intermediate/);
+    if (/advanced|expert/.test(hay)) return pick(/advanced|expert/);
+    return null;
+  }
   if (candidates.length === 1) return candidates[0];
   if (year == null) return null;
 

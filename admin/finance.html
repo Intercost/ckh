@@ -474,8 +474,10 @@
     return false;
   }
 
-  const FEE_CURRICULA = { cambridge: 'Cambridge International', pearson: 'Pearson Edexcel', ib: 'International Baccalaureate', american: 'American Curriculum', cbc: 'CBC' };
+  const FEE_CURRICULA = { cambridge: 'Cambridge International', pearson: 'Pearson Edexcel', ib: 'International Baccalaureate', american: 'American Curriculum', cbc: 'CBC', coding: 'Coding' };
   const FEE_STAGES = ['KS1','KS2','KS3','KS4','KS5'];
+  // Coding is priced per programme level, not per Key Stage.
+  const FEE_CURRICULUM_STAGES = { coding: ['Beginner','Intermediate','Advanced','Robotics & Coding','Python Programming'] };
   function feeRowId(key, stage) { return `${key}_${stage}`; }
 
   function refreshTermFeeCell(key, stage) {
@@ -535,7 +537,8 @@
     empty.style.display = 'none';
     const inputStyle = 'padding:8px 10px;border:1px solid #d8dde6;border-radius:8px;';
     Object.entries(FEE_CURRICULA).forEach(([key, curriculum]) => {
-      const stageFees = FEE_STAGES.map(stage => ({ stage, fee: feeBy.get(`${key}:${stage}`) })).filter(item => item.fee);
+      const curriculumStages = FEE_CURRICULUM_STAGES[key] || FEE_STAGES;
+      const stageFees = curriculumStages.map(stage => ({ stage, fee: feeBy.get(`${key}:${stage}`) })).filter(item => item.fee);
       if (!stageFees.length) return;
       const amounts = stageFees.map(item => Number(item.fee.termFeeKes) || 0);
       const range = `KES ${Math.min(...amounts).toLocaleString()} – ${Math.max(...amounts).toLocaleString()} / year`;

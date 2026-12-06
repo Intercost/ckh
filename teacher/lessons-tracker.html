@@ -667,7 +667,6 @@
         <td class="table-actions" data-label="Actions"><div class="lt-rowbtns">
           <button type="button" class="lt-mini" data-watch="${esc(r.id)}">Watch</button>
           <a class="lt-mini" href="${esc(r.drive_url)}" target="_blank" rel="noopener">Open in Drive</a>
-          <button type="button" class="lt-mini danger" data-del="${esc(r.id)}">Delete</button>
         </div></td>
       </tr>`).join('');
   }
@@ -678,7 +677,7 @@
     renderRecordings();
   }
 
-  // ---- Watch / delete ----------------------------------------------------------
+  // ---- Watch ---------------------------------------------------------------
   function openWatch(id) {
     const r = myRecordings.find(x => x.id === id);
     if (!r) return;
@@ -691,17 +690,6 @@
     $('watchModal').classList.remove('open');
     $('watchFrame').src = 'about:blank';
   }
-  async function deleteRecording(id) {
-    const r = myRecordings.find(x => x.id === id);
-    if (!r) return;
-    if (!confirm('Delete “' + r.title + '”? The video is removed from Google Drive and students will no longer see it. This cannot be undone.')) return;
-    try {
-      await lessonApi('delete', { id });
-      await loadRecordings();
-      renderAll();
-    } catch (e) { alert(e.message || 'Could not delete the lesson.'); }
-  }
-
   // ---- Wiring -----------------------------------------------------------------
   function wire() {
     $('classSelect').addEventListener('change', () => onClassChange(true));
@@ -730,8 +718,6 @@
       }
       const w = e.target.closest('[data-watch]');
       if (w) { openWatch(w.getAttribute('data-watch')); return; }
-      const d = e.target.closest('[data-del]');
-      if (d) { deleteRecording(d.getAttribute('data-del')); return; }
       if (e.target === $('watchModal')) closeWatch();
     });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeWatch(); });

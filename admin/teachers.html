@@ -237,14 +237,14 @@
           <tbody id="certCourseRows"></tbody>
         </table>
       </div>
-      <div id="certCourseEmpty" class="empty-state" style="display:none;">No certificate courses added yet.</div>
+      <div id="certCourseEmpty" class="empty-state" style="display:none;">No subject vacancies added yet.</div>
     </div>
 
-    <!-- Add/edit certificate course modal -->
+    <!-- Add/edit subject vacancy modal -->
     <div class="modal-overlay" id="certCourseModal">
       <div class="modal-box">
         <div class="modal-close"><button onclick="closeCertCourseModal()">✕</button></div>
-        <h2 id="certCourseModalTitle">Add a certificate course</h2>
+        <h2 id="certCourseModalTitle">Add a subject vacancy</h2>
         <form onsubmit="submitCertCourse(event)">
           <input type="hidden" id="certCourseEditId">
           <div class="field">
@@ -290,6 +290,10 @@
           <label>Subjects / curricula applied for</label>
           <div class="profile-value" id="jobModalCourse"></div>
         </div>
+        <div class="profile-field" id="jobModalLevelsWrap" style="display:none;">
+          <label>Levels they will teach</label>
+          <div class="profile-value" id="jobModalLevels"></div>
+        </div>
         <div class="profile-field">
           <label>TSC Number</label>
           <div class="profile-value" id="jobModalTsc"></div>
@@ -315,6 +319,10 @@
           </div>
         </div>
         <!-- Uploaded documents -->
+        <div class="profile-field" id="jobModalCertWarnWrap" style="display:none;">
+          <label>Teacher registration certificate</label>
+          <div class="profile-value" style="color:#9a4a1f;font-weight:600;">Certificate missing - ask the applicant to upload their TSC registration certificate.</div>
+        </div>
         <div class="profile-field" id="jobModalDocsWrap" style="display:none;">
           <label>Uploaded documents</label>
           <div class="doc-btn-list" id="jobModalDocs"></div>
@@ -324,6 +332,12 @@
           <button class="btn btn-gold btn-sm" id="jobApproveBtn" onclick="handleJobApprove()" style="display:none;">Approve & auto-schedule class</button>
           <button class="btn btn-outline btn-sm" onclick="handleJobRequestInfo()">Request more info</button>
           <button class="btn btn-outline btn-sm" onclick="handleJobReject()">Reject</button>
+        </div>
+        <div id="jobInfoResendWrap" style="display:none;margin-top:10px;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:12.5px;color:var(--ink-soft);">Info was requested from this applicant.</span>
+          <button class="btn btn-outline btn-sm" id="jobInfoResendBtn" onclick="resendMoreInfoEmail()">Resend info-request email</button>
+          <a id="jobInfoWaLink" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm">WhatsApp them</a>
+          <span id="jobInfoResendMsg" style="font-size:12.5px;"></span>
         </div>
         <div id="jobInvitePanel" style="display:none;margin-top:14px;padding:14px;border:1px solid rgba(128,128,128,0.35);border-radius:10px;">
           <div class="field">
@@ -346,6 +360,27 @@
             <button class="btn btn-outline btn-sm" onclick="hideJobInvitePanel()">Cancel</button>
           </div>
           <div style="font-size:12px;margin-top:8px;opacity:0.7;">The applicant is emailed straight away to say they passed the first phase and are scheduled for this interview.</div>
+        </div>
+        <div id="jobInfoPanel" style="display:none;margin-top:14px;padding:14px;border:1px solid rgba(201,161,58,0.55);border-radius:10px;background:#fffaf0;">
+          <div class="field">
+            <label for="jobInfoMessage">What does the school team need? (required - the applicant sees this message)</label>
+            <textarea id="jobInfoMessage" rows="4" placeholder="e.g. Please upload your teacher registration certificate (TSC), a copy of your degree certificate, and a referee's phone number."></textarea>
+          </div>
+          <div class="field">
+            <label>Common items - tick to add them to the message</label>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px;"><input type="checkbox" class="info-item" value="your teacher registration certificate (TSC)"> TSC certificate</label>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px;"><input type="checkbox" class="info-item" value="a copy of your national ID or passport"> ID / passport</label>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px;"><input type="checkbox" class="info-item" value="a copy of your degree or teaching certificate"> Degree certificate</label>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px;"><input type="checkbox" class="info-item" value="a referee's name and phone number"> Referee contact</label>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;align-items:center;">
+            <button class="btn btn-gold btn-sm" id="jobInfoConfirmBtn" onclick="confirmJobRequestInfo()">Send request + email</button>
+            <a id="jobInfoWaBtn" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm">WhatsApp instead</a>
+            <button class="btn btn-outline btn-sm" onclick="hideJobInfoPanel()">Cancel</button>
+          </div>
+          <div id="jobInfoResult" style="font-size:12.5px;margin-top:8px;"></div>
         </div>
       </div>
     </div>
@@ -940,7 +975,7 @@
   // Canonical curriculum labels as stored on cert_courses rows. Anything else
   // found in the table (or on the course being edited) is added as an extra
   // option so an existing value is never silently blanked.
-  const CERT_CURRICULUM_CANONICAL = ['Cambridge', 'Pearson Edexcel', 'IB', 'American', 'Competency-Based Education'];
+  const CERT_CURRICULUM_CANONICAL = ['Cambridge', 'Pearson Edexcel', 'IB', 'American', 'Competency-Based Education', 'Coding'];
 
   function populateCertCurriculumOptions(courses, selectedValue) {
     const select = document.getElementById('certCourseCurriculum');
@@ -964,13 +999,13 @@
     if (courseId) {
       course = courses.find(c => c.id === courseId);
       if (course) {
-        document.getElementById('certCourseModalTitle').textContent = 'Edit certificate course';
+        document.getElementById('certCourseModalTitle').textContent = 'Edit subject vacancy';
         document.getElementById('certCourseEditId').value = course.id;
         document.getElementById('certCourseName').value = course.name || '';
         document.getElementById('certCourseStatus').value = course.status || 'open';
       }
     } else {
-      document.getElementById('certCourseModalTitle').textContent = 'Add a certificate course';
+      document.getElementById('certCourseModalTitle').textContent = 'Add a subject vacancy';
     }
     populateCertCurriculumOptions(courses, course ? course.curriculum : '');
 
@@ -1010,6 +1045,7 @@
   // --- Teaching job applications queue -------------------------------------
 
   let activeJobApplicationId = null;
+  let activeJobApplication = null;
 
   const JOB_STATUS_LABEL = {
     pending: 'Pending review',
@@ -1054,6 +1090,8 @@
     const application = (await getTeacherApplications()).find(a => a.id === applicationId);
     if (!application) return;
     activeJobApplicationId = applicationId;
+    activeJobApplication = application;
+    hideJobInfoPanel();
 
     document.getElementById('jobModalRef').textContent = application.id;
     document.getElementById('jobModalName').textContent = application.name;
@@ -1096,16 +1134,53 @@
       interviewWrap.style.display = 'none';
     }
 
-    // Uploaded documents
+    // "More info" state: offer to resend the request email or WhatsApp the
+    // applicant directly, with the note prefilled.
+    const infoResendWrap = document.getElementById('jobInfoResendWrap');
+    if (application.status === 'more_info') {
+      infoResendWrap.style.display = 'flex';
+      document.getElementById('jobInfoResendMsg').textContent = '';
+      const waText = `Hello ${application.name || 'there'}, this is CKH International School about your teacher application (${application.id}). ${application.adminNote || 'We need a little more information from you - please see the message on your application tracker.'}`;
+      const waHref = buildWhatsAppLink(application.phone, waText);
+      document.getElementById('jobInfoWaLink').href = waHref || '#';
+      document.getElementById('jobInfoWaLink').style.display = waHref.includes('wa.me/') ? '' : 'none';
+    } else {
+      infoResendWrap.style.display = 'none';
+    }
+
+    // Levels the applicant said they will teach, per subject/vacancy.
+    const levelsWrap = document.getElementById('jobModalLevelsWrap');
+    const tl = application.teachingLevels || application.teaching_levels || null;
+    if (tl && typeof tl === 'object' && Object.keys(tl).length) {
+      try {
+        const courseNameById = new Map((await getCertCourses()).map(c => [String(c.id), c.name]));
+        const bits = Object.entries(tl).map(([id, list]) => {
+          const name = courseNameById.get(String(id)) || 'Subject';
+          const levels = Array.isArray(list) ? list.join(', ') : String(list || '');
+          return `${escapeHtml(name)}: ${escapeHtml(levels)}`;
+        });
+        if (bits.length) {
+          levelsWrap.style.display = 'block';
+          document.getElementById('jobModalLevels').innerHTML = bits.join('<br>');
+        } else levelsWrap.style.display = 'none';
+      } catch (_) { levelsWrap.style.display = 'none'; }
+    } else {
+      levelsWrap.style.display = 'none';
+    }
+
+    // Uploaded documents - the registration certificate is shown first.
     const docsWrap = document.getElementById('jobModalDocsWrap');
     const docsList = document.getElementById('jobModalDocs');
-    const docs = application.documents || [];
+    const docs = Array.isArray(application.documents) ? application.documents.slice() : [];
+    const isRegCert = d => d && (d.kind === 'registration_certificate' || /registration|tsc/i.test(String(d.name || '')));
+    docs.sort((a, b) => (isRegCert(b) ? 1 : 0) - (isRegCert(a) ? 1 : 0));
+    document.getElementById('jobModalCertWarnWrap').style.display = docs.some(isRegCert) ? 'none' : 'block';
     if (docs.length > 0) {
       docsWrap.style.display = 'block';
       docsList.innerHTML = docs.map(d => `
         <button class="doc-view-btn" onclick="openDocViewer('${d.path}','${d.name}','${d.type || ''}')">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          ${d.name}
+          ${isRegCert(d) ? '⭐ ' : ''}${d.name}
         </button>`).join('');
     } else {
       docsWrap.style.display = 'none';
@@ -1117,6 +1192,8 @@
   function closeJobApplicationModal() {
     document.getElementById('jobApplicationModal').classList.remove('open');
     activeJobApplicationId = null;
+    activeJobApplication = null;
+    hideJobInfoPanel();
   }
 
   // --- Inline document viewer ------------------------------------------
@@ -1290,13 +1367,109 @@
     await renderJobApplications();
   }
 
+  // ---- Request more info ---------------------------------------------------
+  function showJobInfoPanel() {
+    hideJobInvitePanel();
+    document.getElementById('jobInfoMessage').value = '';
+    document.querySelectorAll('#jobInfoPanel .info-item').forEach(cb => { cb.checked = false; });
+    document.getElementById('jobInfoResult').textContent = '';
+    document.getElementById('jobInfoPanel').style.display = 'block';
+    document.getElementById('jobInfoMessage').focus();
+  }
+  function hideJobInfoPanel() {
+    document.getElementById('jobInfoPanel').style.display = 'none';
+  }
+
+  // Ticking a common item appends it to the message (once).
+  document.addEventListener('change', e => {
+    if (!e.target.classList || !e.target.classList.contains('info-item')) return;
+    const ta = document.getElementById('jobInfoMessage');
+    const item = e.target.value;
+    if (e.target.checked) {
+      if (!ta.value.includes(item)) {
+        ta.value = (ta.value.trim() ? ta.value.trim().replace(/\s+$/, '') + '\n- ' : '- ') + item;
+      }
+    }
+  });
+
+  function jobInfoWhatsAppHref() {
+    const app = activeJobApplication;
+    if (!app) return '#';
+    const note = document.getElementById('jobInfoMessage').value.trim() || app.adminNote || '';
+    const text = `Hello ${app.name || 'there'}, this is CKH International School about your teacher application (${app.id}). We need a little more information from you:\n\n${note}\n\nPlease open your application tracker, enter your reference number and the email you applied with, and upload the documents there - or simply reply to this message.`;
+    return buildWhatsAppLink(app.phone, text);
+  }
+
   async function handleJobRequestInfo() {
     if (!activeJobApplicationId) return;
-    const note = prompt('What additional information does the school team need from the applicant?') || '';
-    if (!note) return;
-    await requestMoreInfoForTeacherApplication(activeJobApplicationId, note);
-    closeJobApplicationModal();
-    await renderJobApplications();
+    showJobInfoPanel();
+    document.getElementById('jobInfoWaBtn').href = jobInfoWhatsAppHref();
+    document.getElementById('jobInfoWaBtn').style.display = '';
+  }
+
+  // Keep the WhatsApp draft in sync while the admin types.
+  document.getElementById('jobInfoMessage') && document.getElementById('jobInfoMessage').addEventListener('input', () => {
+    const a = document.getElementById('jobInfoWaBtn');
+    if (a && document.getElementById('jobInfoPanel').style.display !== 'none') a.href = jobInfoWhatsAppHref();
+  });
+
+  async function confirmJobRequestInfo() {
+    const applicationId = activeJobApplicationId;
+    if (!applicationId) return;
+    const note = document.getElementById('jobInfoMessage').value.trim();
+    const resultBox = document.getElementById('jobInfoResult');
+    resultBox.style.color = 'var(--ink-soft)';
+    if (!note) {
+      resultBox.style.color = '#b3261e';
+      resultBox.textContent = 'Please write what the school team needs before sending.';
+      return;
+    }
+    const btn = document.getElementById('jobInfoConfirmBtn');
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+    try {
+      const application = activeJobApplication || (await getTeacherApplications()).find(a => a.id === applicationId);
+      const saved = await requestMoreInfoForTeacherApplication(applicationId, note);
+      if (!saved.success) { resultBox.style.color = '#b3261e'; resultBox.textContent = saved.message || 'Could not save the request.'; return; }
+      const mail = await sendMoreInfoRequestEmail({
+        toName: application.name,
+        toEmail: application.email,
+        refNumber: applicationId,
+        note
+      });
+      hideJobInfoPanel();
+      closeJobApplicationModal();
+      await renderJobApplications();
+      alert(mail.success
+        ? 'Request sent. The applicant was emailed with your message and a link to upload their documents.'
+        : 'Request saved, but the email could not be sent (' + (mail.message || 'unknown error') + '). Use the WhatsApp button or contact the applicant directly.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Send request + email';
+    }
+  }
+
+  async function resendMoreInfoEmail() {
+    const applicationId = activeJobApplicationId;
+    if (!applicationId) return;
+    const btn = document.getElementById('jobInfoResendBtn');
+    const msg = document.getElementById('jobInfoResendMsg');
+    btn.disabled = true;
+    msg.style.color = 'var(--ink-soft)';
+    msg.textContent = 'Sending...';
+    try {
+      const application = activeJobApplication || (await getTeacherApplications()).find(a => a.id === applicationId);
+      const mail = await sendMoreInfoRequestEmail({
+        toName: application.name,
+        toEmail: application.email,
+        refNumber: applicationId,
+        note: application.adminNote || 'We need a little more information about your application.'
+      });
+      msg.style.color = mail.success ? '#176b3a' : '#b3261e';
+      msg.textContent = mail.success ? 'Email sent.' : ('Email failed: ' + (mail.message || 'unknown error'));
+    } finally {
+      btn.disabled = false;
+    }
   }
 
 

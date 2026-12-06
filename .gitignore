@@ -1,0 +1,7 @@
+node_modules/
+pw-shots/
+pw-test*.js
+supabase/.temp/
+.env
+.env.*
+*.log

@@ -301,6 +301,13 @@
         @keyframes uploadSweep { 0% { transform: translateX(-110%); } 100% { transform: translateX(275%); } }
         @keyframes uploadSpin { to { transform: rotate(360deg); } }
         @media (prefers-reduced-motion: reduce) { .upload-progress-bar, .upload-file-item.uploading .upload-file-icon { animation-duration: 3s; } }
+        .level-picker { margin-top: 14px; display: grid; gap: 12px; }
+        .level-group { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fbfaf7; }
+        .level-group h4 { margin: 0 0 8px; font-size: 13.5px; color: var(--navy-900); }
+        .level-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+        .level-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; font-size: 12.5px; cursor: pointer; user-select: none; }
+        .level-chip input { margin: 0; }
+        .level-chip:has(input:checked) { border-color: var(--gold-500); background: #fdf6e3; font-weight: 600; }
 
         .form-card.has-error {
             border: 1px solid #c93636;
@@ -642,6 +649,8 @@
                             <option value="">Loading courses...</option>
                         </select>
                         <p id="courseSelectionHelp" class="help-text">Select every subject and curriculum you are qualified to teach. Use Ctrl (Windows) or Command (Mac) to select more than one.</p>
+                        <div class="level-picker" id="levelPicker"></div>
+                        <div class="error-message" id="err-levels" style="display:none;"></div>
                         <div class="form-group" style="margin-top:16px;">
                             <label for="tscNumber">TSC Number (if registered)</label>
                             <input type="text" id="tscNumber" placeholder="e.g. TSC/123456">
@@ -690,8 +699,20 @@
                 <!-- Step 5 -->
                 <div class="form-card" id="step-5">
                     <h2>Documents</h2>
-                    <p class="help-text">CV/Résumé is required. Other documents are strongly recommended. Accepted: PDF, DOCX, JPG, PNG. Max 5MB each.</p>
-                    
+                    <p class="help-text">CV/Résumé and your teacher registration certificate (TSC) are required. Other documents are strongly recommended. Accepted: PDF, DOCX, JPG, PNG. Max 5MB each.</p>
+
+                    <div class="form-group">
+                        <label>Teacher registration certificate (TSC)* (REQUIRED)</label>
+                        <div class="drop-zone" id="dz-tsc">
+                            <div class="drop-zone-icon">🪪</div>
+                            <div>Drag & drop your TSC certificate here or</div>
+                            <button type="button" class="btn-upload">Browse files</button>
+                            <input type="file" id="fileTsc" accept=".pdf,.jpg,.png" required>
+                            <div class="file-name-display" id="name-tsc"></div>
+                        </div>
+                        <div class="error-message" id="err-tsc">Please upload your teacher registration certificate (TSC) before proceeding.</div>
+                    </div>
+
                     <div class="form-group">
                         <label>CV / Résumé* (REQUIRED)</label>
                         <div class="drop-zone" id="dz-cv">
@@ -972,12 +993,13 @@
                         }
                     });
                     formData.docs = draft.docs || {};
-                    const fileDisplays = { cv: 'name-cv', certificate: 'name-cert', idPassport: 'name-id' };
+                    const fileDisplays = { tsc: 'name-tsc', cv: 'name-cv', certificate: 'name-cert', idPassport: 'name-id' };
                     Object.entries(fileDisplays).forEach(([key, displayId]) => {
                         const file = formData.docs[key];
                         if (!file) return;
                         document.getElementById(displayId).textContent = `${file.name} (saved on this device)`;
                         if (key === 'cv') document.getElementById('fileCv').required = false;
+                        if (key === 'tsc') document.getElementById('fileTsc').required = false;
                     });
                     if (draft.secondReferenceVisible) document.getElementById('ref2-container').style.display = 'block';
                     currentStep = Math.max(1, Math.min(totalSteps, Number(draft.step) || 1));
@@ -1016,8 +1038,9 @@
                     await deleteLocalDraft();
                     applicationForm.reset();
                     formData.docs = {};
-                    ['name-cv', 'name-cert', 'name-id'].forEach(id => document.getElementById(id).textContent = '');
+                    ['name-tsc', 'name-cv', 'name-cert', 'name-id'].forEach(id => document.getElementById(id).textContent = '');
                     document.getElementById('fileCv').required = true;
+                    document.getElementById('fileTsc').required = true;
                     document.getElementById('ref2-container').style.display = 'none';
                     document.getElementById('ref2-container').querySelectorAll('input').forEach(input => input.value = '');
                     currentStep = 1;
@@ -1032,10 +1055,13 @@
 
             // Load currently open certificate courses for applicants.
             const courseSelect = document.getElementById('certCourseIds');
+            const courseCatalog = [];
+            const escHtml = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
             try {
                 if (!window.sb) throw new Error('Supabase client did not initialize');
                 const { data, error } = await sb.from('cert_courses').select('id,name,curriculum').eq('status', 'open').order('name');
                 if (error) throw error;
+                courseCatalog.push(...(data || []));
                 courseSelect.innerHTML = '';
                 if (data && data.length) {
                     data.forEach(c => {
@@ -1054,6 +1080,58 @@
                 courseSelect.disabled = true;
             }
 
+            // ---- Teaching levels per selected subject ---------------------
+            // Each ticked subject gets its own required set of level chips
+            // (Year 1-13 / Grade 1-12 / Beginner-Advanced, by curriculum).
+            function selectedCourseRows() {
+                return Array.from(courseSelect.selectedOptions).map(o => {
+                    const c = courseCatalog.find(x => String(x.id) === String(o.value));
+                    return { id: o.value, label: o.textContent, curriculum: c ? c.curriculum : '' };
+                });
+            }
+
+            function collectTeachingLevels() {
+                formData.teachingLevels = {};
+                document.querySelectorAll('#levelPicker .level-group').forEach(group => {
+                    const picked = Array.from(group.querySelectorAll('.level-check:checked')).map(i => i.value);
+                    if (picked.length) formData.teachingLevels[group.dataset.course] = picked;
+                });
+            }
+
+            function renderLevelPicker() {
+                const picker = document.getElementById('levelPicker');
+                const selected = selectedCourseRows();
+                if (!selected.length) { picker.innerHTML = ''; collectTeachingLevels(); return; }
+                picker.innerHTML = selected.map(course => {
+                    const levels = typeof teachingLevelsForCurriculum === 'function'
+                        ? teachingLevelsForCurriculum(course.curriculum)
+                        : [];
+                    return `<div class="level-group" data-course="${escHtml(course.id)}">
+                        <h4>${escHtml(course.label)}</h4>
+                        <div class="level-chips">${levels.map(l => `<label class="level-chip"><input type="checkbox" class="level-check" value="${escHtml(l)}"> ${escHtml(l)}</label>`).join('')}</div>
+                    </div>`;
+                }).join('');
+                collectTeachingLevels();
+            }
+
+            function missingLevelSubjects() {
+                return selectedCourseRows()
+                    .filter(c => !(formData.teachingLevels && (formData.teachingLevels[c.id] || []).length))
+                    .map(c => c.label);
+            }
+
+            courseSelect.addEventListener('change', () => {
+                renderLevelPicker();
+                document.getElementById('err-levels').style.display = 'none';
+                scheduleDraftSave();
+            });
+            document.getElementById('levelPicker').addEventListener('change', () => {
+                collectTeachingLevels();
+                document.getElementById('err-levels').style.display = 'none';
+                scheduleDraftSave();
+            });
+            renderLevelPicker();
+
             document.getElementById('btn-add-ref').addEventListener('click', (e) => {
                 document.getElementById('ref2-container').style.display = 'block';
                 e.target.style.display = 'none';
@@ -1071,6 +1149,7 @@
                         nameDisplay.textContent = input.files[0].name;
                         formData.docs[key] = input.files[0];
                         if (id === 'cv') document.getElementById('err-cv').style.display = 'none';
+                        if (id === 'tsc') document.getElementById('err-tsc').style.display = 'none';
                         scheduleDraftSave();
                     }
                 });
@@ -1078,7 +1157,9 @@
             setupDropZone('cv', 'cv');
             setupDropZone('cert', 'certificate');
             setupDropZone('id', 'idPassport');
+            setupDropZone('tsc', 'tsc');
             await restoreLocalDraft();
+            renderLevelPicker();
 
             const uploadOverlay = document.getElementById('uploadOverlay');
             const uploadFileList = document.getElementById('uploadFileList');
@@ -1153,11 +1234,29 @@
                     return;
                 }
 
+                if (currentStep === 3) {
+                    const missing = missingLevelSubjects();
+                    if (missing.length) {
+                        const err = document.getElementById('err-levels');
+                        err.textContent = 'Choose at least one level you will teach for: ' + missing.join(', ') + '.';
+                        err.style.display = 'block';
+                        document.getElementById('levelPicker').scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        return;
+                    }
+                    document.getElementById('err-levels').style.display = 'none';
+                }
+
                 if (currentStep === 5) {
+                    if (!formData.docs.tsc) {
+                        document.getElementById('err-tsc').style.display = 'block';
+                        return;
+                    }
+                    document.getElementById('err-tsc').style.display = 'none';
                     if (!formData.docs.cv) {
                         document.getElementById('err-cv').style.display = 'block';
                         return;
                     }
+                    document.getElementById('err-cv').style.display = 'none';
                 }
 
                 if (currentStep === 7) {
@@ -1291,6 +1390,12 @@
 
                 const courseSel = document.getElementById('certCourseIds');
                 formData.certCourseIds = Array.from(courseSel.selectedOptions).map(option => option.value);
+                collectTeachingLevels();
+                const levelNameById = {};
+                courseCatalog.forEach(c => { levelNameById[String(c.id)] = c.name; });
+                formData.levelsSummary = Object.entries(formData.teachingLevels || {})
+                    .map(([id, list]) => `${levelNameById[id] || 'Subject'}: ${(list || []).join(', ')}`)
+                    .join(' | ');
                 formData.tscNumber = getVal('tscNumber').trim();
                 formData.courseNameText = Array.from(courseSel.selectedOptions).map(option => option.textContent).join(', ');
                 
@@ -1334,12 +1439,14 @@
                     <div class="summary-block">
                         <h4>Position</h4>
                         <div class="summary-row"><div class="summary-label">Subjects / curricula:</div><div class="summary-value">${formData.courseNameText}</div></div>
+                        <div class="summary-row"><div class="summary-label">Levels:</div><div class="summary-value">${formData.levelsSummary || 'None chosen'}</div></div>
                         <div class="summary-row"><div class="summary-label">TSC Number:</div><div class="summary-value">${formData.tscNumber || 'Not provided'}</div></div>
                         <div class="summary-row"><div class="summary-label">Job type:</div><div class="summary-value">${formData.employmentType === 'part-time' ? 'Part-time' : 'Full-time'}</div></div>
                         <div class="summary-row"><div class="summary-label">Start Date:</div><div class="summary-value">${formData.availableStart || 'Not specified'}</div></div>
                     </div>
                     <div class="summary-block">
                         <h4>Documents</h4>
+                        <div class="summary-row"><div class="summary-label">TSC certificate:</div><div class="summary-value">${formData.docs.tsc ? formData.docs.tsc.name : 'Missing'}</div></div>
                         <div class="summary-row"><div class="summary-label">CV:</div><div class="summary-value">${formData.docs.cv ? formData.docs.cv.name : 'Missing'}</div></div>
                         <div class="summary-row"><div class="summary-label">Certificates:</div><div class="summary-value">${formData.docs.certificate ? formData.docs.certificate.name : 'None'}</div></div>
                     </div>
@@ -1363,6 +1470,7 @@
                     const ref = 'JOB-' + Math.floor(1000 + Math.random() * 9000);
                     const uploadedDocs = [];
                     const docFields = [
+                        { key: 'tsc', label: 'Teacher registration certificate (TSC)', kind: 'registration_certificate' },
                         { key: 'cv', label: 'CV / Résumé' },
                         { key: 'certificate', label: 'Academic Certificate' },
                         { key: 'idPassport', label: 'National ID / Passport' }
@@ -1380,7 +1488,7 @@
                         updateUploadFile(df.key, 'uploading', i + 1, filesToUpload.length);
                         const { error } = await sb.storage.from('applications').upload(path, file, { upsert: false });
                         if (error) throw new Error(`${df.label} upload failed: ${error.message}`);
-                        uploadedDocs.push({ name: df.label, path, type: file.type });
+                        uploadedDocs.push({ name: df.label, path, type: file.type, ...(df.kind ? { kind: df.kind } : {}) });
                         updateUploadFile(df.key, 'complete', i + 1, filesToUpload.length);
                     }
                     uploadProgressMessage.textContent = 'Files uploaded. Saving your application…';
@@ -1419,7 +1527,8 @@
                         cover_letter: formData.coverLetter || null,
                         reference_1: formData.ref1,
                         reference_2: formData.ref2,
-                        documents: uploadedDocs
+                        documents: uploadedDocs,
+                        teaching_levels: formData.teachingLevels && Object.keys(formData.teachingLevels).length ? formData.teachingLevels : null
                     }); // no .select(): applicants cannot read rows back, only insert
 
                     if (error) { throw error; }

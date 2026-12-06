@@ -314,15 +314,15 @@ Deno.serve(async (req) => {
     }
 
     // =====================================================================
-    // OWNER TEACHER or ADMIN: delete a recording (Drive file + row)
+    // ADMIN ONLY: delete a recording (Drive file + row). Teachers can upload
+    // and view their own recordings but can no longer delete them.
     // =====================================================================
     if (action === 'delete') {
       if (!CONFIGURED) return notReady();
       const id = String(body.id ?? '');
       const { data: row } = await db.from('lesson_recordings').select('id, teacher_id, drive_file_id').eq('id', id).maybeSingle();
       if (!row) return json({ success: false, message: 'Recording not found' }, 404);
-      const isOwner = role === 'teacher' && String(row.teacher_id) === userId;
-      if (role !== 'admin' && !isOwner) return json({ success: false, message: 'Not allowed' }, 403);
+      if (role !== 'admin') return json({ success: false, message: 'Only an administrator can delete a recording.' }, 403);
 
       if (CONFIGURED) {
         const r = await driveFetch(`https://www.googleapis.com/drive/v3/files/${row.drive_file_id}?supportsAllDrives=true`, { method: 'DELETE' });
