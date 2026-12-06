@@ -327,7 +327,7 @@
     document.getElementById('vacancyEmpty').style.display = keys.length ? 'none' : 'block';
     container.innerHTML = keys.map(key => `
       <details class="vac-group" open>
-        <summary>${esc(key)} <span style="font-weight:400;color:var(--ink-soft);font-size:12.5px;">(${groups[key].length} vacancy${groups[key].length === 1 ? '' : 'ies'})</span></summary>
+        <summary>${esc(key)} <span style="font-weight:400;color:var(--ink-soft);font-size:12.5px;">(${groups[key].length} vacanc${groups[key].length === 1 ? 'y' : 'ies'})</span></summary>
         ${groups[key].map(c => {
           const state = vacancyState(c);
           const applied = state === 'applied';
@@ -429,8 +429,8 @@
         <td data-label="Reference">${esc(a.id)}</td>
         <td data-label="Subjects">${esc(a.certCourseName || '-')}</td>
         <td data-label="Levels">${levelsText}</td>
-        <td data-label="Applied">${esc((a.submittedAt || '').slice(0, 10) || '-')}</td>
-        <td data-label="Status"><span class="status-pill ${statusClass}">${esc(statusLabel)}</span></td>
+        <td data-label="Applied">${typeof appReceivedHtml === 'function' ? appReceivedHtml(a.submittedAt) : esc((a.submittedAt || '').slice(0, 10) || '-')}</td>
+        <td data-label="Status"><span class="status-pill ${statusClass}">${esc(statusLabel)}</span>${repliedDocs && a.lastInfoResponseAt && typeof appRepliedHtml === 'function' ? appRepliedHtml(a.lastInfoResponseAt) : ''}</td>
         <td data-label="Interview">${interview}</td>
       </tr>`;
     }).join('');

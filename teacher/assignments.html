@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/docviewer.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
 
   <!-- PWA: installable CKH App -->
@@ -142,7 +143,7 @@
     <div class="card" style="margin-bottom:24px;">
       <div style="overflow-x:auto;">
         <table class="data-table">
-          <thead><tr><th>Title</th><th>Course</th><th>Due date</th><th>Attachment</th><th>Status</th></tr></thead>
+          <thead><tr><th>Title</th><th>Course</th><th>Due date</th><th>Attachment</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody id="assignmentRows"></tbody>
         </table>
       </div>
@@ -193,6 +194,61 @@
           <div id="assignmentError" class="error-message" role="alert"></div>
           <button type="submit" class="btn btn-gold full-btn">Set assignment</button>
         </form>
+      </div>
+    </div>
+
+    <div class="modal-overlay" id="editAssignmentModal">
+      <div class="modal-box">
+        <div class="modal-close"><button onclick="closeEditAssignmentModal()">✕</button></div>
+        <h2>Edit assignment</h2>
+        <form onsubmit="submitEditAssignment(event)">
+          <input type="hidden" id="editAssignId">
+          <div class="field">
+            <label for="editAssignTitle">Title</label>
+            <input id="editAssignTitle" type="text" required>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="editAssignCourse">Course</label>
+              <input id="editAssignCourse" type="text" disabled>
+            </div>
+            <div class="field">
+              <label for="editAssignDue">Due date</label>
+              <input id="editAssignDue" type="date">
+            </div>
+          </div>
+          <div class="field">
+            <label for="editAssignDesc">Instructions</label>
+            <textarea id="editAssignDesc" required></textarea>
+          </div>
+          <div class="field" id="editAttachField">
+            <label>Attachment</label>
+            <div id="editAttachCurrent" style="font-size:13px;margin-bottom:6px;"></div>
+            <input id="editAssignFile" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.jpg,.jpeg,.png,.mp4,.mov">
+            <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:6px;"><input type="checkbox" id="editRemoveAttach"> Remove current attachment</label>
+            <small style="color:var(--ink-soft);">Maximum file size: 50 MB.</small>
+          </div>
+          <div id="editAssignmentNote" style="display:none;font-size:12.5px;color:#92400e;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px 12px;margin-bottom:10px;"></div>
+          <div id="editAssignmentError" class="error-message" role="alert"></div>
+          <button type="submit" class="btn btn-gold full-btn">Save changes</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="modal-overlay" id="deleteAssignmentModal">
+      <div class="modal-box">
+        <div class="modal-close"><button onclick="closeDeleteAssignmentModal()">✕</button></div>
+        <h2>Delete assignment?</h2>
+        <div id="deleteAssignSummary" style="font-size:14px;margin-bottom:10px;"></div>
+        <div id="deleteAssignWarn" style="display:none;font-size:13px;color:#991b1b;background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:10px 12px;margin-bottom:12px;"></div>
+        <div class="field" id="deleteTypeWrap" style="display:none;">
+          <label for="deleteAssignConfirm">Type <strong>DELETE</strong> to confirm</label>
+          <input id="deleteAssignConfirm" type="text" autocomplete="off" placeholder="DELETE">
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" class="btn btn-outline" onclick="closeDeleteAssignmentModal()">Cancel</button>
+          <button type="button" class="btn btn-gold" id="deleteAssignBtn" onclick="confirmDeleteAssignment()">Delete assignment</button>
+        </div>
       </div>
     </div>
 
@@ -271,6 +327,19 @@
     return '';
   }
 
+  let assignmentById = new Map();
+  let assignmentSubmissions = [];
+  let pendingDeleteAssignmentId = null;
+
+  // Submissions are linked by assignment_id (migration_36) with a legacy
+  // course+title text fallback for rows not yet backfilled.
+  function submissionCountFor(a, submissions) {
+    return submissions.filter(s =>
+      (s.assignmentId && a.id && String(s.assignmentId) === String(a.id)) ||
+      (!s.assignmentId && s.assignment === a.title && s.course === a.course)
+    ).length;
+  }
+
   async function renderAssignments() {
     const courses = await myCourses();
     const courseNames = courses.map(course => course.name);
@@ -278,6 +347,9 @@
     const assignments = (await getDB(DB_KEYS.ASSIGNMENTS) || []).filter(assignment =>
       assignment.courseId ? courseIds.has(assignment.courseId) : courseNames.includes(assignment.course)
     );
+    assignmentSubmissions = (await getDB(DB_KEYS.SUBMISSIONS) || []).filter(s => courseNames.includes(s.course));
+    const submissions = assignmentSubmissions;
+    assignmentById = new Map(assignments.map(a => [String(a.id), a]));
     const rows = document.getElementById('assignmentRows');
     const empty = document.getElementById('assignmentEmpty');
     rows.innerHTML = '';
@@ -288,18 +360,21 @@
       for (const a of assignments) {
         let attachment = '—';
         if (a.attachmentPath) {
-          const fileResult = await getTeacherContentFileUrl(a.attachmentPath);
-          attachment = fileResult.success
-            ? `<a href="${escapeHtml(fileResult.url)}" target="_blank" rel="noopener">Download ${escapeHtml(a.attachmentName || 'file')}</a>`
-            : `<span style="color:#a33;">Unavailable: ${escapeHtml(fileResult.message)}</span>`;
+          attachment = `<button class="doc-view-btn" data-p="${escapeHtml(a.attachmentPath)}" data-n="${escapeHtml(a.attachmentName || 'file')}" onclick="viewTeacherContentFile(this)">View ${escapeHtml(a.attachmentName || 'file')}</button>`;
         }
+        const archived = a.status === 'archived';
+        const statusLabel = archived ? 'Archived' : (a.status || 'upcoming').replace('-', ' ');
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td data-label="Title">${escapeHtml(a.title)}</td><td data-label="Course">${escapeHtml(a.course)}</td><td data-label="Due date">${escapeHtml(a.dueDate || '-')}</td><td data-label="Attachment">${attachment}</td><td data-label="Status"><span class="status-pill ${statusPillClass(a.status)}">${escapeHtml((a.status || 'upcoming').replace('-', ' '))}</span></td>`;
+        tr.innerHTML = `<td data-label="Title">${escapeHtml(a.title)}</td><td data-label="Course">${escapeHtml(a.course)}</td><td data-label="Due date">${escapeHtml(a.dueDate || '-')}</td><td data-label="Attachment">${attachment}</td><td data-label="Status"><span class="status-pill ${statusPillClass(a.status)}">${escapeHtml(statusLabel)}</span></td>` +
+          `<td class="table-actions" data-label="Actions" style="white-space:nowrap;">
+            <button class="btn btn-outline btn-sm" onclick="openEditAssignmentModal('${a.id}')">Edit</button>
+            <button class="btn btn-outline btn-sm" onclick="toggleArchiveAssignment('${a.id}', ${archived})">${archived ? 'Restore' : 'Archive'}</button>
+            <button class="btn btn-outline btn-sm" style="color:#b91c1c;border-color:#fca5a5;" onclick="openDeleteAssignmentModal('${a.id}')">Delete</button>
+          </td>`;
         rows.appendChild(tr);
       }
     }
 
-    const submissions = (await getDB(DB_KEYS.SUBMISSIONS) || []).filter(s => courseNames.includes(s.course));
     const subRows = document.getElementById('submissionRows');
     const subEmpty = document.getElementById('submissionEmpty');
     subRows.innerHTML = '';
@@ -405,6 +480,174 @@
     e.target.reset();
     await renderAssignments();
     return false;
+  }
+
+  // ---- Edit / archive / delete an assignment ----
+  function openEditAssignmentModal(id) {
+    const a = assignmentById.get(String(id));
+    if (!a) return;
+    document.getElementById('editAssignId').value = a.id;
+    document.getElementById('editAssignTitle').value = a.title || '';
+    document.getElementById('editAssignCourse').value = a.course || '';
+    document.getElementById('editAssignDue').value = a.dueDate || '';
+    document.getElementById('editAssignDesc').value = a.instructions || '';
+    document.getElementById('editAssignFile').value = '';
+    const removeWrap = document.getElementById('editRemoveAttach');
+    removeWrap.checked = false;
+    removeWrap.parentElement.style.display = a.attachmentPath ? '' : 'none';
+    document.getElementById('editAttachCurrent').innerHTML = a.attachmentPath
+      ? `Current file: <strong>${escapeHtml(a.attachmentName || 'attachment')}</strong>`
+      : 'No attachment.';
+    const subCount = submissionCountFor(a, assignmentSubmissions);
+    const hasSubs = subCount > 0;
+    const note = document.getElementById('editAssignmentNote');
+    note.style.display = hasSubs ? 'block' : 'none';
+    note.textContent = hasSubs
+      ? `This assignment already has ${subCount} student submission${subCount === 1 ? '' : 's'}. Only the description and due date can be changed - the title and attachment are locked so existing work stays linked.`
+      : '';
+    // With submissions: lock title + attachment (course is already disabled).
+    document.getElementById('editAssignTitle').disabled = hasSubs;
+    document.getElementById('editAttachField').style.display = hasSubs ? 'none' : '';
+    document.getElementById('editAssignmentError').textContent = '';
+    document.getElementById('editAssignmentModal').classList.add('open');
+  }
+  function closeEditAssignmentModal() {
+    document.getElementById('editAssignmentModal').classList.remove('open');
+  }
+
+  async function submitEditAssignment(e) {
+    e.preventDefault();
+    const errorEl = document.getElementById('editAssignmentError');
+    const btn = e.target.querySelector('button[type="submit"]');
+    const id = document.getElementById('editAssignId').value;
+    const a = assignmentById.get(String(id));
+    if (!a) { errorEl.textContent = 'Assignment not found - refresh and try again.'; return false; }
+    const subCount = submissionCountFor(a, assignmentSubmissions);
+    const hasSubs = subCount > 0;
+    errorEl.textContent = '';
+    btn.disabled = true;
+
+    const patch = {
+      due_date: document.getElementById('editAssignDue').value || null,
+      instructions: document.getElementById('editAssignDesc').value.trim()
+    };
+    if (!hasSubs) patch.title = document.getElementById('editAssignTitle').value.trim();
+    if (!patch.title && !hasSubs) { errorEl.textContent = 'Enter an assignment title.'; btn.disabled = false; return false; }
+    if (!hasSubs && !patch.instructions) { errorEl.textContent = 'Enter instructions for the assignment.'; btn.disabled = false; return false; }
+
+    // Attachment handling (only allowed while there are no submissions).
+    let newAttachmentPath = undefined; // undefined = unchanged
+    let newAttachmentName = undefined;
+    if (!hasSubs) {
+      const file = document.getElementById('editAssignFile').files[0];
+      const removeIt = document.getElementById('editRemoveAttach').checked;
+      if (file) {
+        const courseId = a.courseId || a.course_id;
+        const upload = await uploadTeacherContentFile(courseId, 'assignments', file);
+        if (!upload.success) { errorEl.textContent = upload.message; btn.disabled = false; return false; }
+        newAttachmentPath = upload.path;
+        newAttachmentName = file.name;
+      } else if (removeIt && a.attachmentPath) {
+        newAttachmentPath = null;
+        newAttachmentName = null;
+      }
+      if (newAttachmentPath !== undefined) {
+        patch.attachment_path = newAttachmentPath;
+        patch.attachment_name = newAttachmentName;
+      }
+    }
+
+    const { error } = await sb.from('assignments').update(patch).eq('id', id);
+    if (error) {
+      // Clean up an uploaded replacement file if the row update failed.
+      if (newAttachmentPath) await removeTeacherContentFile(newAttachmentPath);
+      errorEl.textContent = `Could not save changes: ${error.message}`;
+      btn.disabled = false;
+      return false;
+    }
+    // Best-effort removal of the old stored file after a successful replace/remove.
+    if (newAttachmentPath !== undefined && a.attachmentPath && a.attachmentPath !== newAttachmentPath) {
+      removeTeacherContentFile(a.attachmentPath).catch(() => {});
+    }
+    closeEditAssignmentModal();
+    await renderAssignments();
+    return false;
+  }
+
+  async function toggleArchiveAssignment(id, archived) {
+    const a = assignmentById.get(String(id));
+    if (!a) return;
+    const verb = archived ? 'Restore' : 'Archive';
+    const msg = archived
+      ? `Restore "${a.title}"? Students will see it again.`
+      : `Archive "${a.title}"? It will be hidden from students but kept (with its submissions) for you.`;
+    if (!confirm(msg)) return;
+    const res = await setAssignmentArchived(id, !archived);
+    if (!res.success) { alert(res.message || 'Could not update the assignment.'); return; }
+    await renderAssignments();
+  }
+
+  function openDeleteAssignmentModal(id) {
+    const a = assignmentById.get(String(id));
+    if (!a) return;
+    pendingDeleteAssignmentId = id;
+    const count = submissionCountFor(a, assignmentSubmissions);
+    document.getElementById('deleteAssignSummary').innerHTML =
+      `<strong>${escapeHtml(a.title)}</strong><br>` +
+      `<span style="color:var(--ink-soft);font-size:13px;">${escapeHtml(a.course || '')}${a.dueDate ? ' · Due ' + escapeHtml(a.dueDate) : ''}</span>`;
+    const warn = document.getElementById('deleteAssignWarn');
+    const typeWrap = document.getElementById('deleteTypeWrap');
+    const confirmInput = document.getElementById('deleteAssignConfirm');
+    if (count > 0) {
+      warn.style.display = 'block';
+      warn.textContent = `${count} student submission${count === 1 ? '' : 's'} and their grades will also be deleted. This cannot be undone.`;
+      typeWrap.style.display = '';
+      confirmInput.value = '';
+    } else {
+      warn.style.display = 'block';
+      warn.textContent = 'This permanently deletes the assignment. This cannot be undone.';
+      typeWrap.style.display = 'none';
+    }
+    document.getElementById('deleteAssignBtn').disabled = false;
+    document.getElementById('deleteAssignBtn').textContent = 'Delete assignment';
+    document.getElementById('deleteAssignmentModal').classList.add('open');
+  }
+  function closeDeleteAssignmentModal() {
+    document.getElementById('deleteAssignmentModal').classList.remove('open');
+    pendingDeleteAssignmentId = null;
+  }
+
+  async function confirmDeleteAssignment() {
+    const a = assignmentById.get(String(pendingDeleteAssignmentId || ''));
+    if (!a) { closeDeleteAssignmentModal(); return; }
+    const count = submissionCountFor(a, assignmentSubmissions);
+    if (count > 0 && document.getElementById('deleteAssignConfirm').value.trim().toUpperCase() !== 'DELETE') {
+      document.getElementById('deleteAssignConfirm').focus();
+      return;
+    }
+    const btn = document.getElementById('deleteAssignBtn');
+    btn.disabled = true;
+    btn.textContent = 'Deleting…';
+    const res = await deleteAssignmentCascade(a);
+    btn.disabled = false;
+    btn.textContent = 'Delete assignment';
+    if (!res.success) { alert(res.message || 'Could not delete the assignment.'); return; }
+    closeDeleteAssignmentModal();
+    await renderAssignments();
+  }
+
+  function viewTeacherContentFile(btn) {
+    const path = btn.dataset.p;
+    const name = btn.dataset.n || 'file';
+    openDocumentViewer({
+      title: name,
+      name,
+      getUrl: async () => {
+        const r = await getTeacherContentFileUrl(path);
+        if (!r.success) throw new Error(r.message || 'unavailable');
+        return r.url;
+      }
+    });
   }
 
   function escapeHtml(value) {

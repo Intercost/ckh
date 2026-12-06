@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/docviewer.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
   <script src="../js/emailservice.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
@@ -130,6 +131,8 @@
         .job-chip.active.st-all { background: var(--navy-900, #0a274f); }
         .job-search { position: relative; flex: 0 1 240px; min-width: 170px; }
         .job-search input { width: 100%; box-sizing: border-box; padding: 9px 38px 9px 12px; border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 10px; font: inherit; font-size: 13.5px; background: #fff; min-height: 40px; }
+        .job-sort { flex: 0 0 auto; }
+        .job-sort select { padding: 9px 12px; border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 10px; font: inherit; font-size: 13.5px; background: #fff; min-height: 40px; color: var(--navy-900, #0a274f); cursor: pointer; }
         .job-search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border: none; background: none; font-size: 17px; line-height: 1; color: var(--ink-soft, #4a5674); cursor: pointer; border-radius: 8px; display: none; align-items: center; justify-content: center; }
         .job-search-clear:hover { background: var(--ivory, #f8f4ea); }
         .job-search.has-value .job-search-clear { display: inline-flex; }
@@ -137,17 +140,18 @@
         .job-load-more { display: block; margin: 14px auto 4px; min-height: 44px; padding: 10px 26px; }
 
         /* Subject chips (applications table cell + phone cards) */
-        .job-subjects { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
-        .job-sub-chip { font-size: 11.5px; background: var(--ivory, #f8f4ea); border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 999px; padding: 3px 10px; color: var(--ink, #14213d); white-space: nowrap; }
+        .job-subjects { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; min-width: 0; max-width: 100%; }
+        .job-sub-chip { font-size: 11.5px; background: var(--ivory, #f8f4ea); border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 12px; padding: 3px 10px; color: var(--ink, #14213d); white-space: normal; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; line-height: 1.35; }
         .job-sub-more { border: none; background: none; font-size: 11.5px; font-weight: 700; color: #8a6a1f; cursor: pointer; padding: 3px 6px; border-radius: 6px; white-space: nowrap; }
         .job-sub-more:hover { background: var(--gold-100, #f3e6c4); }
         .job-sub-more:focus-visible { outline: 2px solid var(--gold-500, #c9a13a); }
 
         /* Phone: one card per application instead of the table */
-        .job-app-cards { display: none; }
-        .jac-card { border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 12px; background: #fff; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
-        .jac-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-        .jac-name { font-weight: 700; color: var(--navy-900, #0a274f); font-size: 15px; min-width: 0; }
+        .job-app-cards { display: none; min-width: 0; max-width: 100%; }
+        .jac-card { border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 12px; background: #fff; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; }
+        .jac-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-width: 0; }
+        .jac-top > :last-child { flex-shrink: 0; white-space: nowrap; }
+        .jac-name { font-weight: 700; color: var(--navy-900, #0a274f); font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
         .jac-meta { font-size: 12px; color: var(--ink-soft, #4a5674); }
         .jac-view { width: 100%; justify-content: center; min-height: 44px; }
 
@@ -316,6 +320,12 @@
         <input type="search" id="jobAppSearch" placeholder="Search name, reference or subject" aria-label="Search applications">
         <button type="button" class="job-search-clear" id="jobAppSearchClear" aria-label="Clear search">&times;</button>
       </div>
+      <div class="job-sort">
+        <select id="jobSortSelect" aria-label="Sort by received date" onchange="onJobAppSort(this.value)">
+          <option value="new" selected>Newest received</option>
+          <option value="old">Oldest received</option>
+        </select>
+      </div>
     </div>
     <div class="job-result-line" id="jobAppsResultLine"></div>
     <div class="card" style="margin-bottom:24px;">
@@ -382,6 +392,10 @@
         <div class="profile-field">
           <label>Applicant</label>
           <div class="profile-value" id="jobModalName"></div>
+        </div>
+        <div class="profile-field">
+          <label>Received</label>
+          <div class="profile-value" id="jobModalReceived" style="font-size:13px;"></div>
         </div>
         <div class="profile-field">
           <label>Email</label>
@@ -504,26 +518,6 @@
           </div>
           <div id="jobInfoResult" style="font-size:12.5px;margin-top:8px;"></div>
         </div>
-      </div>
-    </div>
-
-    <!-- Inline document viewer modal -->
-    <div class="modal-overlay" id="docViewerModal">
-      <div class="modal-box" id="docViewerBox" style="padding:24px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
-          <h2 id="docViewerTitle" style="font-size:17px;margin:0;"></h2>
-          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <button type="button" class="btn btn-outline btn-sm" id="docViewerExpandBtn" onclick="toggleDocViewerExpand()" aria-pressed="false">⛶ Expand</button>
-            <button type="button" aria-label="Close document preview" onclick="closeDocViewer()" style="background:none;border:none;cursor:pointer;font-size:20px;color:var(--ink-soft);">✕</button>
-          </div>
-        </div>
-        <iframe id="docViewerFrame" src=""></iframe>
-        <img id="docViewerImg" src="" alt="Document">
-        <div id="docViewerDownload">
-          <p>This file type cannot be previewed in the browser.</p>
-          <a id="docViewerDownloadLink" href="" target="_blank" class="btn btn-gold" style="display:inline-block;margin-top:12px;">Download to view</a>
-        </div>
-        <div id="docViewerLoading" style="text-align:center;padding:40px;color:var(--ink-soft);font-size:14px;">Loading document…</div>
       </div>
     </div>
 
@@ -1270,6 +1264,7 @@
     return JOB_FILTERS.some(([k]) => k === f) ? f : 'all';
   })();
   let jobAppQuery = '';
+  let jobAppSort = 'new'; // 'new' = newest received first, 'old' = oldest first
   let jobAppsLimit = JOB_APPS_PAGE;
   const jobExpandedSubjects = new Set();
 
@@ -1318,12 +1313,14 @@
 
   function jobStatusHtml(a) {
     if (isTeacherApplicationReplied(a)) {
-      const when = a.lastInfoResponseAt
-        ? new Date(a.lastInfoResponseAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
-        : '';
-      return `<span class="status-pill st-replied"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="vertical-align:-1px;margin-right:3px;"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Documents received</span>${when ? `<div class="replied-when">${when}</div>` : ''}`;
+      return `<span class="status-pill st-replied"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="vertical-align:-1px;margin-right:3px;"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Documents received</span>${appRepliedHtml(a.lastInfoResponseAt, 'replied-when')}`;
     }
     return `<span class="status-pill ${JOB_STATUS_CLASS[a.status] || ''}">${JOB_STATUS_LABEL[a.status] || a.status}</span>`;
+  }
+
+  function onJobAppSort(value) {
+    jobAppSort = value === 'old' ? 'old' : 'new';
+    renderJobApplications();
   }
 
   function setJobAppFilter(filter) {
@@ -1351,7 +1348,8 @@
     const allApplications = (await getTeacherApplications()).slice().sort((a, b) => {
       const ra = isTeacherApplicationReplied(a) ? 1 : 0, rb = isTeacherApplicationReplied(b) ? 1 : 0;
       if (ra !== rb) return rb - ra;
-      return (b.submittedAt || '').localeCompare(a.submittedAt || '');
+      const cmp = (a.submittedAt || '').localeCompare(b.submittedAt || '');
+      return jobAppSort === 'old' ? cmp : -cmp;
     });
     const counts = jobFilterCounts(allApplications);
     const filtered = allApplications.filter(a => jobFilterMatches(a, jobAppFilter) && jobAppMatchesQuery(a, jobAppQuery));
@@ -1401,7 +1399,7 @@
     rows.innerHTML = visible.map(a => `
       <tr>
         <td data-label="Reference">${a.id}</td>
-        <td data-label="Applicant">${a.name}</td>
+        <td data-label="Applicant">${a.name}${appReceivedHtml(a.submittedAt)}</td>
         <td data-label="Subjects">${jobSubjectsHtml(a)}</td>
         <td data-label="Phone" class="t-ell" title="${escapeAttr(a.phone || '')}">${a.phone || '-'}</td>
         <td data-label="Status">${jobStatusHtml(a)}</td>
@@ -1411,7 +1409,8 @@
     cards.innerHTML = visible.map(a => `
       <div class="jac-card">
         <div class="jac-top"><span class="jac-name">${escapeHtml(a.name || '')}</span>${jobStatusHtml(a)}</div>
-        <div class="jac-meta">${a.id} · applied ${(a.submittedAt || '').slice(0, 10) || '-'}</div>
+        <div class="jac-meta">${a.id}</div>
+        ${appReceivedHtml(a.submittedAt)}
         ${jobSubjectsHtml(a)}
         <button type="button" class="btn btn-gold btn-sm jac-view" onclick="openJobApplicationModal('${a.id}')">View application</button>
       </div>`).join('');
@@ -1459,6 +1458,11 @@
 
     document.getElementById('jobModalRef').textContent = application.id;
     document.getElementById('jobModalName').textContent = application.name;
+    const receivedEl = document.getElementById('jobModalReceived');
+    if (receivedEl) {
+      receivedEl.textContent = application.submittedAt ? `Received ${ckhFormatDateTime(application.submittedAt)}` : '-';
+      receivedEl.title = ckhRelativeTime(application.submittedAt);
+    }
     document.getElementById('jobModalEmail').textContent = application.email || '-';
     document.getElementById('jobModalPhone').textContent = application.phone || '-';
     document.getElementById('jobModalCourse').textContent = application.certCourseName || '-';
@@ -1572,65 +1576,13 @@
 
   // --- Inline document viewer ------------------------------------------
 
-  async function openDocViewer(path, name, mimeType) {
-    const viewer = document.getElementById('docViewerModal');
-    const box = document.getElementById('docViewerBox');
-    box.classList.remove('doc-viewer-expanded');
-    viewer.classList.remove('doc-viewer-fullscreen');
-    const expandButton = document.getElementById('docViewerExpandBtn');
-    expandButton.textContent = '⛶ Expand';
-    expandButton.setAttribute('aria-pressed', 'false');
-    document.getElementById('docViewerTitle').textContent = name;
-    document.getElementById('docViewerFrame').style.display = 'none';
-    document.getElementById('docViewerImg').style.display = 'none';
-    document.getElementById('docViewerDownload').style.display = 'none';
-    document.getElementById('docViewerLoading').style.display = 'block';
-    viewer.classList.add('open');
-
-    const url = await getSignedDocumentUrl(path);
-    document.getElementById('docViewerLoading').style.display = 'none';
-
-    if (!url) {
-      document.getElementById('docViewerDownload').style.display = 'block';
-      document.getElementById('docViewerDownloadLink').href = '#';
-      return;
-    }
-
-    const isImage = /^image\//i.test(mimeType) || /\.(jpg|jpeg|png|gif|webp)$/i.test(path);
-    const isPdf = mimeType === 'application/pdf' || /\.pdf$/i.test(path);
-
-    if (isImage) {
-      const img = document.getElementById('docViewerImg');
-      img.src = url;
-      img.style.display = 'block';
-    } else if (isPdf) {
-      const frame = document.getElementById('docViewerFrame');
-      frame.src = url;
-      frame.style.display = 'block';
-    } else {
-      const dl = document.getElementById('docViewerDownload');
-      dl.style.display = 'block';
-      document.getElementById('docViewerDownloadLink').href = url;
-    }
-  }
-
-  function toggleDocViewerExpand() {
-    const box = document.getElementById('docViewerBox');
-    const overlay = document.getElementById('docViewerModal');
-    const button = document.getElementById('docViewerExpandBtn');
-    const expanded = box.classList.toggle('doc-viewer-expanded');
-    overlay.classList.toggle('doc-viewer-fullscreen', expanded);
-    button.textContent = expanded ? '↙ Restore size' : '⛶ Expand';
-    button.setAttribute('aria-pressed', String(expanded));
-  }
-
-  function closeDocViewer() {
-    document.getElementById('docViewerModal').classList.remove('open', 'doc-viewer-fullscreen');
-    document.getElementById('docViewerBox').classList.remove('doc-viewer-expanded');
-    document.getElementById('docViewerExpandBtn').textContent = '⛶ Expand';
-    document.getElementById('docViewerExpandBtn').setAttribute('aria-pressed', 'false');
-    document.getElementById('docViewerFrame').src = '';
-    document.getElementById('docViewerImg').src = '';
+  function openDocViewer(path, name, mimeType) {
+    openDocumentViewer({
+      title: name,
+      name,
+      type: mimeType,
+      getUrl: () => getSignedDocumentUrl(path)
+    });
   }
 
   async function showJobInvitePanel() {

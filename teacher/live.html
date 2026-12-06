@@ -286,6 +286,7 @@
     .tip-strip-actions button { border: 0; background: transparent; color: #1e3a8a; font: 600 12px Inter, sans-serif; cursor: pointer; }
     .tip-strip-actions .tip-never { text-decoration: underline; }
     .tip-strip-actions .tip-dismiss { border: 1px solid #c7dafc; border-radius: 999px; width: 28px; height: 28px; font-size: 20px; line-height: 1; }
+    .live-tip-dismissed { display: none !important; }
     #afterBanner { display: none; background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; border-radius: 12px; padding: 14px 16px; font-size: 13.5px; line-height: 1.55; margin-bottom: 18px; }
     #afterBanner .ab-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
     #afterBanner a { background: #92400e; color: #fff; text-decoration: none; padding: 7px 14px; border-radius: 8px; font-weight: 700; font-size: 13px; }
@@ -685,12 +686,24 @@
       !done.has(String(c.id)));
     if (!waiting.length) { bar.style.display = 'none'; return; }
     const names = waiting.slice(0, 3).map(c => '“' + esc(c.title) + '”').join(', ') + (waiting.length > 3 ? ' and ' + (waiting.length - 3) + ' more' : '');
+    const first = waiting[0];
+    const firstDate = new Date(first.scheduled_at);
+    const p = n => String(n).padStart(2, '0');
+    const firstDay = `${firstDate.getFullYear()}-${p(firstDate.getMonth() + 1)}-${p(firstDate.getDate())}`;
     bar.innerHTML = '<strong>📤 ' + waiting.length + ' finished lesson' + (waiting.length === 1 ? '' : 's') + ' waiting for upload:</strong> ' + names +
-      '<div class="ab-actions"><a href="lessons-tracker.html?class=' + encodeURIComponent(waiting[0].id) + '">Upload recording</a>' +
-      '<a class="alt" href="attendance.html">Take attendance</a></div>';
+      '<div class="ab-actions"><a href="lessons-tracker.html?class=' + encodeURIComponent(first.id) + '">Upload recording</a>' +
+      '<a class="alt" href="attendance.html?course=' + encodeURIComponent(first.subject || '') + '&date=' + firstDay + '">Take attendance</a></div>';
     bar.style.display = 'block';
   }
 
+
+  // Deep link into the attendance page: preselect the matching course and the
+  // class date so "Take attendance" lands on the right roster.
+  function attLink(cls, dt) {
+    const p = n => String(n).padStart(2, '0');
+    const day = `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`;
+    return 'attendance.html?course=' + encodeURIComponent(cls.subject || '') + '&date=' + day;
+  }
 
   async function loadClasses() {
     const container = document.getElementById('classesList');
@@ -728,7 +741,7 @@
 
       if (status === 'ended') {
         statusBadge = `<span class="badge-ended">✓ Ended</span>`;
-        actionBtn   = `<button class="btn-start" disabled>Class Ended</button>${cls.started_at ? `<a class="btn-start" style="text-decoration:none;display:inline-block;background:#0a274f;" href="lessons-tracker.html?class=${cls.id}">📤 Upload recording</a><a class="btn-start" style="text-decoration:none;display:inline-block;background:#6b7280;" href="attendance.html">Attendance</a>` : ''}`;
+        actionBtn   = `<button class="btn-start" disabled>Class Ended</button>${cls.started_at ? `<a class="btn-start" style="text-decoration:none;display:inline-block;background:#0a274f;" href="lessons-tracker.html?class=${cls.id}">📤 Upload recording</a><a class="btn-start" style="text-decoration:none;display:inline-block;background:#6b7280;" href="${attLink(cls, dt)}">Attendance</a>` : ''}`;
 
       } else if (status === 'live') {
         statusBadge = `<span class="badge-live"><span class="live-dot"></span> LIVE NOW</span>`;

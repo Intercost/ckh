@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/docviewer.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
 
   <!-- PWA: installable CKH App -->
@@ -187,9 +188,11 @@
     const courseNames = new Set(visibleCourses.map(course => course.name));
     const courseById = new Map(visibleCourses.map(course => [course.id, course]));
     const assignments = assignmentsResult.data.filter(assignment =>
-      assignment.courseId
-        ? visibleCourseIds.has(assignment.courseId)
-        : courseNames.has(assignment.course)
+      assignment.status !== 'archived' && (
+        assignment.courseId
+          ? visibleCourseIds.has(assignment.courseId)
+          : courseNames.has(assignment.course)
+      )
     );
 
     if (!assignments.length) {
@@ -201,10 +204,7 @@
       const course = assignment.courseId ? courseById.get(assignment.courseId) : null;
       let attachment = '';
       if (assignment.attachmentPath) {
-        const fileResult = await getTeacherContentFileUrl(assignment.attachmentPath);
-        attachment = fileResult.success
-          ? `<a href="${escapeHtml(fileResult.url)}" target="_blank" rel="noopener">Download ${escapeHtml(assignment.attachmentName || 'assignment file')}</a>`
-          : `<span style="color:#a33;">File unavailable: ${escapeHtml(fileResult.message)}</span>`;
+        attachment = `<button class="doc-view-btn" data-p="${escapeHtml(assignment.attachmentPath)}" data-n="${escapeHtml(assignment.attachmentName || 'assignment file')}" onclick="viewTeacherContentFile(this)">View ${escapeHtml(assignment.attachmentName || 'assignment file')}</button>`;
       }
       return `<div class="card" style="margin-bottom:14px;">
         <h2 style="margin-top:0;">${escapeHtml(assignment.title)}</h2>
@@ -215,6 +215,20 @@
     }));
     container.innerHTML = assignmentCards.join('');
   };
+
+  function viewTeacherContentFile(btn) {
+    const path = btn.dataset.p;
+    const name = btn.dataset.n || 'file';
+    openDocumentViewer({
+      title: name,
+      name,
+      getUrl: async () => {
+        const r = await getTeacherContentFileUrl(path);
+        if (!r.success) throw new Error(r.message || 'unavailable');
+        return r.url;
+      }
+    });
+  }
 
   function escapeHtml(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, character => ({

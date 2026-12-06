@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/docviewer.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
   <script src="../js/emailservice.js"></script>
   <style>
@@ -338,23 +339,6 @@
         <button class="btn btn-gold full-btn" onclick="sendCredentialsWhatsApp()">Also notify on WhatsApp</button>
       </div>
     </div>
-    </div>
-
-    <!-- Inline document viewer modal -->
-    <div class="modal-overlay" id="docViewerModal">
-      <div class="modal-box" style="padding:24px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-          <h2 id="docViewerTitle" style="font-size:17px;margin:0;"></h2>
-          <button onclick="closeDocViewer()" style="background:none;border:none;cursor:pointer;font-size:20px;color:var(--ink-soft);">✕</button>
-        </div>
-        <iframe id="docViewerFrame" src=""></iframe>
-        <img id="docViewerImg" src="" alt="Document">
-        <div id="docViewerDownload">
-          <p>This file type cannot be previewed in the browser.</p>
-          <a id="docViewerDownloadLink" href="" target="_blank" class="btn btn-gold" style="display:inline-block;margin-top:12px;">Download to view</a>
-        </div>
-        <div id="docViewerLoading" style="text-align:center;padding:40px;color:var(--ink-soft);font-size:14px;">Loading document…</div>
-      </div>
     </div>
 
   </main>
@@ -692,47 +676,13 @@
 
   // --- Inline document viewer ------------------------------------------
 
-  async function openDocViewer(path, name, mimeType) {
-    const viewer = document.getElementById('docViewerModal');
-    document.getElementById('docViewerTitle').textContent = name;
-    document.getElementById('docViewerFrame').style.display = 'none';
-    document.getElementById('docViewerImg').style.display = 'none';
-    document.getElementById('docViewerDownload').style.display = 'none';
-    document.getElementById('docViewerLoading').style.display = 'block';
-    viewer.classList.add('open');
-
-    const url = await getSignedDocumentUrl(path);
-    document.getElementById('docViewerLoading').style.display = 'none';
-
-    if (!url) {
-      document.getElementById('docViewerDownload').style.display = 'block';
-      document.getElementById('docViewerDownloadLink').href = '#';
-      return;
-    }
-
-    const isImage = /^image\//i.test(mimeType) || /\.(jpg|jpeg|png|gif|webp)$/i.test(path);
-    const isPdf = mimeType === 'application/pdf' || /\.pdf$/i.test(path);
-
-    if (isImage) {
-      const img = document.getElementById('docViewerImg');
-      img.src = url;
-      img.style.display = 'block';
-    } else if (isPdf) {
-      const frame = document.getElementById('docViewerFrame');
-      frame.src = url;
-      frame.style.display = 'block';
-    } else {
-      // DOCX or other non-previewable types
-      const dl = document.getElementById('docViewerDownload');
-      dl.style.display = 'block';
-      document.getElementById('docViewerDownloadLink').href = url;
-    }
-  }
-
-  function closeDocViewer() {
-    document.getElementById('docViewerModal').classList.remove('open');
-    document.getElementById('docViewerFrame').src = '';
-    document.getElementById('docViewerImg').src = '';
+  function openDocViewer(path, name, mimeType) {
+    openDocumentViewer({
+      title: name,
+      name,
+      type: mimeType,
+      getUrl: () => getSignedDocumentUrl(path)
+    });
   }
 
   // --- Programme management -----------------------------------------------

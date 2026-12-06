@@ -1,0 +1,49 @@
+function stub(admin) {
+  return `
+(function(){
+  const adminProfile = { id:'admin1', role:'admin', name:'Test Admin', email:'admin@ckh.test' };
+  const studentProfile = { id:'stu1', role:'student', name:'Test Student', email:'s@ckh.test' };
+  const recs = [{ id:'rec1', title:'Algebra basics', subject:'Mathematics', grade:'Form 1', teacher_name:'Ms Test', lesson_date:'2025-12-01', drive_url:'https://drive.google.com/file/d/FAKEID123/view', drive_file_id:'FAKEID123', size_bytes:1024*1024*50, notes:'Intro lesson' }];
+  function rows(table){
+    if (table==='lesson_recordings') return recs;
+    if (table==='profiles') return [adminProfile];
+    return [];
+  }
+  function exec(table, st){
+    if (st.op !== 'select') return Promise.resolve({ data: st.single ? {} : null, error: null });
+    let d = rows(table);
+    if (st.single) {
+      const row = Array.isArray(d) ? d[0] : d;
+      return Promise.resolve({ data: row || null, error: row ? null : { message: 'not found' } });
+    }
+    return Promise.resolve({ data: d, error: null });
+  }
+  function qb(table){
+    const st = { op:'select', single:false };
+    const b = {
+      select(){ return b; }, eq(){ return b; }, in(){ return b; },
+      order(){ return b; }, limit(){ return b; }, neq(){ return b; }, ilike(){ return b; },
+      single(){ st.single=true; return b; }, maybeSingle(){ st.single=true; return b; },
+      insert(){ st.op='insert'; return b; }, update(){ st.op='update'; return b; },
+      upsert(){ st.op='upsert'; return b; }, delete(){ st.op='delete'; return b; },
+      then(res, rej){ return exec(table, st).then(res, rej); }
+    };
+    return b;
+  }
+  const client = {
+    from: qb,
+    rpc: async () => ({ data: null, error: null }),
+    auth: {
+      getSession: async () => ({ data: { session: ${admin ? '{ user: { id: \'admin1\', email: \'admin@ckh.test\' } }' : 'null'} } }),
+      getUser: async () => ({ data: { user: ${admin ? '{ id: \'admin1\' }' : 'null'} }, error: null }),
+      signOut: async () => ({ error: null }),
+      onAuthStateChange(){ return { data: { subscription: { unsubscribe(){} } } }; }
+    },
+    storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: 'about:blank' }, error: null }), upload: async () => ({ data: {}, error: null }), remove: async () => ({}) }) },
+    channel(){ return { on(){return this}, subscribe(){return this}, unsubscribe(){} }; },
+    functions: { invoke: async () => ({ data: { success: true }, error: null }) }
+  };
+  window.supabase = { createClient: () => client };
+})();`;
+}
+

@@ -268,7 +268,7 @@ async function getPortalNotificationItems(user) {
       const { data: vacancyCountData, error: vacancyCountError } = await sb.rpc('my_vacancy_count');
       if (!vacancyCountError) {
         const vacancyCount = Number(vacancyCountData) || 0;
-        if (vacancyCount) add(`vacancies-open-${vacancyCount}`, `${vacancyCount} open teaching vacancy${vacancyCount === 1 ? '' : 'ies'}`, 'Review and apply for open vacancies.', 'vacancies.html');
+        if (vacancyCount) add(`vacancies-open-${vacancyCount}`, `${vacancyCount} open teaching vacanc${vacancyCount === 1 ? 'y' : 'ies'}`, 'Review and apply for open vacancies.', 'vacancies.html');
       }
     } catch (_) { /* migration_32 not run yet */ }
     try {
@@ -362,7 +362,7 @@ async function refreshVacancyBadge() {
     const count = Number(data) || 0;
     badge.hidden = count === 0;
     badge.textContent = count > 99 ? '99+' : String(count);
-    btn.title = count ? `${count} open teaching vacancy${count === 1 ? '' : 'ies'}` : 'Job vacancies';
+    btn.title = count ? `${count} open teaching vacanc${count === 1 ? 'y' : 'ies'}` : 'Job vacancies';
   } catch (_) { /* migration_32 not run yet - keep the button, hide the count */ }
 }
 
@@ -1075,6 +1075,51 @@ async function removeTeacherContentFile(path) {
   return { success: true };
 }
 
+// Delete an assignment and everything attached to it. Prefers the
+// delete_assignment() RPC (migration_36) which also removes submissions and
+// the stored file in one transaction; falls back to a plain row delete for
+// assignments with no submissions when the migration has not run yet.
+async function deleteAssignmentCascade(assignment) {
+  const id = assignment && (assignment.id || assignment.assignmentId);
+  if (!id) return { success: false, message: 'Assignment not found.' };
+  const { data, error } = await sb.rpc('delete_assignment', { p_id: id });
+  if (!error && data && data.success) {
+    // The database function cannot delete stored files (Supabase blocks direct
+    // storage deletes), so remove the attachment here through the Storage API.
+    let fileDeleted = false;
+    const path = data.attachment_path || assignment.attachmentPath;
+    if (path) {
+      const removed = await removeTeacherContentFile(path);
+      fileDeleted = !!(removed && removed.success);
+    }
+    return { success: true, submissionsDeleted: Number(data.submissions_deleted) || 0, fileDeleted };
+  }
+  const missingRpc = error && /could not find the function|pgrst202|42883/i.test(String(error.message || error.code || ''));
+  if (missingRpc) {
+    // Pre-migration fallback: only safe when nothing references the assignment.
+    const { count } = await sb.from('submissions').select('id', { count: 'exact', head: true })
+      .eq('assignment', assignment.title).eq('course', assignment.course);
+    if (count) {
+      return { success: false, message: 'Run migration_36_assignments_cleanup.sql to enable deleting assignments that have submissions.' };
+    }
+    const del = await sb.from('assignments').delete().eq('id', id);
+    if (del.error) return { success: false, message: del.error.message };
+    if (assignment.attachmentPath) await removeTeacherContentFile(assignment.attachmentPath);
+    return { success: true, submissionsDeleted: 0, fileDeleted: !!assignment.attachmentPath };
+  }
+  return { success: false, message: (data && data.message) || (error && error.message) || 'Could not delete the assignment.' };
+}
+
+// Archive hides an assignment from students but keeps it (and its
+// submissions) for the teacher. status='archived' is filtered by the
+// assignments_read RLS policy in migration_36.
+async function setAssignmentArchived(assignmentId, archived) {
+  const { error } = await sb.from('assignments')
+    .update({ status: archived ? 'archived' : 'upcoming' })
+    .eq('id', assignmentId);
+  return { success: !error, message: error ? error.message : '' };
+}
+
 // ---------------------------------------------------------------------
 // Admissions: programmes on offer + admission applications
 // ---------------------------------------------------------------------
@@ -1227,6 +1272,52 @@ async function adminMarkTeacherApplicationRepliedSeen(applicationId) {
     .update({ replied_seen_at: new Date().toISOString() })
     .eq('id', applicationId);
   return { success: !error };
+}
+
+// Shared timestamp formatting for application lists: viewer's local time,
+// 24-hour clock, year only when it is not the current year.
+// e.g. "6 Dec 2026, 17:00" or "6 Dec, 17:00".
+function ckhFormatDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const opts = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+  return d.toLocaleString('en-GB', opts);
+}
+
+// Short relative hint for title/tooltip attributes: "just now", "5 minutes
+// ago", "3 hours ago", "2 days ago", else the formatted date.
+function ckhRelativeTime(iso) {
+  if (!iso) return '';
+  const then = new Date(iso).getTime();
+  if (isNaN(then)) return '';
+  const diff = Date.now() - then;
+  const abs = Math.abs(diff);
+  const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+  if (abs < 60e3) return 'just now';
+  if (abs < 3600e3) return rtf.format(-Math.round(diff / 60e3), 'minute');
+  if (abs < 86400e3) return rtf.format(-Math.round(diff / 3600e3), 'hour');
+  if (abs < 7 * 86400e3) return rtf.format(-Math.round(diff / 86400e3), 'day');
+  return ckhFormatDateTime(iso);
+}
+
+// Small grey "Received …" line markup shared by the admin table/cards, the
+// teacher's My Applications, the tracking page and interview cards.
+// `cls` lets a page tweak the style; title carries the relative hint.
+function appReceivedHtml(iso, cls) {
+  const when = ckhFormatDateTime(iso);
+  if (!when) return '';
+  const rel = ckhRelativeTime(iso);
+  return `<div class="${cls || 'app-when'}" title="${escapeHtml(rel)}">Received ${escapeHtml(when)}</div>`;
+}
+
+// Same for the reply timestamp, labelled "Replied …".
+function appRepliedHtml(iso, cls) {
+  const when = ckhFormatDateTime(iso);
+  if (!when) return '';
+  const rel = ckhRelativeTime(iso);
+  return `<div class="${cls || 'app-when'}" title="${escapeHtml(rel)}">Replied ${escapeHtml(when)}</div>`;
 }
 
 // Admin approval creates/reuses the teacher account and schedules the

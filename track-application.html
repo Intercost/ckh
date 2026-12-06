@@ -105,6 +105,7 @@
         <div class="card" id="resultCard" style="display:none;">
             <h2 id="resultGreeting"></h2>
             <div class="ref-line" id="resultRef"></div>
+            <div class="ref-line" id="resultReceived" style="margin-top:-8px;"></div>
             <div class="banner" id="resultBanner">
                 <h3 id="bannerTitle"></h3>
                 <p id="bannerText"></p>
@@ -197,6 +198,14 @@
             const info = describe(app);
             document.getElementById('resultGreeting').textContent = 'Hello, ' + (app.name || 'applicant');
             document.getElementById('resultRef').textContent = 'Application reference: ' + app.id;
+            const receivedEl = document.getElementById('resultReceived');
+            const receivedAt = app.submittedAt || app.createdAt || '';
+            if (receivedAt && typeof ckhFormatDateTime === 'function') {
+                receivedEl.textContent = 'Received ' + ckhFormatDateTime(receivedAt);
+                receivedEl.title = typeof ckhRelativeTime === 'function' ? ckhRelativeTime(receivedAt) : '';
+            } else {
+                receivedEl.textContent = '';
+            }
 
             const banner = document.getElementById('resultBanner');
             banner.className = 'banner' + (info.tone ? ' ' + info.tone : '');

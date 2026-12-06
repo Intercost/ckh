@@ -359,9 +359,21 @@
   window.onload = async function() {
     currentUser = await requireTeacher();
     if (!currentUser) return;
+    const courses = await myCourses();
     const select = document.getElementById('attendanceCourse');
-    select.innerHTML = (await myCourses()).map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
-    document.getElementById('attendanceDate').value = new Date().toISOString().slice(0, 10);
+    select.innerHTML = courses.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+    const params = new URLSearchParams(location.search);
+    const wantDate = params.get('date');
+    document.getElementById('attendanceDate').value =
+      (wantDate && /^\d{4}-\d{2}-\d{2}$/.test(wantDate)) ? wantDate : new Date().toISOString().slice(0, 10);
+    // Preselect a course when arriving from Live Classes (?course=<id|subject text>).
+    const wantCourse = (params.get('course') || '').trim();
+    if (wantCourse) {
+      const wc = wantCourse.toLowerCase();
+      const match = courses.find(c => String(c.id) === wantCourse)
+        || courses.find(c => String(c.name || '').toLowerCase().includes(wc) || String(c.subject || '').toLowerCase().includes(wc));
+      if (match) select.value = match.id;
+    }
     await loadRosterForAttendance();
     await renderReports();
   };
