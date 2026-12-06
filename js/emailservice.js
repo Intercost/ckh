@@ -134,7 +134,7 @@ async function sendTeacherCredentialsEmail({ toName, toEmail, tempPassword, port
         `Login email: ${toEmail}\n` +
         `Temporary password: ${tempPassword}\n\n` +
         (portalUrl ? `Sign in here: ${portalUrl}\n\n` : '') +
-        `For your security, please change your password after your first login and do not share it with anyone.`;
+        `IMPORTANT: this is a temporary password. After you sign in, please go to My Account and change it straight away. Do not share it with anyone.`;
 
     const params = {
         to_name:          toName,
@@ -248,9 +248,10 @@ async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '',
  * @param {string} opts.toEmail
  * @param {string} opts.refNumber
  * @param {string} opts.interviewAt  - date/time value the admin picked (datetime-local string or ISO)
- * @param {string} [opts.details]    - venue, meeting link or instructions
+ * @param {string} [opts.details]    - venue or other instructions (optional)
+ * @param {string} [opts.meetingLink] - online meeting link (optional)
  */
-async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewAt, details = '' }) {
+async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewAt, details = '', meetingLink = '' }) {
     if (!toEmail) return { success: false, message: 'This applicant has no email address saved.' };
     if (typeof emailjs === 'undefined') {
         console.warn('[EmailJS] SDK not available - skipping interview invitation.');
@@ -263,10 +264,12 @@ async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewA
         hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short'
     });
 
+    const link = String(meetingLink || '').trim();
     const body =
         `Good news: your teacher application (${refNumber}) has passed the first phase of our review.\n\n` +
         `You are now scheduled for an interview and teaching demo:\n\n` +
         `Date and time: ${whenText}\n` +
+        (link ? `Join the online meeting: ${link}\nPlease join a few minutes early.\n` : '') +
         (details ? `Details: ${details}\n` : '') + `\n` +
         `Please reply to this email to confirm that you can attend, or to ask for another time if this one does not work for you.\n\n` +
         `After the interview and demo, your application goes to final review and approval. We will email you the outcome.\n\nTrack your progress here: ${TRACK_URL}?ref=${refNumber}`;
@@ -278,7 +281,7 @@ async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewA
         application_type: 'Teacher Application: Interview & Demo',
         subject:          `Interview invitation: your CKH teacher application (${refNumber})`,
         message:          body,
-        extra_details:    `Reference: ${refNumber} | Interview: ${whenText}`,
+        extra_details:    `Reference: ${refNumber} | Interview: ${whenText}` + (link ? ` | Meeting link: ${link}` : ''),
         reply_to:         ADMIN_EMAIL
     };
 
@@ -320,7 +323,7 @@ async function sendParentCredentialsEmail({ toName, toEmail, studentName, tempPa
           `Login email: ${toEmail}\n` +
           `Temporary password: ${tempPassword}\n\n` +
           (portalUrl ? `Sign in here (choose "Parent"): ${portalUrl}\n\n` : 'Sign in on the school website and choose "Parent".\n\n') +
-          `For your security, please change your password after your first login and do not share it with anyone.`
+          `IMPORTANT: this is a temporary password. After you sign in, please go to My Account and change it straight away. Do not share it with anyone.`
         : `${studentName} has been added to your CKH Parent Portal account.\n\n` +
           (portalUrl ? `Sign in here (choose "Parent"): ${portalUrl}\n\n` : 'Sign in on the school website and choose "Parent".\n\n') +
           `Use your usual email and password.`;

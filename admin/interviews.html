@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Scheduled Interviews - CKH Admin Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../js/supabaseClient.js"></script>
+  <script src="../js/db.js"></script>
+  <link rel="icon" type="image/png" href="../ckh-nobg.png">
+  <style>
+    .iv-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:16px; }
+    .iv-card { background:#fff; border:1px solid var(--line,#d9dee7); border-radius:14px; padding:18px 20px; }
+    .iv-card h3 { margin:0 0 4px; font-size:16px; }
+    .iv-ref { font-size:12px; color:var(--ink-soft); margin-bottom:10px; }
+    .iv-row { font-size:13.5px; margin:6px 0; display:flex; gap:8px; flex-wrap:wrap; }
+    .iv-row .k { color:var(--ink-soft); min-width:74px; }
+    .iv-when { font-weight:700; color:var(--navy-900); }
+    .iv-countdown { display:inline-block; margin-top:8px; padding:4px 10px; border-radius:999px; background:var(--gold-100,#f3e6c4); color:var(--navy-900); font-size:12.5px; font-weight:700; }
+    .iv-past .iv-countdown { background:#fdeaea; color:#b3261e; }
+    .iv-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+    .iv-meeting { margin-top:12px; }
+    .iv-details { margin-top:10px; font-size:13px; color:var(--ink-soft); white-space:pre-wrap; }
+    .iv-day { font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-soft); margin:22px 0 10px; }
+    .iv-past-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:16px; }
+  </style>
+
+  <!-- PWA: installable CKH App -->
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="../icons/icon-180.png">
+  <script src="../js/pwa.js" defer></script>
+</head>
+<body>
+
+<!-- Mobile Header -->
+<div class="mobile-header">
+  <button class="hamburger-btn" onclick="toggleSidebar()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M4 6h16M4 12h16M4 18h16"/>
+    </svg>
+  </button>
+  <div class="mobile-brand">
+    <img src="../ckh-nobg.png" alt="CKH Crest">
+    <span class="name">CKH Admin Portal</span>
+  </div>
+  <div style="width:40px;"></div>
+</div>
+
+<!-- Overlay -->
+<div class="overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+
+<div class="dash-shell">
+  <aside class="dash-sidebar" id="sidebar">
+    <div class="dash-brand">
+      <div class="dash-brand-mark">
+        <img src="../ckh-nobg.png" alt="CKH Crest">
+        <span class="name">CKH Admin Portal</span>
+      </div>
+      <button class="sidebar-close-btn" onclick="toggleSidebar()" aria-label="Close menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+    <div class="dash-nav-container">
+      <a href="dashboard.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        Dashboard
+      </a>
+      <a href="teachers.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c1.2-4 4-6 6.5-6s5.3 2 6.5 6"/><circle cx="17.5" cy="9" r="2.4"/><path d="M15.8 13.2c2.6.3 4.6 2.3 5.5 5.3"/></svg>
+        Teacher Management
+      </a>
+      <a href="admissions.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 9l10-5 10 5-10 5-10-5Z"/><path d="M6 11v5c0 1.5 2.5 3 6 3s6-1.5 6-3v-5"/><path d="M22 9v6"/></svg>
+        Admissions
+      </a>
+      <a href="academics.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        Academics
+      </a>
+      <a href="recordings.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4"/></svg>
+        Lesson Recordings
+      </a>
+      <a href="finance.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9h.01M18 15h.01"/></svg>
+        Finance
+      </a>
+      <a href="reports.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 21V10M10 21V3M16 21v-7M22 21H2"/></svg>
+        Reports & Analytics
+      </a>
+      <a href="password-retrieval.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1.2" fill="currentColor"/></svg>
+        Password Retrieval
+      </a>
+      <a href="communication.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
+        Messages
+      </a>
+      <a href="interviews.html" class="dash-nav-item active">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15" r="2.2"/></svg>
+        Scheduled Interviews
+      </a>
+      <a href="account.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+        My Account
+      </a>
+    </div>
+    <div class="dash-bottom-section">
+      <div class="dash-user-info">
+        <div class="dash-user-avatar" id="userAvatar">CA</div>
+        <div class="dash-user-details">
+          <p class="dash-user-name" id="userName">CKH Admin</p>
+          <p class="dash-user-role" id="userRole">Administrator</p>
+        </div>
+      </div>
+      <button class="dash-logout-btn" onclick="logout(event)">Sign Out</button>
+    </div>
+  </aside>
+
+  <main class="dash-main">
+    <div class="dash-topbar">
+      <div>
+        <h1>Scheduled interviews</h1>
+        <div class="who">Teacher applicants invited to an interview or demo</div>
+      </div>
+      <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
+    </div>
+
+    <div class="section-head">
+      <h2>Needs a decision</h2>
+    </div>
+    <p style="color:var(--ink-soft);font-size:13.5px;margin:-10px 0 16px;">The interview time has passed and the application is still marked as interview. Open it to approve or reject.</p>
+    <div class="iv-past-grid" id="pastGrid"></div>
+    <div id="pastEmpty" class="empty-state" style="display:none;">No interviews are waiting for a decision.</div>
+
+    <div class="section-head" style="margin-top:32px;">
+      <h2>Today</h2>
+    </div>
+    <div class="iv-grid" id="todayGrid"></div>
+    <div id="todayEmpty" class="empty-state" style="display:none;">No interviews scheduled for today.</div>
+
+    <div class="section-head" style="margin-top:32px;">
+      <h2>Upcoming</h2>
+    </div>
+    <div id="upcomingWrap"></div>
+    <div id="upcomingEmpty" class="empty-state" style="display:none;">No upcoming interviews.</div>
+  </main>
+</div>
+
+<script>
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('sidebarOverlay').classList.toggle('open');
+  }
+
+  async function logout(e) {
+    e.preventDefault();
+    await sb.auth.signOut();
+    window.location.href = '../index.html';
+  }
+
+  async function requireAdmin() {
+    const user = await getCurrentUser();
+    if (!user) { window.location.href = '../index.html'; return null; }
+    if (user.role !== 'admin') {
+      window.location.href = user.role === 'teacher' ? '../teacher/dashboard.html' : '../student/dashboard.html';
+      return null;
+    }
+    const nameParts = user.name.split(' ');
+    const initials = nameParts.length >= 2
+      ? nameParts[0][0].toUpperCase() + nameParts[1][0].toUpperCase()
+      : nameParts[0][0].toUpperCase();
+    document.getElementById('userAvatar').textContent = initials;
+    document.getElementById('userName').textContent = user.name;
+    document.getElementById('userRole').textContent = 'Administrator';
+    return user;
+  }
+
+  function fmtWhen(date) {
+    return new Date(date).toLocaleString('en-GB', {
+      weekday: 'short', day: 'numeric', month: 'short',
+      hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
+    });
+  }
+
+  function dayKey(date) {
+    const d = new Date(date);
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  }
+
+  function dayLabel(date) {
+    const d = new Date(date);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const target = new Date(d); target.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((target - today) / 86400000);
+    if (diffDays === 0) return 'Today';
+    if (diffDays === 1) return 'Tomorrow';
+    return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+
+  function countdownText(date, past) {
+    const diff = new Date(date).getTime() - Date.now();
+    const abs = Math.abs(diff);
+    const mins = Math.floor(abs / 60000);
+    const hours = Math.floor(abs / 3600000);
+    const days = Math.floor(abs / 86400000);
+    let span;
+    if (mins < 60) span = `${mins} min`;
+    else if (hours < 24) span = `${hours}h ${mins % 60}m`;
+    else span = `${days} day${days === 1 ? '' : 's'}${hours % 24 ? ` ${hours % 24}h` : ''}`;
+    return past ? `was ${span} ago` : (mins < 1 ? 'starting now' : `in ${span}`);
+  }
+
+  function interviewInstructions(app) {
+    const details = String(app.interviewDetails || '');
+    return details.split('\n').filter(line => !/^\s*meeting link\s*:/i.test(line)).join('\n').trim();
+  }
+
+  function meetingLinkFor(app) {
+    const link = getApplicationInterviewLink(app);
+    return link && /^https:\/\//i.test(link) ? link : null;
+  }
+
+  function icsStamp(date) {
+    return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  }
+
+  function icsText(value) {
+    return String(value || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+  }
+
+  function downloadIcs(app) {
+    const start = new Date(app.interviewAt);
+    const end = new Date(start.getTime() + 60 * 60000);
+    const link = meetingLinkFor(app) || '';
+    const lines = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//CKH International School//Interviews//EN',
+      'BEGIN:VEVENT',
+      `UID:${app.id}-${start.getTime()}@ckhinternationalschool.com`,
+      `DTSTAMP:${icsStamp(new Date())}`,
+      `DTSTART:${icsStamp(start)}`,
+      `DTEND:${icsStamp(end)}`,
+      `SUMMARY:${icsText(app.name || 'Teacher')} - interview (${icsText(app.id)})`,
+      `DESCRIPTION:${icsText(app.certCourseName)}${link ? '\\nJoin: ' + icsText(link) : ''}`,
+      link ? `LOCATION:${icsText(link)}` : '',
+      'END:VEVENT', 'END:VCALENDAR'
+    ].filter(Boolean);
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `interview-${app.id}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  function copyLink(link, btn) {
+    navigator.clipboard.writeText(link).then(() => {
+      const old = btn.textContent;
+      btn.textContent = 'Copied';
+      setTimeout(() => { btn.textContent = old; }, 1500);
+    }).catch(() => { window.prompt('Copy the meeting link:', link); });
+  }
+
+  function cardHtml(app, past) {
+    const link = meetingLinkFor(app);
+    const details = interviewInstructions(app);
+    const waDigits = normalizePhoneForWhatsApp(app.phone);
+    const waLink = waDigits ? `https://wa.me/${waDigits}` : null;
+    return `<div class="iv-card${past ? ' iv-past' : ''}">
+      <h3>${esc(app.name)}</h3>
+      <div class="iv-ref">${esc(app.id)}</div>
+      <div class="iv-row"><span class="k">Subjects</span><span>${esc(app.certCourseName || '-')}</span></div>
+      <div class="iv-row"><span class="k">When</span><span class="iv-when">${esc(fmtWhen(app.interviewAt))}</span></div>
+      <div class="iv-row"><span class="k">Phone</span><span>${waLink ? `<a href="${esc(waLink)}" target="_blank" rel="noopener">${esc(app.phone)}</a>` : esc(app.phone || '-')}</span></div>
+      <div class="iv-row"><span class="k">Email</span><span>${esc(app.email || '-')}</span></div>
+      <span class="iv-countdown">${esc(countdownText(app.interviewAt, past))}</span>
+      ${link ? `<div class="iv-meeting"><a class="btn btn-gold" href="${esc(link)}" target="_blank" rel="noopener">Join meeting</a>
+        <button type="button" class="btn btn-outline btn-sm" onclick="copyInterviewLink('${esc(link)}', this)">Copy link</button></div>` : ''}
+      ${details ? `<div class="iv-details">${esc(details)}</div>` : ''}
+      <div class="iv-actions">
+        <a class="btn btn-outline btn-sm" href="teachers.html?app=${encodeURIComponent(app.id)}">${past ? 'Open application' : 'Reschedule'}</a>
+        <button type="button" class="btn btn-outline btn-sm" onclick="downloadInterviewIcs('${esc(app.id)}')">Add to calendar</button>
+      </div>
+    </div>`;
+  }
+
+  // Keep a lookup so the calendar/copy buttons can find the application.
+  let interviewApps = [];
+  window.copyInterviewLink = function(link, btn) { copyLink(link, btn); };
+  window.downloadInterviewIcs = function(ref) {
+    const app = interviewApps.find(a => a.id === ref);
+    if (app) downloadIcs(app);
+  };
+
+  async function render() {
+    const apps = (await getTeacherApplications())
+      .filter(a => a.status === 'interview' && a.interviewAt)
+      .sort((a, b) => new Date(a.interviewAt) - new Date(b.interviewAt));
+    interviewApps = apps;
+    const now = Date.now();
+    const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
+    const startTomorrow = new Date(startToday.getTime() + 86400000);
+
+    const past = apps.filter(a => new Date(a.interviewAt).getTime() < now);
+    const today = apps.filter(a => { const t = new Date(a.interviewAt).getTime(); return t >= now && t < startTomorrow.getTime(); });
+    const upcoming = apps.filter(a => new Date(a.interviewAt).getTime() >= startTomorrow.getTime());
+
+    document.getElementById('pastGrid').innerHTML = past.map(a => cardHtml(a, true)).join('');
+    document.getElementById('pastEmpty').style.display = past.length ? 'none' : 'block';
+    document.getElementById('todayGrid').innerHTML = today.map(a => cardHtml(a, false)).join('');
+    document.getElementById('todayEmpty').style.display = today.length ? 'none' : 'block';
+
+    const groups = {};
+    upcoming.forEach(a => { const k = dayKey(a.interviewAt); (groups[k] = groups[k] || []).push(a); });
+    const wrap = document.getElementById('upcomingWrap');
+    wrap.innerHTML = Object.keys(groups).sort().map(k => {
+      const list = groups[k].sort((a, b) => new Date(a.interviewAt) - new Date(b.interviewAt));
+      return `<div class="iv-day">${esc(dayLabel(list[0].interviewAt))}</div><div class="iv-grid">${list.map(a => cardHtml(a, false)).join('')}</div>`;
+    }).join('');
+    document.getElementById('upcomingEmpty').style.display = upcoming.length ? 'none' : 'block';
+  }
+
+  window.onload = async function() {
+    const user = await requireAdmin();
+    if (!user) return;
+    await render();
+  };
+</script>
+
+</body>
+</html>

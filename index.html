@@ -1147,7 +1147,13 @@
       justify-content: center;
       gap: 18px;
       padding: 24px;
+      padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+      max-height: 100vh;
+      max-height: 100dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       text-align: center;
+      box-sizing: border-box;
     }
 
     .splash-crest {
@@ -1257,6 +1263,7 @@
       width: 100%;
       max-width: 960px;
       min-height: 520px;
+      margin: auto;
       border-radius: 22px;
       overflow: hidden;
       box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.5);
@@ -1381,6 +1388,16 @@
     }
   </style>
   <link rel="icon" type="image/png" href="ckh-nobg.png">
+
+  <!-- PWA: installable CKH App -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <script src="js/pwa.js" defer></script>
 </head>
 <body>
 
@@ -2262,6 +2279,7 @@
 
   function splashGoToPortal(role) {
     document.getElementById('splashPicker').style.display = 'none';
+    document.body.style.overflow = '';
     localStorage.setItem(VISITED_KEY, '1');
     selectPortal(role);
     document.getElementById('portal').scrollIntoView({ behavior: 'smooth' });
@@ -2269,6 +2287,7 @@
 
   function splashGoToLandingPage() {
     document.getElementById('splashPicker').style.display = 'none';
+    document.body.style.overflow = '';
     localStorage.setItem(VISITED_KEY, '1');
   }
 
@@ -2282,6 +2301,7 @@
       document.getElementById('splashLoader').style.display = 'none';
       if (isReturning) {
         document.getElementById('splashPicker').style.display = 'flex';
+        document.body.style.overflow = 'hidden';
       } else {
         localStorage.setItem(VISITED_KEY, '1');
       }

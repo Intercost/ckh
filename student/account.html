@@ -11,7 +11,18 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/password-strength.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
+
+  <!-- PWA: installable CKH App -->
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="../icons/icon-180.png">
+  <script src="../js/pwa.js" defer></script>
 </head>
 <body>
 
@@ -147,10 +158,32 @@
       </form>
     </div>
 
+    <div class="card" style="max-width:640px;">
+      <div class="section-head">
+        <h2>Change password</h2>
+      </div>
+      <form onsubmit="submitPasswordChange(event)">
+        <div class="field">
+          <label for="currentPass">Current password</label>
+          <input id="currentPass" type="password" required autocomplete="current-password">
+        </div>
+        <div class="field">
+          <label for="newPass">New password</label>
+          <input id="newPass" type="password" required autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label for="confirmPass">Confirm new password</label>
+          <input id="confirmPass" type="password" required autocomplete="new-password">
+        </div>
+        <button type="submit" class="btn btn-gold" id="passSubmitBtn">Update password</button>
+        <div id="passError" class="error-message"></div>
+        <div id="passSuccess" class="success-message" style="display:none;">Password updated.</div>
+      </form>
+    </div>
+
     <div class="card">
       <h2 style="font-family:'Fraunces',serif;color:var(--navy-900);margin:0 0 20px 0;">Actions</h2>
       <div style="display:flex;gap:12px;flex-wrap:wrap;">
-        <button class="btn btn-outline">Change Password</button>
         <button class="btn btn-outline" onclick="logout(event)">Logout</button>
       </div>
     </div>
@@ -209,8 +242,57 @@
     msg.textContent = '✓ Profile updated';
   }
 
+  let currentUser = null;
+
+  async function submitPasswordChange(e) {
+    e.preventDefault();
+    const current = document.getElementById('currentPass').value;
+    const next = document.getElementById('newPass').value;
+    const confirmPass = document.getElementById('confirmPass').value;
+    const errEl = document.getElementById('passError');
+    const okEl = document.getElementById('passSuccess');
+    const btn = document.getElementById('passSubmitBtn');
+    errEl.textContent = '';
+    okEl.style.display = 'none';
+
+    if (next !== confirmPass) {
+      errEl.textContent = 'New passwords do not match.';
+      return false;
+    }
+    if (next.length < 8) {
+      errEl.textContent = 'New password must be at least 8 characters.';
+      return false;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Updating...';
+
+    // Re-authenticate with the current password to confirm it's correct
+    // before changing it (Supabase Auth never stores/returns it in plain text).
+    const { error: reauthError } = await sb.auth.signInWithPassword({ email: currentUser.email, password: current });
+    if (reauthError) {
+      btn.disabled = false;
+      btn.textContent = 'Update password';
+      errEl.textContent = 'Current password is incorrect.';
+      return false;
+    }
+
+    const { error } = await sb.auth.updateUser({ password: next });
+    btn.disabled = false;
+    btn.textContent = 'Update password';
+    if (error) {
+      errEl.textContent = error.message || 'Could not update your password.';
+      return false;
+    }
+    okEl.style.display = 'block';
+    e.target.reset();
+    return false;
+  }
+
   window.onload = async function() {
+    attachPasswordStrength('newPass');
     const user = await getCurrentUser();
+    currentUser = user;
     if (!user) {
       window.location.href = '../index.html';
       return;

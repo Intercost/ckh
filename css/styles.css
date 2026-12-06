@@ -1316,6 +1316,7 @@ nav.links a:hover, nav.links a:focus-visible {
 .portal-notification-bell{position:relative;display:grid;place-items:center;width:42px;height:42px;padding:8px;border:1px solid var(--line);border-radius:50%;background:#fff;color:var(--navy-900);cursor:pointer}
 .portal-notification-bell svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .portal-notification-count{position:absolute;top:-3px;right:-4px;display:grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:20px;background:#c93636;color:#fff;font-size:10px;font-weight:800}
+.portal-notification-count[hidden]{display:none}
 .portal-notification-panel{position:absolute;z-index:2000;top:50px;right:0;width:min(360px,calc(100vw - 32px));max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:13px;background:#fff;box-shadow:0 14px 40px rgba(7,27,58,.2)}
 .portal-notification-panel[hidden]{display:none}
 .portal-notification-heading{padding:14px 16px;border-bottom:1px solid var(--line);font-weight:700;color:var(--navy-900)}
@@ -1326,3 +1327,7 @@ nav.links a:hover, nav.links a:focus-visible {
 .portal-notification-item span,.portal-notification-empty{margin-top:4px;color:var(--ink-soft);font-size:12px;line-height:1.45}
 .portal-notification-empty{padding:18px}
 @media(max-width:620px){.portal-notification-wrap{margin-right:7px}.portal-notification-bell{width:38px;height:38px}.portal-notification-panel{right:-48px}}
+
+/* Teacher vacancies button next to the notification bell + admin sidebar count badges */
+.portal-vacancy-link{margin-left:8px;text-decoration:none;flex-shrink:0}
+.dash-nav-item .nav-badge{margin-left:auto;min-width:20px;padding:0 6px;border-radius:999px;background:#d64545;color:#fff;font-size:11.5px;font-weight:700;line-height:20px;text-align:center;flex-shrink:0}

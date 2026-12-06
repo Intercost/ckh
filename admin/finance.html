@@ -23,7 +23,26 @@
     .fee-group-meta { font-size:12.5px; font-weight:400; color:var(--ink-soft); }
     .fee-group[open] > summary { border-bottom:1px solid #e3e7ee; }
     .fee-group .data-table { margin:0; }
+    .dash-main .section-head { margin-top:32px; }
+    .pack-warn { background:#fff4e0; border:1px solid #ecd9a8; color:#6d5310; border-radius:10px; padding:10px 12px; font-size:13px; margin:12px 0; }
+    .pack-second { display:flex; align-items:center; gap:8px; font-size:13px; margin:10px 0; }
+    #packToast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--navy-950,#071b3a); color:#fff; padding:12px 18px; border-radius:10px; font-size:13.5px; box-shadow:0 10px 30px rgba(0,0,0,.25); opacity:0; pointer-events:none; transition:opacity .2s; z-index:3000; max-width:90vw; }
+    #packToast.show { opacity:1; }
+    .pack-list { font-size:13px; }
+    .pack-list .pack-item { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:8px 0; border-bottom:1px solid #f0f2f6; }
+    .pack-list .pack-item:last-child { border-bottom:none; }
+    .pack-voided { color:#b3261e; font-weight:700; font-size:11.5px; }
   </style>
+
+  <!-- PWA: installable CKH App -->
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="../icons/icon-180.png">
+  <script src="../js/pwa.js" defer></script>
 </head>
 <body>
 
@@ -93,6 +112,10 @@
       <a href="communication.html" class="dash-nav-item">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
         Messages
+      </a>
+      <a href="interviews.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15" r="2.2"/></svg>
+        Scheduled Interviews
       </a>
       <a href="account.html" class="dash-nav-item">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
@@ -214,6 +237,41 @@
       </div>
       <div id="feeEmpty" class="empty-state" style="display:none;">No fee invoices recorded yet.</div>
     </div>
+
+    <!-- Confirm pack of 5 modal -->
+    <div class="modal-overlay" id="packModal">
+      <div class="modal-box">
+        <div class="modal-close"><button onclick="closePackModal()">✕</button></div>
+        <h2>Confirm pack of 5 lessons</h2>
+        <div id="packModalBody"></div>
+        <div id="packModalWarn"></div>
+        <label class="pack-second" id="packSecondWrap" style="display:none;">
+          <input type="checkbox" id="packSecondCheck">
+          Yes, this is a second pack
+        </label>
+        <div id="packModalError" class="error-message"></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
+          <button type="button" class="btn btn-outline" id="packCancelBtn" onclick="closePackModal()">Cancel</button>
+          <button type="button" class="btn btn-gold" id="packConfirmBtn" onclick="confirmPackPayment()">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Void pack modal -->
+    <div class="modal-overlay" id="voidModal">
+      <div class="modal-box">
+        <div class="modal-close"><button onclick="closeVoidModal()">✕</button></div>
+        <h2>Void this pack?</h2>
+        <div id="voidModalBody"></div>
+        <div id="voidModalError" class="error-message"></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
+          <button type="button" class="btn btn-outline" id="voidCancelBtn" onclick="closeVoidModal()">Cancel</button>
+          <button type="button" class="btn btn-gold" id="voidConfirmBtn" onclick="confirmVoidPack()">Void pack</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="packToast" role="status"></div>
 
     <!-- Invoice modal -->
     <div class="modal-overlay" id="invoiceModal">
@@ -550,6 +608,7 @@
       const [apps, payments, students, tuitionPackages, tuitionBalances, tuitionDemos] = await Promise.all([
         getAdmissionApplications(), getDB('semester_fee_payments'), getAllStudents(), getDB('tuition_lesson_packages'), getDB('tuition_semester_balance_payments'), getDB('tuition_demo_lessons')
       ]);
+      tuitionAllPacks = tuitionPackages || [];
       const demoUsed = new Set((tuitionDemos || []).map(d => d.studentId));
       const studentById = new Map(students.map(student => [student.id, student]));
       const balanceByStudent = {};
@@ -589,7 +648,7 @@
             ? typeKeys.map(t => `<div>${feeEsc(TUITION_SESSION_TYPES[t])}: <strong>${formatUsd(quote.types[t].packUsd)}</strong><span style="font-size:12px;color:var(--ink-soft);"> &middot; KES ${quote.types[t].packKes.toLocaleString()} for 5 lessons</span></div>`).join('')
             : feeEsc(quote.message || 'Tuition rates not set');
           const action = quote.hasFee && !quote.semesterEnded
-            ? `<select id="${selectId}" style="padding:6px 8px;border:1px solid #d8dde6;border-radius:8px;">${typeKeys.map(t => `<option value="${t}" ${t === lastType ? 'selected' : ''}>${feeEsc(TUITION_SESSION_TYPES[t])}</option>`).join('')}</select> <button class="btn btn-outline btn-sm" onclick="confirmTuitionPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', '${selectId}')">Confirm pack of 5</button>`
+            ? `<select id="${selectId}" style="padding:6px 8px;border:1px solid #d8dde6;border-radius:8px;">${typeKeys.map(t => `<option value="${t}" ${t === lastType ? 'selected' : ''}>${feeEsc(TUITION_SESSION_TYPES[t])}</option>`).join('')}</select> <button class="btn btn-outline btn-sm" onclick="confirmTuitionPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', '${selectId}')">Confirm pack of 5</button> <button class="btn btn-outline btn-sm" onclick="togglePacksRow('${feeEsc(app.studentId)}')">Packs (${tuitionAllPacks.filter(p => p.studentId === app.studentId && p.academicYearStart === year && p.semester === semester).length})</button>`
             : '<span>\u2014</span>';
           tr.innerHTML = `
             <td data-label="Student">${feeEsc(app.name)}</td>
@@ -614,17 +673,186 @@
               <button class="btn btn-outline btn-sm" ${!canMarkPaid ? 'disabled title="Set the fee first"' : ''} onclick="toggleSemesterPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', ${due}, ${paid ? 'true' : 'false'}, ${registrationDue > 0 && !paid ? 'true' : 'false'})">${paid ? 'Undo payment' : 'Mark paid'}</button>
             </td>`;
         }
+        if (tuition) {
+          tuitionContexts[app.studentId] = { name: app.name, lessonsRemaining, types: quote.types };
+        }
         rows.appendChild(tr);
+        if (tuition) rows.appendChild(buildPacksRow(app.studentId, year, semester));
       }
     }
 
-    async function confirmTuitionPayment(studentId, year, semester, selectId) {
+    function packUsedLessons(p) {
+      return Math.max(0, Number(p.lessonsPurchased || 5) - Number(p.lessonsRemaining || 0));
+    }
+
+    function buildPacksRow(studentId, year, semester) {
+      const packs = tuitionAllPacks
+        .filter(p => p.studentId === studentId && p.academicYearStart === year && p.semester === semester)
+        .slice()
+        .sort((a, b) => String(b.paidAt || b.createdAt || '').localeCompare(String(a.paidAt || a.createdAt || '')));
+      const items = packs.length ? packs.map(p => {
+        const when = new Date(p.paidAt || p.createdAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+        const typeLabel = TUITION_SESSION_TYPES[p.sessionType] || 'Session';
+        const total = Number(p.lessonsPurchased || 5);
+        const used = packUsedLessons(p);
+        const voided = p.status === 'void';
+        const usd = p.rateUsd ? (Number(p.rateUsd) * 5).toFixed(2) : (Number(p.amount || 0) / 129).toFixed(2);
+        const voidBtn = !voided && used === 0
+          ? ` <button class="btn btn-outline btn-sm" onclick="openVoidModal('${feeEsc(p.id)}')">Void pack</button>` : '';
+        return `<div class="pack-item">
+          <span>${feeEsc(when)}</span>
+          <span>${feeEsc(typeLabel)}</span>
+          <span>KES ${Number(p.amount || 0).toLocaleString()} &middot; USD ${usd}</span>
+          <span>${used}/${total} lessons used &middot; ${Number(p.lessonsRemaining || 0)} left</span>
+          ${voided ? '<span class="pack-voided">VOIDED</span>' : ''}
+          ${voidBtn}
+        </div>`;
+      }).join('') : '<div class="pack-item" style="color:var(--ink-soft);">No packs recorded for this semester.</div>';
+      const tr = document.createElement('tr');
+      tr.id = `packsRow_${studentId}`;
+      tr.style.display = 'none';
+      tr.innerHTML = `<td colspan="5"><div class="pack-list">${items}</div></td>`;
+      return tr;
+    }
+
+    function togglePacksRow(studentId) {
+      const row = document.getElementById(`packsRow_${studentId}`);
+      if (row) row.style.display = row.style.display === 'none' ? '' : 'none';
+    }
+
+    let tuitionAllPacks = [];
+    const tuitionContexts = {};
+    let packPending = null;
+    let packBusy = false;
+    let voidPendingId = null;
+    let voidBusy = false;
+
+    function showToast(message) {
+      const toast = document.getElementById('packToast');
+      toast.textContent = message;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 4000);
+    }
+
+    function openPackModal(studentId, year, semester, selectId) {
+      const ctx = tuitionContexts[studentId];
+      if (!ctx) return;
       const type = document.getElementById(selectId).value;
-      const label = type === 'one_on_one' ? 'one-on-one' : 'small group';
-      if (!confirm(`Confirm payment for a pack of five ${label} tuition lessons?`)) return;
-      const result = await addTuitionLessonPackage(studentId, year, semester, type);
-      if (!result.success) { alert('Could not record tuition payment: ' + result.message); return; }
+      const price = ctx.types && ctx.types[type];
+      if (!price) { alert('Tuition rates are not set for this student.'); return; }
+      const typeLabel = TUITION_SESSION_TYPES[type] || type;
+      const recent = tuitionAllPacks
+        .filter(p => p.studentId === studentId && p.academicYearStart === year && p.semester === semester && p.status === 'paid')
+        .map(p => new Date(p.paidAt || p.createdAt || 0).getTime())
+        .filter(t => t && Date.now() - t < 10 * 60000)
+        .sort((a, b) => b - a)[0];
+      packPending = { studentId, year, semester, type, name: ctx.name, lessonsRemaining: ctx.lessonsRemaining, recentAt: recent || null };
+
+      document.getElementById('packModalBody').innerHTML = `
+        <p style="margin:0 0 8px;"><strong>Student:</strong> ${feeEsc(ctx.name)}</p>
+        <p style="margin:0 0 8px;"><strong>Session type:</strong> ${feeEsc(typeLabel)}</p>
+        <p style="margin:0 0 8px;"><strong>Price:</strong> USD ${Number(price.packUsd).toFixed(2)} &middot; KES ${Number(price.packKes).toLocaleString()} for 5 lessons</p>
+        <p style="margin:0;">Adds 5 lessons. ${feeEsc(ctx.name)} will have ${Number(ctx.lessonsRemaining || 0) + 5} lessons available.</p>`;
+
+      const warn = document.getElementById('packModalWarn');
+      const secondWrap = document.getElementById('packSecondWrap');
+      const secondCheck = document.getElementById('packSecondCheck');
+      if (recent) {
+        const minsAgo = Math.max(1, Math.round((Date.now() - recent) / 60000));
+        warn.innerHTML = `<div class="pack-warn">A pack was already confirmed for this student ${minsAgo} minute${minsAgo === 1 ? '' : 's'} ago. Check you are not adding a duplicate.</div>`;
+        secondWrap.style.display = 'flex';
+        secondCheck.checked = false;
+      } else {
+        warn.innerHTML = '';
+        secondWrap.style.display = 'none';
+      }
+      document.getElementById('packModalError').textContent = '';
+      document.getElementById('packModal').classList.add('open');
+    }
+
+    function closePackModal() {
+      if (packBusy) return;
+      document.getElementById('packModal').classList.remove('open');
+      packPending = null;
+    }
+
+    async function confirmPackPayment() {
+      if (!packPending || packBusy) return;
+      if (packPending.recentAt && !document.getElementById('packSecondCheck').checked) {
+        document.getElementById('packModalError').textContent = 'Tick "Yes, this is a second pack" to continue.';
+        return;
+      }
+      packBusy = true;
+      const confirmBtn = document.getElementById('packConfirmBtn');
+      const cancelBtn = document.getElementById('packCancelBtn');
+      confirmBtn.disabled = true;
+      cancelBtn.disabled = true;
+      confirmBtn.textContent = 'Saving...';
+      document.getElementById('packModalError').textContent = '';
+      const result = await addTuitionLessonPackage(packPending.studentId, packPending.year, packPending.semester, packPending.type);
+      packBusy = false;
+      confirmBtn.disabled = false;
+      cancelBtn.disabled = false;
+      confirmBtn.textContent = 'Confirm';
+      if (!result.success) {
+        document.getElementById('packModalError').textContent = 'Could not record tuition payment: ' + result.message;
+        return;
+      }
+      const remaining = result.package && result.package.lessonsRemaining != null
+        ? Number(result.package.lessonsRemaining)
+        : Number(packPending.lessonsRemaining || 0) + 5;
+      const packName = packPending.name;
+      document.getElementById('packModal').classList.remove('open');
+      packPending = null;
+      showToast(`Pack of 5 confirmed - ${packName} now has ${remaining} lessons`);
       await Promise.all([renderSemesterPayments(), renderFinance()]);
+    }
+
+    function openVoidModal(packageId) {
+      const pack = tuitionAllPacks.find(p => p.id === packageId);
+      if (!pack) return;
+      voidPendingId = packageId;
+      const when = new Date(pack.paidAt || pack.createdAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      const typeLabel = TUITION_SESSION_TYPES[pack.sessionType] || 'Session';
+      document.getElementById('voidModalBody').innerHTML = `
+        <p style="margin:0 0 8px;">Void the pack paid on <strong>${feeEsc(when)}</strong> (${feeEsc(typeLabel)}, KES ${Number(pack.amount || 0).toLocaleString()})?</p>
+        <p style="margin:0;color:var(--ink-soft);font-size:13px;">The student's lesson balance will drop by the unused lessons. This cannot be undone.</p>`;
+      document.getElementById('voidModalError').textContent = '';
+      document.getElementById('voidModal').classList.add('open');
+    }
+
+    function closeVoidModal() {
+      if (voidBusy) return;
+      document.getElementById('voidModal').classList.remove('open');
+      voidPendingId = null;
+    }
+
+    async function confirmVoidPack() {
+      if (!voidPendingId || voidBusy) return;
+      voidBusy = true;
+      const confirmBtn = document.getElementById('voidConfirmBtn');
+      const cancelBtn = document.getElementById('voidCancelBtn');
+      confirmBtn.disabled = true;
+      cancelBtn.disabled = true;
+      confirmBtn.textContent = 'Voiding...';
+      document.getElementById('voidModalError').textContent = '';
+      const result = await voidTuitionLessonPackage(voidPendingId);
+      voidBusy = false;
+      confirmBtn.disabled = false;
+      cancelBtn.disabled = false;
+      confirmBtn.textContent = 'Void pack';
+      if (!result.success) {
+        document.getElementById('voidModalError').textContent = result.message || 'Could not void the pack.';
+        return;
+      }
+      document.getElementById('voidModal').classList.remove('open');
+      voidPendingId = null;
+      showToast('Pack voided');
+      await Promise.all([renderSemesterPayments(), renderFinance()]);
+    }
+
+    async function confirmTuitionPayment(studentId, year, semester, selectId) {
+      openPackModal(studentId, year, semester, selectId);
     }
 
     async function toggleSemesterPayment(studentId, year, semester, amount, paid, includesRegistrationFee) {

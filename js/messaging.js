@@ -35,7 +35,7 @@
 .msg-item:last-child{border-bottom:0;}
 .msg-item.unread{background:var(--gold-100,#f3e6c4);margin:0 -20px;padding:14px 20px;}
 .msg-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline;}
-.msg-who{font-weight:700;color:var(--navy-900,#0a274f);}
+.msg-who{font-weight:700;color:var(--navy-900,#0a274f);display:inline-flex;align-items:center;gap:8px;}
 .msg-meta{font-size:12.5px;color:var(--ink-soft,#4a5674);}
 .msg-tag{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:#eef1f6;color:var(--navy-900,#0a274f);margin-left:6px;}
 .msg-body{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.5;}
@@ -52,6 +52,15 @@
 .msg-ok{color:#176b3a;font-size:13.5px;margin-top:10px;}
 .msg-err{color:#b3261e;font-size:13.5px;margin-top:10px;}
 .nav-badge{margin-left:auto;min-width:20px;padding:0 6px;border-radius:999px;background:#d64545;color:#fff;font-size:11.5px;font-weight:700;line-height:20px;text-align:center;flex-shrink:0;}
+.msg-search{position:relative;margin-bottom:14px;}
+.msg-search input{width:100%;max-width:560px;padding:10px 38px 10px 12px;border:1px solid var(--line,#d9dee7);border-radius:10px;font:inherit;box-sizing:border-box;background:#fff;color:var(--ink,#14213d);}
+.msg-search .msg-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:var(--ink-soft,#4a5674);font-size:18px;line-height:1;cursor:pointer;padding:6px 8px;}
+.msg-search .msg-clear:hover{color:var(--ink,#14213d);}
+.msg-section{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft,#4a5674);margin:4px 0 8px;}
+.msg-person{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line,#d9dee7);}
+.msg-person .msg-who{flex:1;min-width:0;}
+.msg-person .msg-detail{font-size:12.5px;color:var(--ink-soft,#4a5674);}
+.msg-person mark,.msg-body mark{background:#ffe9a8;padding:0 1px;border-radius:2px;}
 `;
 
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -112,11 +121,76 @@
     injectCss();
     const role = (opts && opts.role) || 'student';
     const modes = MODES[role] || MODES.student;
-    const st = { tab: 'inbox', inbox: [], sent: [], contacts: [], classes: [], unread: 0, mode: modes[0][0], prefill: null, timer: null };
+    const st = { tab: 'inbox', inbox: [], sent: [], sentLoaded: false, contacts: [], classes: [], unread: 0, mode: modes[0][0], prefill: null, timer: null, query: '', searchTimer: null };
 
-    el.innerHTML = `<div class="msg-tabs" id="msgTabs"></div><div id="msgPane"></div>`;
+    el.innerHTML = `<div class="msg-search"><input id="msgSearch" type="search" placeholder="Search people and messages" autocomplete="off" aria-label="Search people and messages"><button type="button" class="msg-clear" id="msgClear" aria-label="Clear search" hidden>&times;</button></div><div class="msg-tabs" id="msgTabs"></div><div id="msgPane"></div>`;
+    const searchEl = el.querySelector('#msgSearch');
+    const clearEl = el.querySelector('#msgClear');
     const tabsEl = el.querySelector('#msgTabs');
     const pane = el.querySelector('#msgPane');
+
+    // Escape first, then wrap matches - the raw query is never injected.
+    function highlight(text, q) {
+      const s = String(text == null ? '' : text);
+      const lq = q.toLowerCase();
+      const idx = s.toLowerCase().indexOf(lq);
+      if (idx < 0) return esc(s);
+      return esc(s.slice(0, idx)) + '<mark>' + esc(s.slice(idx, idx + q.length)) + '</mark>' + highlight(s.slice(idx + q.length), q);
+    }
+
+    function matches(text, q) {
+      return String(text == null ? '' : text).toLowerCase().includes(q.toLowerCase());
+    }
+
+    async function drawSearch() {
+      const q = st.query.trim();
+      clearEl.hidden = !q;
+      if (!q) { show(st.tab); return; }
+      const people = st.contacts.filter(c => matches(c.name, q) || matches(c.detail, q));
+      const inboxHits = st.inbox.filter(m => matches(m.sender_name, q) || matches(m.body, q));
+      if (!st.sentLoaded) {
+        try { st.sent = (await rpc('my_sent', { p_limit: 150 })) || []; st.sentLoaded = true; } catch (e) { console.error('sent:', e.message); }
+      }
+      const sentHits = (st.sent || []).filter(m => matches(m.recipient_names, q) || matches(m.body, q) || matches(m.course_name, q));
+      let html = '';
+      if (people.length) {
+        html += `<div class="msg-section">People</div><div class="msg-card">${people.map(c => `
+          <div class="msg-person">
+            <span class="msg-who">${typeof avatarCircleHtml === 'function' ? avatarCircleHtml(c.id) : ''}${esc(c.name)}<span class="msg-tag">${esc(ROLE_LABEL[c.role] || c.role)}</span></span>
+            <span class="msg-detail">${esc(c.detail || '')}</span>
+            <button type="button" class="btn btn-outline btn-sm" data-msg-person="${esc(c.id)}">Message</button>
+          </div>`).join('')}</div>`;
+      }
+      const msgHits = [
+        ...inboxHits.map(m => ({ who: m.sender_name, tag: 'Received', when: m.created_at, body: m.body })),
+        ...sentHits.map(m => ({ who: 'To: ' + (m.recipient_names || m.course_name || 'Broadcast'), tag: 'Sent', when: m.created_at, body: m.body }))
+      ];
+      if (msgHits.length) {
+        html += `<div class="msg-section" style="margin-top:18px;">Messages</div><div class="msg-card">${msgHits.map(m => `
+          <div class="msg-item">
+            <div class="msg-head"><div><span class="msg-who">${highlight(m.who, q)}</span><span class="msg-tag">${esc(m.tag)}</span></div><div class="msg-meta">${esc(when(m.when))}</div></div>
+            <p class="msg-body">${highlight(m.body, q)}</p>
+          </div>`).join('')}</div>`;
+      }
+      if (!html) html = `<div class="msg-card"><p class="msg-empty">No people or messages match &lsquo;${esc(q)}&rsquo;</p></div>`;
+      pane.innerHTML = html;
+      pane.querySelectorAll('[data-msg-person]').forEach(b => b.addEventListener('click', () => {
+        st.mode = 'direct'; st.prefill = b.dataset.msgPerson; st.query = ''; searchEl.value = ''; clearEl.hidden = true; show('compose');
+      }));
+      if (typeof hydratePeerAvatars === 'function') hydratePeerAvatars(pane).catch(e => console.error('avatars:', e.message));
+    }
+
+    searchEl.addEventListener('input', () => {
+      st.query = searchEl.value;
+      clearTimeout(st.searchTimer);
+      st.searchTimer = setTimeout(drawSearch, 150);
+    });
+    searchEl.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); searchEl.value = ''; st.query = ''; clearTimeout(st.searchTimer); drawSearch(); }
+    });
+    clearEl.addEventListener('click', () => {
+      searchEl.value = ''; st.query = ''; clearTimeout(st.searchTimer); searchEl.focus(); drawSearch();
+    });
 
     function drawTabs() {
       const defs = [['inbox', 'Inbox'], ['compose', 'New message'], ['sent', 'Sent']];
@@ -143,13 +217,15 @@
       const reachable = new Set(st.contacts.map(c => c.id));
       pane.innerHTML = `<div class="msg-card">${st.inbox.map(m => `
         <div class="msg-item${m.read_at ? '' : ' unread'}">
-          <div class="msg-head"><div><span class="msg-who">${esc(m.sender_name)}</span><span class="msg-tag">${esc(ROLE_LABEL[m.sender_role] || m.sender_role)}</span><span class="msg-tag">${esc(scopeLabel(m))}</span></div><div class="msg-meta">${esc(when(m.created_at))}</div></div>
+          <div class="msg-head"><div><span class="msg-who">${typeof avatarCircleHtml === 'function' ? avatarCircleHtml(m.sender_id) : ''}${esc(m.sender_name)}</span><span class="msg-tag">${esc(ROLE_LABEL[m.sender_role] || m.sender_role)}</span><span class="msg-tag">${esc(scopeLabel(m))}</span></div><div class="msg-meta">${esc(when(m.created_at))}</div></div>
           <p class="msg-body">${esc(m.body)}</p>
           ${reachable.has(m.sender_id) ? `<div class="msg-actions"><button type="button" class="btn btn-outline btn-sm" data-reply="${esc(m.sender_id)}">Reply</button></div>` : ''}
         </div>`).join('')}</div>`;
       pane.querySelectorAll('[data-reply]').forEach(b => b.addEventListener('click', () => {
         st.mode = 'direct'; st.prefill = b.dataset.reply; show('compose');
       }));
+      // Show each sender's photo where the viewer is allowed to see it (needs db.js on the page).
+      if (typeof hydratePeerAvatars === 'function') hydratePeerAvatars(pane).catch(e => console.error('avatars:', e.message));
     }
 
     async function markVisibleRead() {
@@ -159,7 +235,7 @@
     }
 
     async function drawSent() {
-      try { st.sent = (await rpc('my_sent', { p_limit: 150 })) || []; } catch (e) { console.error('sent:', e.message); }
+      try { st.sent = (await rpc('my_sent', { p_limit: 150 })) || []; st.sentLoaded = true; } catch (e) { console.error('sent:', e.message); }
       if (!st.sent.length) { pane.innerHTML = `<div class="msg-card"><p class="msg-empty">You have not sent any messages yet.</p></div>`; return; }
       const audienceText = a => ({ students: 'students', parents: 'parents', both: 'students and parents', teachers: 'teachers', everyone: 'everyone' }[a] || '');
       pane.innerHTML = `<div class="msg-card">${st.sent.map(m => {
@@ -188,9 +264,8 @@
 
       let target = '';
       if (st.mode === 'direct') {
-        const many = st.contacts.length > 12;
         target = st.contacts.length
-          ? `${many ? `<div class="msg-field"><label for="msgFind">Find a person</label><input id="msgFind" placeholder="Type a name"></div>` : ''}
+          ? `<div class="msg-field"><label for="msgFind">Find a person</label><input id="msgFind" placeholder="Type a name"></div>
              <div class="msg-field"><label for="msgTo">To</label><select id="msgTo">${contactOptions('')}</select></div>`
           : `<p class="msg-note">There is nobody you can message yet. People appear here once they are linked to you through a class.</p>`;
       } else if (st.mode === 'class') {
@@ -251,6 +326,7 @@
     async function show(tab) {
       st.tab = tab;
       drawTabs();
+      if (st.query.trim()) { drawSearch(); return; }
       if (tab === 'inbox') {
         await loadInbox();
         drawInbox();
@@ -275,7 +351,10 @@
       if (document.hidden || st.tab !== 'inbox') return;
       const before = st.inbox.length;
       await loadInbox();
-      if (st.inbox.length !== before) { drawInbox(); drawTabs(); await markVisibleRead(); st.unread = 0; drawTabs(); }
+      if (st.inbox.length !== before) {
+        if (st.query.trim()) { drawSearch(); drawTabs(); }
+        else { drawInbox(); drawTabs(); await markVisibleRead(); st.unread = 0; drawTabs(); }
+      }
     }, REFRESH_MS);
   }
 

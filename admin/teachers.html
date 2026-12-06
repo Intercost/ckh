@@ -86,6 +86,16 @@
           .t-dl dd { text-align: right; }
         }
     </style>
+
+  <!-- PWA: installable CKH App -->
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="../icons/icon-180.png">
+  <script src="../js/pwa.js" defer></script>
 </head>
 <body>
 
@@ -155,6 +165,10 @@
       <a href="communication.html" class="dash-nav-item">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
         Messages
+      </a>
+      <a href="interviews.html" class="dash-nav-item">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15" r="2.2"/></svg>
+        Scheduled Interviews
       </a>
       <a href="account.html" class="dash-nav-item">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
@@ -241,13 +255,6 @@
             <label for="certCourseCurriculum">Curriculum</label>
             <select id="certCourseCurriculum" required>
               <option value="">Select...</option>
-              <option value="Cambridge International">Cambridge International</option>
-              <option value="Pearson Edexcel">Pearson Edexcel</option>
-              <option value="International Baccalaureate">International Baccalaureate (IB)</option>
-              <option value="Common Core State Standards (USA)">Common Core State Standards (USA)</option>
-              <option value="American Curriculum">American Curriculum</option>
-              <option value="SAT Preparation">SAT Preparation</option>
-              <option value="Competency-Based Education">Competency-Based Education (CBE)</option>
             </select>
           </div>
           <div class="field">
@@ -324,8 +331,15 @@
             <input id="jobInviteDateTime" type="datetime-local">
           </div>
           <div class="field">
-            <label for="jobInviteDetails">Venue, meeting link or instructions (optional)</label>
-            <input id="jobInviteDetails" type="text" placeholder="e.g. Zoho Meeting link, or school office">
+            <label for="jobInviteLink">Meeting link</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="jobInviteLink" type="url" placeholder="https://meet.jit.si/..." style="flex:1;min-width:0;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="generateJobInviteLink()">Generate link</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="jobInviteDetails">Other instructions / venue (optional)</label>
+            <input id="jobInviteDetails" type="text" placeholder="e.g. School office, Room 4">
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
             <button class="btn btn-gold btn-sm" id="jobInviteConfirmBtn" onclick="confirmJobInvite()">OK, send invitation email</button>
@@ -923,23 +937,42 @@
     applyState();
   }
 
+  // Canonical curriculum labels as stored on cert_courses rows. Anything else
+  // found in the table (or on the course being edited) is added as an extra
+  // option so an existing value is never silently blanked.
+  const CERT_CURRICULUM_CANONICAL = ['Cambridge', 'Pearson Edexcel', 'IB', 'American', 'Competency-Based Education'];
+
+  function populateCertCurriculumOptions(courses, selectedValue) {
+    const select = document.getElementById('certCourseCurriculum');
+    const values = new Set(CERT_CURRICULUM_CANONICAL);
+    (courses || []).forEach(c => { if (c.curriculum) values.add(c.curriculum); });
+    if (selectedValue) values.add(selectedValue);
+    const ordered = CERT_CURRICULUM_CANONICAL.filter(v => values.has(v));
+    values.forEach(v => { if (!ordered.includes(v)) ordered.push(v); });
+    select.innerHTML = '<option value="">Select...</option>' +
+      ordered.map(v => `<option value="${escapeAttr(v)}">${escapeAttr(v)}</option>`).join('');
+    select.value = ordered.includes(selectedValue) ? selectedValue : '';
+  }
+
   async function openCertCourseModal(courseId) {
     const form = document.querySelector('#certCourseModal form');
     form.reset();
     document.getElementById('certCourseEditId').value = '';
 
+    const courses = await getCertCourses();
+    let course = null;
     if (courseId) {
-      const course = (await getCertCourses()).find(c => c.id === courseId);
+      course = courses.find(c => c.id === courseId);
       if (course) {
         document.getElementById('certCourseModalTitle').textContent = 'Edit certificate course';
         document.getElementById('certCourseEditId').value = course.id;
         document.getElementById('certCourseName').value = course.name || '';
-        document.getElementById('certCourseCurriculum').value = course.curriculum || '';
         document.getElementById('certCourseStatus').value = course.status || 'open';
       }
     } else {
       document.getElementById('certCourseModalTitle').textContent = 'Add a certificate course';
     }
+    populateCertCurriculumOptions(courses, course ? course.curriculum : '');
 
     document.getElementById('certCourseModal').classList.add('open');
   }
@@ -1050,9 +1083,15 @@
     const interviewWrap = document.getElementById('jobModalInterviewWrap');
     if (application.interviewAt) {
       interviewWrap.style.display = 'block';
-      document.getElementById('jobModalInterview').textContent =
-        new Date(application.interviewAt).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) +
-        (application.interviewDetails ? ' - ' + application.interviewDetails : '');
+      const interviewLink = getApplicationInterviewLink(application);
+      const detailText = (application.interviewDetails || '')
+        .replace(/Meeting link:\s*https?:\/\/\S+/gi, '').trim();
+      const whenText = new Date(application.interviewAt).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+      document.getElementById('jobModalInterview').innerHTML =
+        escapeHtml(whenText + (detailText ? ' - ' + detailText : '')) +
+        (interviewLink && /^https?:\/\//i.test(interviewLink)
+          ? `<br><a href="${escapeAttr(interviewLink)}" target="_blank" rel="noopener">Join the online meeting</a>`
+          : '');
     } else {
       interviewWrap.style.display = 'none';
     }
@@ -1143,15 +1182,40 @@
     document.getElementById('docViewerImg').src = '';
   }
 
-  function showJobInvitePanel() {
+  async function showJobInvitePanel() {
     document.getElementById('jobInvitePanel').style.display = 'block';
     document.getElementById('jobInviteDateTime').focus();
+    // Rescheduling: reuse the stored meeting link and instructions as defaults.
+    const application = (await getTeacherApplications()).find(a => a.id === activeJobApplicationId);
+    if (application && application.status === 'interview') {
+      const link = getApplicationInterviewLink(application);
+      if (link) document.getElementById('jobInviteLink').value = link;
+      if (application.interviewDetails) {
+        document.getElementById('jobInviteDetails').value = application.interviewDetails
+          .replace(/Meeting link:\s*https?:\/\/\S+/gi, '').trim();
+      }
+    }
   }
 
   function hideJobInvitePanel() {
     document.getElementById('jobInvitePanel').style.display = 'none';
     document.getElementById('jobInviteDateTime').value = '';
+    document.getElementById('jobInviteLink').value = '';
     document.getElementById('jobInviteDetails').value = '';
+  }
+
+  function generateJobInviteLink() {
+    document.getElementById('jobInviteLink').value = generateMeetingLink(activeJobApplicationId || 'interview');
+  }
+
+  // Once the admin picks a valid future interview time, fill the meeting link
+  // automatically - but never overwrite a link they typed or pasted themselves.
+  function onJobInviteDateTimeChange() {
+    const when = document.getElementById('jobInviteDateTime').value;
+    const linkEl = document.getElementById('jobInviteLink');
+    if (!linkEl.value && when && new Date(when).getTime() > Date.now()) {
+      linkEl.value = generateMeetingLink(activeJobApplicationId || 'interview');
+    }
   }
 
   // Admin picks the interview time, presses OK: application moves to "Interview & Demo"
@@ -1160,9 +1224,12 @@
     const applicationId = activeJobApplicationId;
     if (!applicationId) return;
     const when = document.getElementById('jobInviteDateTime').value;
+    const meetingLink = document.getElementById('jobInviteLink').value.trim();
     const details = document.getElementById('jobInviteDetails').value.trim();
     if (!when) { alert('Pick the interview date and time first.'); return; }
     if (new Date(when).getTime() < Date.now()) { alert('The interview time must be in the future.'); return; }
+    if (!meetingLink && !details) { alert('Add a meeting link or venue/instructions so the applicant knows where to go.'); return; }
+    if (meetingLink && !/^https:\/\//i.test(meetingLink)) { alert('The meeting link must start with https:// (e.g. a Jitsi, Zoom or Google Meet link).'); return; }
 
     const btn = document.getElementById('jobInviteConfirmBtn');
     btn.disabled = true;
@@ -1170,14 +1237,15 @@
     try {
       const application = (await getTeacherApplications()).find(a => a.id === applicationId);
       if (!application) { alert('Application not found.'); return; }
-      const result = await inviteTeacherApplicationToInterview(applicationId, when, details);
+      const result = await inviteTeacherApplicationToInterview(applicationId, when, details, meetingLink);
       if (!result.success) { alert(result.message || 'Could not save the interview.'); return; }
       const mail = await sendInterviewInviteEmail({
         toName: application.name,
         toEmail: application.email,
         refNumber: application.id,
         interviewAt: when,
-        details
+        details,
+        meetingLink
       });
       closeJobApplicationModal();
       await renderJobApplications();
@@ -1236,7 +1304,11 @@
     currentUser = await requireAdmin();
     if (!currentUser) return;
     setupTeacherTable();
+    document.getElementById('jobInviteDateTime').addEventListener('change', onJobInviteDateTimeChange);
     await Promise.all([renderTeachers(), renderCertCourses(), renderJobApplications()]);
+    // Deep link from admin/interviews.html: ?app=<reference> opens that application.
+    const appParam = new URLSearchParams(window.location.search).get('app');
+    if (appParam) openJobApplicationModal(appParam);
   };
 
 </script>

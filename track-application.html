@@ -65,6 +65,16 @@
         .ref-line { font-size: 13px; color: var(--ink-soft); margin: -4px 0 18px; }
         @media (max-width: 600px) { .card { padding: 22px; } .header h1 { font-size: 19px; } }
     </style>
+
+  <!-- PWA: installable CKH App -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <script src="js/pwa.js" defer></script>
 </head>
 <body>
 
@@ -101,6 +111,7 @@
                 <div class="interview-box" id="interviewBox" style="display:none;">
                     <strong id="interviewWhen"></strong>
                     <span id="interviewDetails"></span>
+                    <a id="interviewLink" href="#" target="_blank" rel="noopener" style="display:none;margin-top:6px;">Join the online meeting</a>
                 </div>
             </div>
             <ol class="steps" id="stepsList"></ol>
@@ -181,8 +192,18 @@
             const box = document.getElementById('interviewBox');
             if (app.status === 'interview' && app.interviewAt) {
                 box.style.display = 'block';
+                const link = getApplicationInterviewLink(app);
                 document.getElementById('interviewWhen').textContent = formatWhen(app.interviewAt);
-                document.getElementById('interviewDetails').textContent = app.interviewDetails || '';
+                document.getElementById('interviewDetails').textContent = (app.interviewDetails || '')
+                    .replace(/Meeting link:\s*https?:\/\/\S+/gi, '').trim();
+                const linkEl = document.getElementById('interviewLink');
+                if (link && /^https?:\/\//i.test(link)) {
+                    linkEl.href = link;
+                    linkEl.style.display = 'inline-block';
+                } else {
+                    linkEl.style.display = 'none';
+                    linkEl.removeAttribute('href');
+                }
             } else {
                 box.style.display = 'none';
             }

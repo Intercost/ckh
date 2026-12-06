@@ -228,6 +228,8 @@ async function getCurrentUser() {
   if (document.querySelector('.dash-topbar')) {
     setTimeout(() => initPortalNotificationBell(user), 0);
   }
+  if (user.role === 'teacher') setTimeout(() => initVacancyBadge(user), 0);
+  if (user.role === 'admin') setTimeout(() => initAdminInterviewBadge(user), 0);
   return user;
 }
 
@@ -248,11 +250,22 @@ async function getPortalNotificationItems(user) {
     const approvedIds = new Set(admissions.filter(app => app.status === 'approved' && app.studentId && String(app.learningType || '').toLowerCase() === 'full-time').map(app => app.studentId));
     const missing = students.filter(student => approvedIds.has(student.id) && !assigned.has(student.id)).length;
     if (missing) add(`students-no-teacher-${missing}`, `${missing} approved student${missing === 1 ? '' : 's'} have no teacher-linked class`, 'Open Academics and assign their classes.', 'academics.html');
+    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+    const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
+    const interviewsToday = jobs.filter(item => item.status === 'interview' && item.interviewAt && new Date(item.interviewAt) >= todayStart && new Date(item.interviewAt) <= todayEnd).length;
+    if (interviewsToday) add(`interviews-today-${interviewsToday}`, `${interviewsToday} interview${interviewsToday === 1 ? '' : 's'} today`, 'Open Scheduled Interviews.', 'interviews.html');
   } else if (user.role === 'teacher') {
     const [courses, submissions] = await Promise.all([getDB(DB_KEYS.COURSES), getDB(DB_KEYS.SUBMISSIONS)]);
     const names = new Set(getTeacherCourses(courses, user).map(course => course.name));
     const pending = submissions.filter(item => names.has(item.course) && item.status === 'pending').length;
     if (pending) add(`submissions-pending-${pending}`, `${pending} student submission${pending === 1 ? '' : 's'} need review`, 'Review and give feedback.', 'assignments.html');
+    try {
+      const { data: vacancyCountData, error: vacancyCountError } = await sb.rpc('my_vacancy_count');
+      if (!vacancyCountError) {
+        const vacancyCount = Number(vacancyCountData) || 0;
+        if (vacancyCount) add(`vacancies-open-${vacancyCount}`, `${vacancyCount} open teaching vacancy${vacancyCount === 1 ? '' : 'ies'}`, 'Review and apply for open vacancies.', 'vacancies.html');
+      }
+    } catch (_) { /* migration_32 not run yet */ }
   } else if (user.role === 'student') {
     const access = await getMyAdmissionAccess(user);
     if (access.approved && !access.unlocked) {
@@ -306,6 +319,111 @@ async function initPortalNotificationBell(user) {
   document.addEventListener('click', event => { if (!wrap.contains(event.target)) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); } });
   await render(false);
   setInterval(() => render(false), 60000);
+}
+
+// ---------------------------------------------------------------------
+// Teacher "Job vacancies" badge - a round briefcase button next to the
+// notification bell on teacher portal pages, with a red count of open
+// vacancies the teacher could still apply for (my_vacancy_count()).
+// ---------------------------------------------------------------------
+let vacancyBadgeTimer = null;
+
+async function refreshVacancyBadge() {
+  const btn = document.querySelector('.portal-vacancy-link');
+  if (!btn) return;
+  const badge = btn.querySelector('.portal-notification-count');
+  try {
+    const { data, error } = await sb.rpc('my_vacancy_count');
+    if (error) throw error;
+    const count = Number(data) || 0;
+    badge.hidden = count === 0;
+    badge.textContent = count > 99 ? '99+' : String(count);
+    btn.title = count ? `${count} open teaching vacancy${count === 1 ? '' : 'ies'}` : 'Job vacancies';
+  } catch (_) { /* migration_32 not run yet - keep the button, hide the count */ }
+}
+
+function initVacancyBadge(user) {
+  if (!user || user.role !== 'teacher') return;
+  const topbar = document.querySelector('.dash-topbar');
+  if (!topbar || topbar.querySelector('.portal-vacancy-link')) return;
+  const link = document.createElement('a');
+  link.className = 'portal-notification-bell portal-vacancy-link';
+  link.href = 'vacancies.html';
+  link.setAttribute('aria-label', 'Job vacancies');
+  link.title = 'Job vacancies';
+  link.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 12h18"/></svg><span class="portal-notification-count" hidden></span>';
+  const wrap = topbar.querySelector('.portal-notification-wrap');
+  const exitLink = topbar.querySelector('.exit-link');
+  if (wrap) wrap.after(link); else if (exitLink) exitLink.before(link); else topbar.append(link);
+  refreshVacancyBadge();
+  clearInterval(vacancyBadgeTimer);
+  vacancyBadgeTimer = setInterval(() => { if (!document.hidden) refreshVacancyBadge(); }, 60000);
+}
+
+// ---------------------------------------------------------------------
+// Admin "Scheduled Interviews" sidebar badge - counts teacher applications
+// with status 'interview' scheduled in the next 7 days.
+// ---------------------------------------------------------------------
+let interviewBadgeTimer = null;
+
+async function refreshAdminInterviewBadge() {
+  const links = document.querySelectorAll('.dash-sidebar a[href="interviews.html"], #sidebar a[href="interviews.html"]');
+  if (!links.length) return;
+  let count = 0;
+  try {
+    const now = new Date();
+    const until = new Date(now.getTime() + 7 * 86400000);
+    const { data, error } = await sb.from('teacher_applications')
+      .select('id, interview_at')
+      .eq('status', 'interview')
+      .gte('interview_at', now.toISOString())
+      .lte('interview_at', until.toISOString());
+    if (error) throw error;
+    count = (data || []).length;
+  } catch (e) { console.error('interview badge:', e.message); return; }
+  links.forEach(link => {
+    let b = link.querySelector('.nav-badge');
+    if (!count) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('span'); b.className = 'nav-badge'; link.appendChild(b); }
+    b.textContent = count > 99 ? '99+' : String(count);
+    b.title = `${count} interview${count === 1 ? '' : 's'} in the next 7 days`;
+  });
+}
+
+function initAdminInterviewBadge(user) {
+  if (!user || user.role !== 'admin') return;
+  if (!document.querySelector('.dash-sidebar a[href="interviews.html"], #sidebar a[href="interviews.html"]')) return;
+  refreshAdminInterviewBadge();
+  clearInterval(interviewBadgeTimer);
+  interviewBadgeTimer = setInterval(() => { if (!document.hidden) refreshAdminInterviewBadge(); }, 60000);
+}
+
+// Teacher self-service vacancy application (migration_32). The database
+// validates vacancies, skips ones already taught/applied for, and enforces
+// the daily rate limit; it returns { reference, created, skipped }.
+async function applyForVacancies(vacancyIds, notes) {
+  const { data, error } = await sb.rpc('apply_for_vacancies', {
+    p_vacancy_ids: vacancyIds,
+    p_notes: notes || null
+  });
+  if (error) return { success: false, message: error.message };
+  const row = Array.isArray(data) ? data[0] : data;
+  return { success: true, result: row || null };
+}
+
+async function myVacancyCount() {
+  const { data, error } = await sb.rpc('my_vacancy_count');
+  if (error) return 0;
+  return Number(data) || 0;
+}
+
+// Admin-only: voids a tuition lesson pack that has not been used yet
+// (migration_32). Returns { success, message?, package? }.
+async function voidTuitionLessonPackage(packageId) {
+  const { data, error } = await sb.rpc('void_tuition_lesson_package', { p_package_id: packageId });
+  if (error) return { success: false, message: error.message };
+  const row = Array.isArray(data) ? data[0] : data;
+  return { success: true, package: row ? rowToCamel(row) : null };
 }
 
 // Signs in with email + password and returns the profile on success, or
@@ -490,6 +608,63 @@ async function renderAvatarUploader(container, user) {
   await refresh();
 }
 
+// ---------------------------------------------------------------------
+// Other people's photos (migration_30). The database decides whose photo you may see
+// (people you can message, your own family, everyone for an admin); anyone else shows the crest.
+//   avatarCircleHtml(id)   -> a small round placeholder to put in your HTML, tagged with the person's id
+//   hydratePeerAvatars(el) -> fills every tagged circle inside `el` with that person's photo
+// ---------------------------------------------------------------------
+const peerAvatarCache = new Map(); // user id -> { url, exp }
+
+function injectPeerAvatarCss() {
+  if (document.getElementById('ckh-peer-avatar-css')) return;
+  const style = document.createElement('style');
+  style.id = 'ckh-peer-avatar-css';
+  style.textContent =
+    '.ckh-peer-av{position:relative;overflow:hidden;border-radius:50%;flex:none;width:34px;height:34px;font-size:0;vertical-align:middle;}' +
+    '.ckh-peer-av.ckh-peer-av-lg{width:48px;height:48px;}' +
+    '.ckh-peer-av img.avatar-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;}';
+  document.head.appendChild(style);
+}
+
+async function getPeerAvatarUrls(ids) {
+  const wanted = [...new Set((ids || []).filter(Boolean))];
+  const now = Date.now();
+  const need = wanted.filter(id => { const hit = peerAvatarCache.get(id); return !hit || hit.exp <= now; });
+  for (let i = 0; i < need.length; i += 100) {
+    const batch = need.slice(i, i + 100);
+    const { data: rows, error } = await sb.rpc('visible_avatars', { p_ids: batch });
+    if (error) { console.error('getPeerAvatarUrls error:', error.message); batch.forEach(id => peerAvatarCache.set(id, { url: null, exp: now + 60 * 1000 })); continue; }
+    const pathById = new Map((rows || []).map(r => [r.id, r.avatar_path]));
+    const paths = [...new Set(pathById.values())];
+    const signed = new Map();
+    if (paths.length) {
+      const { data: links, error: linkError } = await sb.storage.from(AVATAR_BUCKET).createSignedUrls(paths, 3600);
+      if (linkError) console.error('getPeerAvatarUrls sign error:', linkError.message);
+      (links || []).forEach(l => { if (l && l.signedUrl && l.path) signed.set(l.path, l.signedUrl); });
+    }
+    batch.forEach(id => {
+      const url = signed.get(pathById.get(id)) || null;
+      // People without a visible photo are re-checked after five minutes; links live for an hour.
+      peerAvatarCache.set(id, { url, exp: now + (url ? 50 : 5) * 60 * 1000 });
+    });
+  }
+  return new Map(wanted.map(id => [id, (peerAvatarCache.get(id) || {}).url || null]));
+}
+
+function avatarCircleHtml(userId, large) {
+  injectPeerAvatarCss();
+  return `<span class="dash-user-avatar ckh-peer-av${large ? ' ckh-peer-av-lg' : ''}" data-avatar-id="${escapeHtml(userId)}" aria-hidden="true"></span>`;
+}
+
+async function hydratePeerAvatars(root) {
+  const scope = root || document;
+  const circles = Array.from(scope.querySelectorAll('[data-avatar-id]'));
+  if (!circles.length) return;
+  const urls = await getPeerAvatarUrls(circles.map(el => el.dataset.avatarId));
+  circles.forEach(el => paintAvatar(el, urls.get(el.dataset.avatarId)));
+}
+
 async function getAllTeachers() {
   const { data, error } = await sb.from('profiles').select('*').eq('role', 'teacher');
   if (error) {
@@ -569,6 +744,19 @@ function generateAdmissionRef() {
 function generateJobApplicationRef() {
   const num = Math.floor(1000 + Math.random() * 9000);
   return `JOB-${num}`;
+}
+
+// Generates the meeting link for a teacher interview.
+// Default provider: Jitsi Meet, with an unguessable room name
+// (CKH-Interview-<ref>-<random chars>). To switch to Google Meet or Zoom later,
+// change this one function - or back it with an Edge Function that calls the
+// provider's API, since that needs API keys and cannot live in the browser.
+function generateMeetingLink(applicationRef) {
+  const bytes = new Uint8Array(9);
+  crypto.getRandomValues(bytes);
+  const rand = Array.from(bytes, b => b.toString(36).padStart(2, '0')).join('').slice(0, 12);
+  const ref = String(applicationRef || 'interview').replace(/[^A-Za-z0-9-]/g, '') || 'interview';
+  return `https://meet.jit.si/CKH-Interview-${ref}-${rand}`;
 }
 
 // =====================================================================
@@ -957,13 +1145,40 @@ async function rejectTeacherApplication(applicationId, reason) {
   return { success: true, application: rowToCamel(data) };
 }
 
+// The interview meeting link stored on an application: the interview_link
+// column once migration_31 is run, otherwise the "Meeting link: <url>"
+// fallback line kept inside interview_details.
+function getApplicationInterviewLink(application) {
+  if (!application) return '';
+  if (application.interviewLink) return String(application.interviewLink);
+  const match = String(application.interviewDetails || '').match(/Meeting link:\s*(https?:\/\/\S+)/i);
+  return match ? match[1] : '';
+}
+
 // Moves a teacher application to the "Interview & Demo" stage and records when it is.
-async function inviteTeacherApplicationToInterview(applicationId, interviewAt, details) {
+// meetingLink is optional; until migration_31 adds teacher_applications.interview_link
+// it is kept inside interview_details so nothing breaks before the migration runs.
+async function inviteTeacherApplicationToInterview(applicationId, interviewAt, details, meetingLink) {
   const when = new Date(interviewAt);
   if (isNaN(when.getTime())) return { success: false, message: 'Choose a valid interview date and time.' };
-  const { data, error } = await sb.from('teacher_applications')
-    .update({ status: 'interview', interview_at: when.toISOString(), interview_details: details || '', reviewed_at: new Date().toISOString() })
-    .eq('id', applicationId).select().single();
+  const link = String(meetingLink || '').trim() || null;
+  const base = {
+    status: 'interview',
+    interview_at: when.toISOString(),
+    interview_details: details || '',
+    reviewed_at: new Date().toISOString()
+  };
+  let { data, error } = await sb.from('teacher_applications')
+    .update({ ...base, interview_link: link }).eq('id', applicationId).select().single();
+  if (error && /interview_link/i.test(error.message || '')) {
+    // The interview_link column does not exist yet (migration_31 not run):
+    // retry without it, folding the link into interview_details instead.
+    const fallbackDetails = link
+      ? (details ? `${details}\nMeeting link: ${link}` : `Meeting link: ${link}`)
+      : (details || '');
+    ({ data, error } = await sb.from('teacher_applications')
+      .update({ ...base, interview_details: fallbackDetails }).eq('id', applicationId).select().single());
+  }
   if (error) return { success: false, message: error.message };
   return { success: true, application: rowToCamel(data) };
 }

@@ -921,6 +921,16 @@
         .btn-link { background: none; border: none; color: var(--navy-800); padding: 0.25rem 0; font-weight: 600; font-size: 0.9rem; cursor: pointer; text-decoration: underline; }
         .btn-link.remove { color: #d32f2f; }
     </style>
+
+  <!-- PWA: installable CKH App -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <script src="js/pwa.js" defer></script>
 </head>
 <body>
 
@@ -983,7 +993,8 @@
 
                     <div class="form-group">
                         <label for="easy-grade">Grade / Year applying for*</label>
-                        <input type="text" id="easy-grade" name="easy-grade" placeholder="e.g. Year 8" required>
+                        <select id="easy-grade" name="easy-grade"></select>
+                        <input type="text" id="easy-grade-other" name="easy-grade-other" placeholder="e.g. Year 8" style="display:none;margin-top:8px;">
                         <div class="error-message">This field is required</div>
                     </div>
 
@@ -998,7 +1009,7 @@
 
                     <div class="form-group">
                         <label for="easy-curriculum">Curriculum*</label>
-                        <select id="easy-curriculum" name="easy-curriculum" required>
+                        <select id="easy-curriculum" name="easy-curriculum" required onchange="updateEasyLevelField()">
                             <option value="">Select...</option>
                             <option value="Cambridge IGCSE">Cambridge IGCSE</option>
                             <option value="Pearson Edexcel">Pearson Edexcel</option>
@@ -1101,18 +1112,94 @@
         const prefillCurriculum = urlParams.get('curriculum');
         const prefillLevel = urlParams.get('level');
 
-        function applyEasyPrefill() {
-            if (prefillLevel) {
-                const gradeField = document.getElementById('easy-grade');
-                if (gradeField && !gradeField.value) gradeField.value = prefillLevel;
+        /* Grade/Year options depend on the curriculum: Cambridge, Edexcel and
+           IB use "Year 1..13"; CBC and the American curriculum use
+           "Grade 1..12" (US schools count Grades, not Years); "Other" keeps a
+           free-text box. Values stay in the "Year N" / "Grade N" format that
+           keyStageForApplication() and matchProgrammeForApplication() parse. */
+        const EASY_LEVEL_KIND = {
+            'Cambridge IGCSE': 'year',
+            'Pearson Edexcel': 'year',
+            'IB': 'year',
+            'CBC': 'grade',
+            'American Curriculum': 'grade',
+            'Other': 'text'
+        };
+        const EASY_YEAR_LEVELS = Array.from({ length: 13 }, (_, i) => `Year ${i + 1}`);
+        const EASY_GRADE_LEVELS = Array.from({ length: 12 }, (_, i) => `Grade ${i + 1}`);
+
+        function updateEasyLevelField() {
+            const curriculum = document.getElementById('easy-curriculum').value;
+            const kind = EASY_LEVEL_KIND[curriculum] || null;
+            const gradeField = document.getElementById('easy-grade');
+            const otherField = document.getElementById('easy-grade-other');
+            gradeField.innerHTML = '';
+            otherField.style.display = 'none';
+            gradeField.style.display = '';
+            gradeField.disabled = !kind;
+            gradeField.required = kind === 'year' || kind === 'grade';
+            otherField.required = kind === 'text';
+            if (!kind) {
+                gradeField.innerHTML = '<option value="">Choose a curriculum first</option>';
+                return;
             }
-            if (prefillCurriculum) {
-                const curriculumField = document.getElementById('easy-curriculum');
-                if (curriculumField && !curriculumField.value) {
-                    const options = Array.from(curriculumField.options).map(o => o.value);
-                    if (options.includes(prefillCurriculum)) {
-                        curriculumField.value = prefillCurriculum;
-                    }
+            if (kind === 'text') {
+                gradeField.innerHTML = '<option value="">Select...</option>';
+                gradeField.style.display = 'none';
+                otherField.style.display = '';
+                return;
+            }
+            const levels = kind === 'year' ? EASY_YEAR_LEVELS : EASY_GRADE_LEVELS;
+            gradeField.innerHTML = '<option value="">Select...</option>' + levels.map(l => `<option value="${l}">${l}</option>`).join('');
+        }
+
+        function easyGradeValue() {
+            if (EASY_LEVEL_KIND[document.getElementById('easy-curriculum').value] === 'text') {
+                return document.getElementById('easy-grade-other').value.trim();
+            }
+            return document.getElementById('easy-grade').value;
+        }
+
+        /* Maps any known curriculum label (homepage cards, old links) onto the
+           option values this form actually offers. Returns '' when there is no
+           matching option. */
+        function mapCurriculumPrefill(value) {
+            if (!value) return '';
+            const field = document.getElementById('easy-curriculum');
+            const options = Array.from(field.options).map(o => o.value);
+            const exact = options.find(o => o.toLowerCase() === String(value).trim().toLowerCase());
+            if (exact) return exact;
+            if (typeof canonicalLearningLabel !== 'function') return '';
+            const canon = canonicalLearningLabel(value);
+            const map = {
+                cambridge: 'Cambridge IGCSE',
+                edexcel: 'Pearson Edexcel',
+                ib: 'IB',
+                cbc: 'CBC',
+                american: 'American Curriculum',
+                americancurriculum: 'American Curriculum'
+            };
+            return map[canon] || '';
+        }
+
+        function applyEasyPrefill() {
+            const curriculumField = document.getElementById('easy-curriculum');
+            if (prefillCurriculum && curriculumField && !curriculumField.value) {
+                const mapped = mapCurriculumPrefill(prefillCurriculum);
+                if (mapped) {
+                    curriculumField.value = mapped;
+                    updateEasyLevelField();
+                }
+            }
+            if (prefillLevel) {
+                const kind = EASY_LEVEL_KIND[curriculumField.value];
+                if (kind === 'text') {
+                    const otherField = document.getElementById('easy-grade-other');
+                    if (otherField && !otherField.value) otherField.value = prefillLevel;
+                } else if (kind) {
+                    const gradeField = document.getElementById('easy-grade');
+                    const valid = Array.from(gradeField.options).some(o => o.value === prefillLevel);
+                    if (valid && !gradeField.value) gradeField.value = prefillLevel;
                 }
             }
         }
@@ -1318,7 +1405,7 @@
                 parentEmail:     (collectParents()[0] || {}).email || '',
                 phone:           document.getElementById('easy-phone').value.trim(),
                 gender:          document.getElementById('easy-gender').value,
-                grade:           document.getElementById('easy-grade').value.trim(),
+                grade:           easyGradeValue(),
                 curriculum:      document.getElementById('easy-curriculum').value,
                 password:        document.getElementById('easy-password').value,
                 confirmPassword: document.getElementById('easy-confirm-password').value,
@@ -1409,6 +1496,7 @@
 
         document.addEventListener("DOMContentLoaded", () => {
             document.getElementById('easy-container').style.display = 'block';
+            updateEasyLevelField();
             applyEasyPrefill();
             checkExistingSession();
             attachPasswordStrength('easy-password');
