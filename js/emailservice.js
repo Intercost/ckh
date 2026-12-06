@@ -15,6 +15,24 @@
 const EMAILJS_PUBLIC_KEY  = 'qgK5ln7VTxefX0Ciw';
 const EMAILJS_SERVICE_ID  = 'service_q74cetv';
 const EMAILJS_TEMPLATE_ID = 'template_7reiyko';
+
+// Returns `list` with duplicate recipients removed. Matching is
+// case-insensitive and trimmed; empty addresses are dropped. Accepts plain
+// email strings or objects with an `email`/`toEmail` property. Use it for any
+// action that could email the same person twice (e.g. a student application
+// that also sends a copy to each parent/guardian).
+function dedupeEmailRecipients(list) {
+    const seen = new Set();
+    const out = [];
+    (list || []).forEach(r => {
+        const raw = typeof r === 'string' ? r : (r && (r.email != null ? r.email : r.toEmail));
+        const email = String(raw == null ? '' : raw).trim().toLowerCase();
+        if (!email || seen.has(email)) return;
+        seen.add(email);
+        out.push(r);
+    });
+    return out;
+}
 // Separate template for admission decisions (approved / rejected): its subject is {{subject}}
 const EMAILJS_DECISION_TEMPLATE_ID = 'template_r7d8tvu';
 // Public page where teacher applicants follow their application (reference + email)
@@ -90,6 +108,10 @@ async function sendApplicationEmails({ toName, toEmail, refNumber, applicationTy
 
     // ── 2. Admissions team notification ────────────────────────────────────────
     if (!notifyStaff) return;
+    // If the applicant's own address IS the staff mailbox they already received
+    // the confirmation above - sending the "new application" notice too would
+    // deliver two emails to the same inbox for one action.
+    if (String(toEmail || '').trim().toLowerCase() === String(ADMIN_EMAIL).toLowerCase()) return;
     const adminParams = {
         to_name:          'CKH Admission Team',
         to_email:         ADMIN_EMAIL,
@@ -181,11 +203,10 @@ async function sendTeacherCredentialsEmail({ toName, toEmail, tempPassword, port
 async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '', refNumber, programmeName = '', reason = '', portalUrl = '' }) {
     const result = { attempted: false, sentTo: [], failed: [] };
 
-    const recipients = [];
-    if (toEmail) recipients.push({ email: toEmail, isParent: false });
-    if (parentEmail && parentEmail.toLowerCase() !== String(toEmail || '').toLowerCase()) {
-        recipients.push({ email: parentEmail, isParent: true });
-    }
+    const recipients = dedupeEmailRecipients([
+        toEmail ? { email: toEmail, isParent: false } : null,
+        parentEmail ? { email: parentEmail, isParent: true } : null
+    ].filter(Boolean));
     if (recipients.length === 0) return result;
     result.attempted = true;
 

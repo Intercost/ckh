@@ -1258,7 +1258,33 @@
         /* Two-step form: navigation, validation and parent helpers */
         const MAX_PARENTS = 3;
         let extraParentCount = 0;
-        const EASY_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        // Stricter than type="email": local part <=64 chars, domain labels
+        // separated by dots, final label letters only (2-63), whole address
+        // <=254 chars (checked in easyEmailOk).
+        const EASY_EMAIL_RE = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)*\.[A-Za-z]{2,63}$/;
+        function easyEmailOk(v) {
+            const e = String(v || '').trim();
+            return e.length <= 254 && EASY_EMAIL_RE.test(e);
+        }
+        // Likely typos of common email domains -> the intended domain.
+        // These only produce a "Did you mean...?" warning, never a block.
+        const EMAIL_DOMAIN_TYPOS = {
+            'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmal.com': 'gmail.com',
+            'gmail.co': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmail.om': 'gmail.com',
+            'gmail.con': 'gmail.com', 'gamil.com': 'gmail.com', 'gmaill.com': 'gmail.com',
+            'yahooo.com': 'yahoo.com', 'yaho.com': 'yahoo.com', 'yahoo.co': 'yahoo.com',
+            'hotmial.com': 'hotmail.com', 'hotmal.com': 'hotmail.com', 'hotmali.com': 'hotmail.com',
+            'hotmil.com': 'hotmail.com', 'hotmal.co': 'hotmail.com',
+            'outlok.com': 'outlook.com', 'outlook.co': 'outlook.com',
+            'iclod.com': 'icloud.com', 'icloud.co': 'icloud.com'
+        };
+        function emailTypoSuggestion(email) {
+            const parts = String(email || '').trim().toLowerCase().split('@');
+            if (parts.length !== 2) return null;
+            return EMAIL_DOMAIN_TYPOS[parts[1]] || null;
+        }
+        // Addresses the applicant already confirmed despite the typo warning.
+        const confirmedEmailTypos = new Set();
 
         function setEasyStep(n) {
             document.getElementById('easy-step-1').classList.toggle('active', n === 1);
@@ -1277,13 +1303,32 @@
         function setFieldError(el, hasError) {
             const group = el.closest('.form-group');
             if (group) group.classList.toggle('has-error', !!hasError);
+            // Generic validation always restores the field's default error
+            // text, clearing any custom message (e.g. "parent email must
+            // differ") left over from a previous check.
+            if (el._errOrigText) {
+                const msg = group && group.querySelector('.error-message');
+                if (msg) msg.textContent = el._errOrigText;
+                el._errOrigText = null;
+            }
+        }
+
+        // Shows a custom inline error under a field. Runs after the generic
+        // checks for the field, so the custom text is not overwritten.
+        function setFieldErrorMsg(el, msg) {
+            const group = el.closest('.form-group');
+            if (!group) return;
+            const errEl = group.querySelector('.error-message');
+            if (errEl && !el._errOrigText) el._errOrigText = errEl.textContent;
+            if (errEl) errEl.textContent = msg;
+            group.classList.add('has-error');
         }
 
         function validateEasyStep1() {
             let valid = true;
             document.getElementById('easy-step-1').querySelectorAll('input[required], select[required]').forEach(el => {
                 const isEmpty = !el.value.trim();
-                const isEmailBad = el.type === 'email' && el.value && !EASY_EMAIL_RE.test(el.value);
+                const isEmailBad = el.type === 'email' && el.value && !easyEmailOk(el.value);
                 setFieldError(el, isEmpty || isEmailBad);
                 if (isEmpty || isEmailBad) valid = false;
             });
@@ -1292,11 +1337,13 @@
 
         function validateEasyStep2() {
             let valid = true;
+            let firstBadField = null;
             const panel = document.getElementById('easy-step-2');
             panel.querySelectorAll('input[required]').forEach(el => {
                 const isEmpty = !el.value.trim();
-                const isEmailBad = el.type === 'email' && el.value && !EASY_EMAIL_RE.test(el.value);
+                const isEmailBad = el.type === 'email' && el.value && !easyEmailOk(el.value);
                 setFieldError(el, isEmpty || isEmailBad);
+                if ((isEmpty || isEmailBad) && !firstBadField) firstBadField = el;
                 if (isEmpty || isEmailBad) valid = false;
             });
 
@@ -1305,20 +1352,45 @@
                 const fields = Array.from(block.querySelectorAll('[data-parent]'));
                 const started = fields.some(f => f.value.trim());
                 fields.forEach(f => {
-                    const bad = started && (!f.value.trim() || (f.type === 'email' && !EASY_EMAIL_RE.test(f.value.trim())));
+                    const bad = started && (!f.value.trim() || (f.type === 'email' && !easyEmailOk(f.value.trim())));
                     setFieldError(f, bad);
-                    if (bad) valid = false;
+                    if (bad) { valid = false; if (!firstBadField) firstBadField = f; }
                 });
+            });
+
+            // No two people on one application may share an email address, and
+            // no parent/guardian may use the student's own email - otherwise
+            // they would each receive a copy of every email sent to the family.
+            const studentEmail = (document.getElementById('easy-student-email').value || '').trim().toLowerCase();
+            const seenGuardianEmails = new Set();
+            panel.querySelectorAll('.parent-block [data-parent="email"]').forEach(el => {
+                const email = el.value.trim().toLowerCase();
+                if (!email) return;
+                if (email === studentEmail) {
+                    setFieldErrorMsg(el, "The parent's email must be different from the student's email. Please enter the parent's own email address.");
+                    valid = false;
+                    if (!firstBadField) firstBadField = el;
+                    return;
+                }
+                if (seenGuardianEmails.has(email)) {
+                    setFieldErrorMsg(el, 'This email is already used by another parent / guardian. Each person needs their own email address.');
+                    valid = false;
+                    if (!firstBadField) firstBadField = el;
+                    return;
+                }
+                seenGuardianEmails.add(email);
             });
 
             const password = document.getElementById('easy-password').value;
             const confirmPassword = document.getElementById('easy-confirm-password').value;
             const passwordBad = password.length < 8;
             setFieldError(document.getElementById('easy-password'), passwordBad);
-            if (passwordBad) valid = false;
+            if (passwordBad) { valid = false; if (!firstBadField) firstBadField = document.getElementById('easy-password'); }
             const confirmBad = password !== confirmPassword;
             setFieldError(document.getElementById('easy-confirm-password'), confirmBad);
-            if (confirmBad) valid = false;
+            if (confirmBad) { valid = false; if (!firstBadField) firstBadField = document.getElementById('easy-confirm-password'); }
+
+            if (!valid && firstBadField) firstBadField.focus();
             return valid;
         }
 
@@ -1361,13 +1433,15 @@
             updateAddParentBtn();
         }
 
-        // Returns [{ name, email, phone }], primary parent first, duplicates (same email) removed.
+        // Returns [{ name, email, phone }], primary parent first. Emails are
+        // trimmed and lower-cased before saving. Same-email guardians are
+        // normally blocked by validation; the dedupe here is a safety net.
         function collectParents() {
             const parents = [];
             const seen = new Set();
             document.querySelectorAll('#easy-step-2 .parent-block').forEach(block => {
                 const get = key => block.querySelector('[data-parent="' + key + '"]').value.trim();
-                const parent = { name: get('name'), email: get('email'), phone: get('phone') };
+                const parent = { name: get('name'), email: get('email').toLowerCase(), phone: get('phone') };
                 if (!parent.name && !parent.email && !parent.phone) return;
                 const key = parent.email.toLowerCase();
                 if (seen.has(key)) return;
@@ -1399,9 +1473,24 @@
         }
 
         async function handleEasySubmit() {
+            const btn = document.getElementById('easy-submit-btn');
+            if (btn.disabled) return; // ignore double submits while one is in flight
             if (!validateEasyForm()) return;
 
-            const btn = document.getElementById('easy-submit-btn');
+            // Likely email-domain typos: warn once per address and let the
+            // applicant confirm - this never blocks by itself.
+            const emailFields = [document.getElementById('easy-student-email')]
+                .concat(Array.from(document.querySelectorAll('#easy-step-2 [data-parent="email"]')));
+            for (const f of emailFields) {
+                const raw = f.value.trim();
+                const suggestion = emailTypoSuggestion(raw);
+                if (suggestion && !confirmedEmailTypos.has(raw.toLowerCase())) {
+                    const ok = window.confirm(`Did you mean ${suggestion}? You entered "${raw}".\n\nPress OK to use it anyway, or Cancel to go back and fix it.`);
+                    if (!ok) { f.focus(); return; }
+                    confirmedEmailTypos.add(raw.toLowerCase());
+                }
+            }
+
             btn.disabled = true;
             btn.textContent = 'Submitting...';
             document.getElementById('easy-global-error').style.display = 'none';
@@ -1412,7 +1501,7 @@
 
             const easyData = {
                 name:            document.getElementById('easy-name').value.trim(),
-                studentEmail:    document.getElementById('easy-student-email').value.trim(),
+                studentEmail:    document.getElementById('easy-student-email').value.trim().toLowerCase(),
                 parents:         collectParents(),
                 parentEmail:     (collectParents()[0] || {}).email || '',
                 phone:           document.getElementById('easy-phone').value.trim(),
@@ -1425,6 +1514,28 @@
             };
 
             try {
+                // Duplicate guard: same email + same programme already pending
+                // or approved in the last 30 days -> no new row, no emails.
+                // The RPC only returns the reference; it reveals nothing else.
+                // If migration_41 has not been run yet the call errors and we
+                // simply allow the submission (same as before).
+                try {
+                    const { data: dupRef, error: dupErr } = await sb.rpc('find_recent_admission', {
+                        p_email:      easyData.studentEmail,
+                        p_programme:  typeLabel,
+                        p_curriculum: easyData.curriculum,
+                        p_level:      easyData.grade
+                    });
+                    if (!dupErr && dupRef) {
+                        const errEl = document.getElementById('easy-global-error');
+                        errEl.innerHTML = `You already applied (reference <strong>${escapeHtml(dupRef)}</strong>). Use <a href="track-application.html" style="color:inherit;text-decoration:underline;">Track your application</a> to see its status.`;
+                        errEl.style.display = 'block';
+                        btn.disabled = false;
+                        btn.textContent = 'Submit Application';
+                        return;
+                    }
+                } catch (_) { /* RPC unavailable - allow submit */ }
+
                 const ref = refPrefix + Math.floor(1000 + Math.random() * 9000);
 
                 if (typeof sb !== 'undefined') {
@@ -1498,7 +1609,14 @@
                     extraDetails:    extraDetails
                 }).catch(e => console.warn(`[EmailJS] ${typeLabel} student email error:`, e));
 
-                for (const parent of easyData.parents) {
+                // One email per unique address per action: the student's own
+                // confirmation already went out, so skip any guardian sharing
+                // that address (the form blocks this, this is the safety net).
+                const emailedAddresses = new Set([String(easyData.studentEmail).toLowerCase()]);
+                for (const parent of dedupeEmailRecipients(easyData.parents)) {
+                    const parentEmail = String(parent.email || '').trim().toLowerCase();
+                    if (!parentEmail || emailedAddresses.has(parentEmail)) continue;
+                    emailedAddresses.add(parentEmail);
                     await sendApplicationEmails({
                         toName:          easyData.name,
                         toEmail:         parent.email,

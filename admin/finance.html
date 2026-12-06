@@ -643,6 +643,7 @@
         const tr = document.createElement('tr');
         if (tuition) {
           const lessonsRemaining = studentPackages.reduce((sum, item) => sum + Number(item.lessonsRemaining || 0), 0);
+          tuitionContexts[app.studentId] = { name: app.name, lessonsRemaining, types: quote.types };
           const selectId = `packType_${app.studentId}`;
           const lastPack = studentPackages.slice().sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).pop();
           const typeKeys = quote.hasFee ? ['group', 'one_on_one'].filter(t => quote.types[t]) : [];
@@ -675,9 +676,6 @@
             <td class="table-actions" data-label="Actions">
               <button class="btn btn-outline btn-sm" ${!canMarkPaid ? 'disabled title="Set the fee first"' : ''} onclick="toggleSemesterPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', ${due}, ${paid ? 'true' : 'false'}, ${registrationDue > 0 && !paid ? 'true' : 'false'})">${paid ? 'Undo payment' : 'Mark paid'}</button>
             </td>`;
-        }
-        if (tuition) {
-          tuitionContexts[app.studentId] = { name: app.name, lessonsRemaining, types: quote.types };
         }
         rows.appendChild(tr);
         if (tuition) rows.appendChild(buildPacksRow(app.studentId, year, semester));

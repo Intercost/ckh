@@ -1361,11 +1361,13 @@ async function adminMarkTeacherApplicationRepliedSeen(applicationId) {
   return { success: !error };
 }
 
-// Admin "Recommend" action: stamps recommended_at / recommended_by /
-// on the application (migration_40; the admin's note is deliberately NOT stored, because applicants can read their own row). Does NOT change the
-// application status. RLS already restricts updates on teacher_applications
-// to admins (teacher_apps_admin_all), so this cannot be run by applicants.
-async function markTeacherApplicationRecommended(applicationId, note, admin) {
+// Admin "Recommend" action: stamps recommended_at / recommended_by on the
+// application (migration_40). Does NOT change the application status, and the
+// admin's note is deliberately NOT stored - it goes in the email only,
+// because applicants can read their own row. RLS already restricts updates on
+// teacher_applications to admins (teacher_apps_admin_all), so this cannot be
+// run by applicants.
+async function markTeacherApplicationRecommended(applicationId, admin) {
   const { error } = await sb.from('teacher_applications')
     .update({
       recommended_at: new Date().toISOString(),

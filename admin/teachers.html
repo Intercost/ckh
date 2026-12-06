@@ -1892,7 +1892,7 @@
 
       // Record first: if migration_40 has not been run the update fails and
       // we do not send an unrecorded recommendation.
-      const recorded = await markTeacherApplicationRecommended(applicationId, note, currentUser);
+      const recorded = await markTeacherApplicationRecommended(applicationId, currentUser);
       if (!recorded.success) {
         resultBox.style.color = '#b3261e';
         resultBox.textContent = 'Could not record the recommendation (' + (recorded.message || 'unknown error') + '). If this is a new column error, run migration_40_recommend_applicant.sql first.';

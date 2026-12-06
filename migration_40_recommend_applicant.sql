@@ -7,8 +7,8 @@
 --  teacher_applications gains:
 --    recommended_at  timestamptz - when the owner was last sent this applicant
 --    recommended_by  uuid        - the admin who sent it (profiles.id)
---    recommended_note text       - the admin's optional note (max 1000 chars
---                                  enforced client-side)
+--  (The admin's optional note is sent in the email only - it is deliberately
+--   NOT stored, because applicants can read their own row.)
 --
 -- Security: no new policies are needed. The existing
 --   "teacher_apps_admin_all"  FOR ALL  USING (is_admin())
@@ -24,8 +24,7 @@
 
 alter table public.teacher_applications
   add column if not exists recommended_at timestamptz,
-  add column if not exists recommended_by uuid references public.profiles (id) on delete set null,
-  add column if not exists recommended_note text;
+  add column if not exists recommended_by uuid references public.profiles (id) on delete set null;
 
 -- Helpful for "which applicants were recommended" lookups.
 create index if not exists idx_teacher_apps_recommended

@@ -1474,7 +1474,7 @@
                 formData.gender = getVal('gender');
                 formData.nationality = getVal('nationality');
                 formData.phone = getVal('phone');
-                formData.email = getVal('email');
+                formData.email = getVal('email').trim().toLowerCase();
                 formData.city = getVal('city');
 
                 formData.highestQualification = getVal('highestQual');
@@ -1554,13 +1554,53 @@
                 document.getElementById('summary-content').innerHTML = sumHtml;
             }
 
+            // Duplicate guard UI: same message style as other submission errors,
+            // plus a link to the tracking page. Only the reference is shown.
+            function showDuplicateApplication(ref) {
+                const box = document.getElementById('err-submit');
+                const text = document.getElementById('err-submit-text');
+                const actions = document.getElementById('err-submit-actions');
+                text.textContent = `You already applied (reference ${ref}). Use Track your application to see its status.`;
+                actions.innerHTML = '';
+                const link = document.createElement('a');
+                link.href = 'track-application.html?ref=' + encodeURIComponent(ref);
+                link.textContent = 'Track your application';
+                link.className = 'error-edit-card';
+                link.style.textDecoration = 'none';
+                link.style.cursor = 'pointer';
+                actions.appendChild(link);
+                box.style.display = 'block';
+                box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+
+            let submitInFlight = false;
+
             async function submitApplication() {
+                if (submitInFlight) return; // ignore repeat submits while one is running
                 if (!window.sb) {
                     showSubmissionError(new Error('Supabase client not loaded.'));
                     btnNext.disabled = false;
                     btnPrev.disabled = false;
                     return;
                 }
+
+                // Duplicate guard: same email + same vacancy already pending or
+                // approved in the last 30 days -> no upload, no row, no emails.
+                // The RPC only returns the reference; it reveals nothing else.
+                // If migration_41 has not been run yet the call errors and we
+                // simply allow the submission (same as before).
+                submitInFlight = true;
+                try {
+                    const { data: dupRef, error: dupErr } = await sb.rpc('find_recent_teacher_application', {
+                        p_email:       formData.email,
+                        p_course_ids:  formData.certCourseIds || []
+                    });
+                    if (!dupErr && dupRef) {
+                        submitInFlight = false;
+                        showDuplicateApplication(dupRef);
+                        return;
+                    }
+                } catch (_) { /* RPC unavailable - allow submit */ }
 
                 btnNext.disabled = true;
                 btnNext.textContent = "Uploading files...";
@@ -1656,6 +1696,7 @@
 
                     hideUploadProgress();
                     applicationSubmitted = true;
+                    submitInFlight = false;
                     clearTimeout(draftSaveTimer);
                     await deleteLocalDraft().catch(() => {});
                     document.getElementById('form-container').style.display = 'none';
@@ -1667,6 +1708,7 @@
                 } catch (e) {
                     console.error(e);
                     hideUploadProgress();
+                    submitInFlight = false;
                     showSubmissionError(e);
                     btnNext.disabled = false;
                     btnNext.textContent = "Submit Application";
