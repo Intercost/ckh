@@ -18,7 +18,7 @@
 (function () {
   'use strict';
 
-  const PDFJS_VER = '4.2.67';
+  const PDFJS_VER = '3.11.174'; // last build that ships classic .js files on cdnjs (4.x is .mjs only)
   const PDFJS_LIB = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VER}/pdf.min.js`;
   const PDFJS_WORKER = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VER}/pdf.worker.min.js`;
   const SELF_SRC = (document.currentScript && document.currentScript.src) || '';
@@ -275,8 +275,12 @@
       a.remove();
       setTimeout(() => URL.revokeObjectURL(obj), 10000);
     } catch (e) {
-      // Fallback: open the signed URL directly.
-      try { const url = await resolveUrl(opts); if (url) window.open(url, '_blank', 'noopener'); } catch (e2) {}
+      // Fallback: use a real link click (window.open after an await is popup-blocked).
+      try {
+        const url = await resolveUrl(opts);
+        if (url) { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = opts.name || 'document'; document.body.appendChild(a); a.click(); a.remove(); }
+        else alert('The file could not be loaded. Please close this window and try again.');
+      } catch (e2) { alert('The file could not be downloaded. Please try again.'); }
     }
   }
 

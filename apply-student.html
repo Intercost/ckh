@@ -1516,19 +1516,28 @@
             try {
                 // Duplicate guard: same email + same programme already pending
                 // or approved in the last 30 days -> no new row, no emails.
-                // The RPC only returns the reference; it reveals nothing else.
-                // If migration_41 has not been run yet the call errors and we
-                // simply allow the submission (same as before).
+                // The RPC returns only true/false - never the reference,
+                // which together with the email would unlock the tracking
+                // page. If migration_41 has not been run yet the call errors
+                // and we simply allow the submission (same as before).
                 try {
-                    const { data: dupRef, error: dupErr } = await sb.rpc('find_recent_admission', {
+                    const { data: alreadyApplied, error: dupErr } = await sb.rpc('find_recent_admission', {
                         p_email:      easyData.studentEmail,
                         p_programme:  typeLabel,
                         p_curriculum: easyData.curriculum,
                         p_level:      easyData.grade
                     });
-                    if (!dupErr && dupRef) {
+                    if (!dupErr && alreadyApplied === true) {
                         const errEl = document.getElementById('easy-global-error');
-                        errEl.innerHTML = `You already applied (reference <strong>${escapeHtml(dupRef)}</strong>). Use <a href="track-application.html" style="color:inherit;text-decoration:underline;">Track your application</a> to see its status.`;
+                        errEl.innerHTML = `You have already applied with this email for this programme. Use &ldquo;Track your application&rdquo; with the reference number in your confirmation email to see its status.`;
+                        const trackLink = document.createElement('a');
+                        trackLink.href = 'track-application.html';
+                        trackLink.textContent = 'Track your application';
+                        trackLink.style.color = 'inherit';
+                        trackLink.style.textDecoration = 'underline';
+                        errEl.appendChild(document.createTextNode(' '));
+                        errEl.appendChild(trackLink);
+                        errEl.appendChild(document.createTextNode('.'));
                         errEl.style.display = 'block';
                         btn.disabled = false;
                         btn.textContent = 'Submit Application';

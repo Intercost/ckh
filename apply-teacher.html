@@ -1555,15 +1555,16 @@
             }
 
             // Duplicate guard UI: same message style as other submission errors,
-            // plus a link to the tracking page. Only the reference is shown.
-            function showDuplicateApplication(ref) {
+            // plus a link to the tracking page. No reference is shown - the
+            // RPC only returns true/false.
+            function showDuplicateApplication() {
                 const box = document.getElementById('err-submit');
                 const text = document.getElementById('err-submit-text');
                 const actions = document.getElementById('err-submit-actions');
-                text.textContent = `You already applied (reference ${ref}). Use Track your application to see its status.`;
+                text.textContent = 'You have already applied with this email for this programme. Use "Track your application" with the reference number in your confirmation email to see its status.';
                 actions.innerHTML = '';
                 const link = document.createElement('a');
-                link.href = 'track-application.html?ref=' + encodeURIComponent(ref);
+                link.href = 'track-application.html';
                 link.textContent = 'Track your application';
                 link.className = 'error-edit-card';
                 link.style.textDecoration = 'none';
@@ -1586,18 +1587,19 @@
 
                 // Duplicate guard: same email + same vacancy already pending or
                 // approved in the last 30 days -> no upload, no row, no emails.
-                // The RPC only returns the reference; it reveals nothing else.
-                // If migration_41 has not been run yet the call errors and we
-                // simply allow the submission (same as before).
+                // The RPC returns only true/false - never the reference,
+                // which together with the email would unlock the tracking
+                // page. If migration_41 has not been run yet the call errors
+                // and we simply allow the submission (same as before).
                 submitInFlight = true;
                 try {
-                    const { data: dupRef, error: dupErr } = await sb.rpc('find_recent_teacher_application', {
+                    const { data: alreadyApplied, error: dupErr } = await sb.rpc('find_recent_teacher_application', {
                         p_email:       formData.email,
                         p_course_ids:  formData.certCourseIds || []
                     });
-                    if (!dupErr && dupRef) {
+                    if (!dupErr && alreadyApplied === true) {
                         submitInFlight = false;
-                        showDuplicateApplication(dupRef);
+                        showDuplicateApplication();
                         return;
                     }
                 } catch (_) { /* RPC unavailable - allow submit */ }
