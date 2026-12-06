@@ -17,6 +17,20 @@
     .slot-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
     .slot-card{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:10px;padding:12px}
     .schedule-note{margin:0;color:var(--ink-soft);font-size:13px}
+    .timetable-scroll{overflow:auto}
+    .timetable-grid{width:100%;min-width:860px;border-collapse:separate;border-spacing:0;table-layout:fixed}
+    .timetable-grid th,.timetable-grid td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+    .timetable-grid th:first-child,.timetable-grid td:first-child{width:90px;border-left:1px solid var(--line)}
+    .timetable-grid thead th{background:var(--ivory-100);font-size:12px;text-align:center}
+    .timetable-grid tr:first-child th{border-top:1px solid var(--line)}
+    .timetable-time{font-size:12px;font-weight:700;white-space:nowrap}
+    .timetable-cell{min-height:62px;background:#fff}
+    .timetable-entry{padding:7px;border-radius:7px;background:#eff4fb;margin-bottom:5px;font-size:12px}
+    .timetable-entry:last-child{margin-bottom:0}
+    .timetable-entry strong,.timetable-entry span{display:block}
+    .timetable-entry span{color:var(--ink-soft);margin-top:3px}
+    .timetable-entry a{color:var(--navy-900);font-weight:600}
+    .timetable-empty{padding:16px;text-align:center;color:var(--ink-soft)}
     @media(max-width:600px){.schedule-row{align-items:flex-start;flex-direction:column}.slot-card{align-items:flex-start;flex-direction:column}}
   </style>
 
@@ -55,7 +69,13 @@
       <section id="scheduleSection" class="card" style="margin-bottom:20px">
         <h2 style="margin-top:0">Scheduled classes</h2>
         <p id="scheduleIntro" class="schedule-note" style="margin-bottom:14px"></p>
-        <div id="scheduleList" class="schedule-list"></div>
+        <div class="timetable-scroll">
+          <table class="timetable-grid">
+            <thead id="scheduleGridHead"></thead>
+            <tbody id="scheduleGridRows"></tbody>
+          </table>
+        </div>
+        <div id="scheduleGridEmpty" class="timetable-empty" style="display:none;"></div>
       </section>
       <section id="bookingSection" class="card" style="display:none;margin-bottom:20px">
         <h2 style="margin-top:0">Book a tuition lesson</h2>
@@ -131,13 +151,28 @@
     const rows = timetable.map(slot => {
       const course = courses.find(item => item.id === slot.courseId);
       const link = safeMeetingLink((course && course.room) || slot.room || '');
-      return { day: slot.day, time: slot.startTime, title: course ? course.name : slot.course, teacher: course ? course.teacher : '', link };
-    }).sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || String(a.time).localeCompare(String(b.time)));
-    document.getElementById('scheduleList').innerHTML = rows.length ? rows.map(row => `
-      <div class="schedule-row">
-        <div><strong>${esc(row.day)} · ${esc(timeText(row.time))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(row.title)}${row.teacher ? ` · ${esc(row.teacher)}` : ''}</div></div>
-        ${row.link ? `<a href="${esc(row.link)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Join class</a>` : ''}
-      </div>`).join('') : '<p class="schedule-note">No classes are scheduled for your subjects yet.</p>';
+      return { day: slot.day, hour: Number(String(slot.startTime).slice(0, 2)), title: course ? course.name : slot.course, teacher: course ? course.teacher : '', link };
+    }).filter(row => Number.isFinite(row.hour));
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+    ['Saturday', 'Sunday'].forEach(day => { if (rows.some(row => row.day === day)) days.push(day); });
+    let minHour = 9;
+    let maxHour = 16;
+    rows.forEach(row => { minHour = Math.min(minHour, row.hour); maxHour = Math.max(maxHour, row.hour); });
+    document.getElementById('scheduleGridHead').innerHTML = `<tr><th>Time</th>${days.map(day => `<th>${esc(day)}</th>`).join('')}</tr>`;
+    const body = document.getElementById('scheduleGridRows');
+    body.innerHTML = '';
+    for (let hour = minHour; hour <= maxHour; hour += 1) {
+      const cells = days.map(day => {
+        const entries = rows.filter(row => row.day === day && row.hour === hour);
+        const content = entries.map(row => `
+          <div class="timetable-entry"><strong>${esc(row.title)}</strong><span>${esc(row.teacher || 'Teacher not assigned')}${row.link ? ` · <a href="${esc(row.link)}" target="_blank" rel="noopener noreferrer">Join class</a>` : ''}</span></div>`).join('');
+        return `<td class="timetable-cell">${content}</td>`;
+      }).join('');
+      body.insertAdjacentHTML('beforeend', `<tr><td class="timetable-time">${String(hour).padStart(2, '0')}:00–${String(hour + 1).padStart(2, '0')}:00</td>${cells}</tr>`);
+    }
+    const empty = document.getElementById('scheduleGridEmpty');
+    empty.textContent = 'No classes are scheduled for your subjects yet.';
+    empty.style.display = rows.length ? 'none' : 'block';
   }
   function renderBookings() {
     const rows = myBookings.slice().sort((a, b) => a.dayOfWeek - b.dayOfWeek || String(a.startTime).localeCompare(String(b.startTime)));
@@ -226,7 +261,9 @@
     ]);
     const failed = results.find(result => !result.success);
     if (failed) {
-      document.getElementById('scheduleList').innerHTML = '';
+      document.getElementById('scheduleGridRows').innerHTML = '';
+      document.getElementById('scheduleGridHead').innerHTML = '';
+      document.getElementById('scheduleGridEmpty').style.display = 'none';
       document.getElementById('bookingList').innerHTML = '';
       document.getElementById('openSlots').innerHTML = '';
       showMessage('Could not load your timetable: ' + failed.message, true);
