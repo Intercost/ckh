@@ -32,6 +32,14 @@
     .rec-decide .field { margin-bottom:10px; }
     .rec-decide label { display:block; font-size:12px; font-weight:700; color:var(--ink-soft); margin-bottom:5px; text-transform:uppercase; letter-spacing:.04em; }
     .rec-decide textarea { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid var(--line,#d9dee7); border-radius:8px; font:inherit; font-size:13.5px; }
+    .rec-toolbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
+    .rec-search { position:relative; flex:1 1 260px; min-width:200px; max-width:420px; }
+    .rec-search input { width:100%; box-sizing:border-box; padding:9px 38px 9px 12px; border:1px solid var(--line,rgba(10,39,79,0.14)); border-radius:10px; font:inherit; font-size:13.5px; background:#fff; min-height:40px; }
+    .rec-search-clear { position:absolute; right:4px; top:50%; transform:translateY(-50%); width:34px; height:34px; border:none; background:none; font-size:17px; line-height:1; color:var(--ink-soft,#4a5674); cursor:pointer; border-radius:8px; display:none; align-items:center; justify-content:center; }
+    .rec-search-clear:hover { background:var(--ivory,#f8f4ea); }
+    .rec-search.has-value .rec-search-clear { display:inline-flex; }
+    .rec-filter select { padding:9px 12px; border:1px solid var(--line,rgba(10,39,79,0.14)); border-radius:10px; font:inherit; font-size:13.5px; background:#fff; min-height:40px; }
+    .rec-result-line { font-size:13px; color:var(--ink-soft); margin:-6px 0 14px; }
   </style>
 
   <!-- PWA: installable CKH App -->
@@ -98,6 +106,22 @@
       </div>
     </div>
 
+    <div class="rec-toolbar">
+      <div class="rec-search" id="recSearchWrap">
+        <input type="search" id="recSearch" placeholder="Search name, reference, subject or note" aria-label="Search recommended applicants">
+        <button type="button" class="rec-search-clear" id="recSearchClear" aria-label="Clear search">&times;</button>
+      </div>
+      <div class="rec-filter">
+        <select id="recStatusFilter" aria-label="Filter by CEO status">
+          <option value="all" selected>All statuses</option>
+          <option value="pending">Awaiting your review</option>
+          <option value="shortlisted">Shortlisted</option>
+          <option value="interview">Interview suggested</option>
+          <option value="declined">Declined</option>
+        </select>
+      </div>
+    </div>
+    <div class="rec-result-line" id="recResultLine"></div>
     <div class="rec-grid" id="recGrid"></div>
     <div id="recEmpty" class="empty-state" style="display:none;">No applicants have been recommended yet. The admissions team sends recommendations from Teacher Management.</div>
   </main>
@@ -149,6 +173,8 @@
 
   let currentUser = null;
   let recRows = [];        // joined { rec, app }
+  let recQuery = '';
+  let recFilter = 'all';   // 'all' | ceo_status
   let courseNameById = new Map();
   let activeRec = null;    // recommendation row open in the modal
 
@@ -209,9 +235,31 @@
     </div>`;
   }
 
+  function recMatchesQuery(row, q) {
+    if (!q) return true;
+    const { rec, app } = row;
+    const hay = `${app.id || ''} ${app.name || ''} ${app.certCourseName || ''} ${app.email || ''} ${rec.note || ''} ${rec.ceoNote || ''}`.toLowerCase();
+    return q.toLowerCase().split(/\s+/).every(w => hay.includes(w));
+  }
+
+  function recMatchesFilter(row) {
+    if (recFilter === 'all') return true;
+    return (row.rec.ceoStatus || 'pending') === recFilter;
+  }
+
   function render() {
-    document.getElementById('recGrid').innerHTML = recRows.map(cardHtml).join('');
+    const visible = recRows.filter(r => recMatchesFilter(r) && recMatchesQuery(r, recQuery));
+    document.getElementById('recGrid').innerHTML = visible.map(cardHtml).join('');
     document.getElementById('recEmpty').style.display = recRows.length ? 'none' : 'block';
+    if (recRows.length && !visible.length) {
+      document.getElementById('recEmpty').style.display = 'block';
+      document.getElementById('recEmpty').textContent = 'No recommended applicants match this search or filter.';
+    } else if (recRows.length) {
+      document.getElementById('recEmpty').textContent = 'No applicants have been recommended yet. The admissions team sends recommendations from Teacher Management.';
+    }
+    document.getElementById('recResultLine').textContent = recRows.length && (recQuery || recFilter !== 'all')
+      ? `Showing ${visible.length} of ${recRows.length} recommended applicants`
+      : '';
   }
 
   function field(label, value, pre) {
@@ -314,6 +362,21 @@
   window.onload = async function() {
     currentUser = await requireAdmin();
     if (!currentUser || !requireAdminScope(currentUser, 'recommended')) return;
+    document.getElementById('recSearch').addEventListener('input', e => {
+      recQuery = (e.target.value || '').trim();
+      document.getElementById('recSearchWrap').classList.toggle('has-value', !!recQuery);
+      render();
+    });
+    document.getElementById('recSearchClear').addEventListener('click', () => {
+      document.getElementById('recSearch').value = '';
+      recQuery = '';
+      document.getElementById('recSearchWrap').classList.remove('has-value');
+      render();
+    });
+    document.getElementById('recStatusFilter').addEventListener('change', e => {
+      recFilter = e.target.value || 'all';
+      render();
+    });
     await loadData();
     render();
   };
