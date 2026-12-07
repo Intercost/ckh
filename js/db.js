@@ -13,6 +13,7 @@ const DB_KEYS = {
   ANNOUNCEMENTS: 'announcements',
   ASSIGNMENTS: 'assignments',
   SUBMISSIONS: 'submissions',
+  SUBMISSION_FILES: 'submission_files',
   GRADES: 'grades',
   GRADEBOOK: 'gradebook',
   LESSON_PLANS: 'lesson_plans',
@@ -345,9 +346,33 @@ function recentBookingCancellation(booking) {
   return at >= Date.now() - BOOKING_NOTIFY_CANCEL_WINDOW_MS;
 }
 
+// Server-side notifications written by triggers (migration_46): assignment
+// posts/due-date changes for students, submissions for teachers. Merged into
+// the live-computed items; notif_id uses the stable dedupe_key so read/dismiss
+// state survives. Returns [] when the table does not exist yet.
+async function getStoredNotificationItems(user) {
+  try {
+    const { data, error } = await sb.from('notifications')
+      .select('id,kind,title,detail,href,dedupe_key,created_at')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(30);
+    if (error || !data) return [];
+    return data.map(n => ({
+      id: `ntf-${n.dedupe_key || n.id}`,
+      title: n.title,
+      detail: n.detail || '',
+      href: n.href || ''
+    }));
+  } catch (_) {
+    return [];
+  }
+}
+
 async function getPortalNotificationItems(user) {
   const items = [];
   const add = (id, title, detail, href) => items.push({ id: String(id), title, detail, href });
+  items.push(...await getStoredNotificationItems(user));
   if (user.role === 'admin') {
     const [admissions, jobs] = await Promise.all([getDB(DB_KEYS.ADMISSIONS), getDB(DB_KEYS.TEACHER_APPLICATIONS)]);
     const pendingAdmissions = admissions.filter(item => item.status === 'pending').length;
@@ -1325,8 +1350,9 @@ async function adminAttachApplicationDocument(applicationId, doc) {
 // Generate a temporary signed URL (1-hour expiry) for an admin to view or
 // download a document stored in the 'applications' bucket. Returns null on
 // error (e.g. if the path doesn't exist).
-async function getSignedDocumentUrl(path, expiresInSeconds = 3600) {
-  const { data, error } = await sb.storage.from('applications').createSignedUrl(path, expiresInSeconds);
+async function getSignedDocumentUrl(path, expiresInSeconds = 3600, downloadName = null) {
+  const opts = downloadName ? { download: downloadName } : undefined;
+  const { data, error } = await sb.storage.from('applications').createSignedUrl(path, expiresInSeconds, opts);
   if (error) { console.error('getSignedDocumentUrl error:', error.message); return null; }
   return data.signedUrl;
 }
@@ -1387,25 +1413,59 @@ function friendlyUploadError(err) {
   return msg || 'The upload failed. Please try again.';
 }
 
-// Student assignment submission (migration_45). The RPC validates course
-// visibility, requires an answer and/or attachment, and updates the pending
-// submission in place so double submits cannot create duplicates.
-async function submitAssignmentWork({ assignmentId, answer, attachmentPath, attachmentName }) {
+// Student assignment submission (migration_46). The RPC validates course
+// visibility, requires a note and/or up to 10 files, stores one
+// submission_files row per file, and updates the pending submission in
+// place so double submits cannot create duplicates.
+async function submitAssignmentWork({ assignmentId, note, files }) {
   const { data, error } = await sb.rpc('submit_assignment', {
     p_assignment_id: assignmentId,
-    p_answer: answer || null,
-    p_attachment_path: attachmentPath || null,
-    p_attachment_name: attachmentName || null
+    p_note: note || null,
+    p_files: Array.isArray(files) ? files : []
   });
-  if (error) return { success: false, message: error.message };
+  if (error) {
+    const msg = /could not find the function|pgrst202|42883/i.test(error.message || '')
+      ? 'Submissions are being updated, please try again soon.'
+      : error.message;
+    return { success: false, message: msg };
+  }
   if (data && data.success === false) return { success: false, message: data.message || 'The submission could not be saved.' };
   return { success: true, submissionId: data && data.submission_id };
 }
 
-async function getTeacherContentFileUrl(path, expiresInSeconds = 3600) {
-  const { data, error } = await sb.storage.from(TEACHER_CONTENT_BUCKET).createSignedUrl(path, expiresInSeconds);
+async function getTeacherContentFileUrl(path, expiresInSeconds = 3600, downloadName = null) {
+  const opts = downloadName ? { download: downloadName } : undefined;
+  const { data, error } = await sb.storage.from(TEACHER_CONTENT_BUCKET).createSignedUrl(path, expiresInSeconds, opts);
   if (error) return { success: false, message: error.message };
   return { success: true, url: data.signedUrl };
+}
+
+// Ready-made openDocumentViewer() options for a teacher-uploads file.
+// getDownloadUrl signs with response-content-disposition so the viewer's
+// Download button saves the file with the right name on any browser.
+function teacherContentFileViewer(path, name) {
+  const optsFor = download => async () => {
+    const r = await getTeacherContentFileUrl(path, 3600, download ? name : null);
+    if (!r.success) throw new Error(r.message || 'unavailable');
+    return r.url;
+  };
+  return { title: name, name, getUrl: optsFor(false), getDownloadUrl: optsFor(true) };
+}
+
+// Direct download of a teacher-uploads file with a plain anchor click on a
+// Content-Disposition signed URL - no viewer needed.
+async function downloadTeacherContentFile(path, name) {
+  const r = await getTeacherContentFileUrl(path, 3600, name || 'file');
+  if (!r.success) { showPortalToast(r.message || 'The file could not be downloaded.', 'error'); return false; }
+  const head = await fetch(r.url, { method: 'HEAD' }).catch(() => null);
+  if (!head || !head.ok) { showPortalToast('The download link could not be prepared. Please try again.', 'error'); return false; }
+  const a = document.createElement('a');
+  a.href = r.url;
+  a.download = name || 'file';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  return true;
 }
 
 async function removeTeacherContentFile(path) {

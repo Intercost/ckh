@@ -681,7 +681,12 @@
       title: name,
       name,
       type: mimeType,
-      getUrl: () => getSignedDocumentUrl(path)
+      getUrl: () => getSignedDocumentUrl(path),
+      getDownloadUrl: async () => {
+        const url = await getSignedDocumentUrl(path, 3600, name);
+        if (!url) throw new Error('unavailable');
+        return url;
+      }
     });
   }
 

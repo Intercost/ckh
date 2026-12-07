@@ -235,6 +235,7 @@
       };
       openFull();
     });
+    img.onerror = () => showLoadError(opts, 'The image could not be loaded.');
     wrap.appendChild(img);
     body().appendChild(wrap);
     const zoomBar = modal.querySelector('.ckh-dv-zoom');
@@ -251,7 +252,7 @@
     return () => {};
   }
 
-  function renderMedia(url, kind) {
+  function renderMedia(url, kind, opts) {
     const wrap = document.createElement('div');
     wrap.className = 'ckh-dv-media';
     const el = document.createElement(kind === 'video' ? 'video' : 'audio');
@@ -259,6 +260,7 @@
     el.playsInline = true;
     el.preload = 'metadata';
     el.src = url;
+    el.onerror = () => showLoadError(opts, 'The media file could not be loaded.');
     if (kind === 'video') el.style.maxHeight = '68vh';
     wrap.appendChild(el);
     body().appendChild(wrap);
@@ -287,6 +289,11 @@
 
   function escapeHtml(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
+  function markDownloaded(btn, setBtn) {
+    setBtn('Downloaded ✓', false);
+    setTimeout(() => { if (btn && btn.textContent === 'Downloaded ✓') setBtn('Download', false); }, 2000);
+  }
+
   async function download(opts) {
     const btn = modal ? modal.querySelector('.ckh-dv-download') : null;
     const setBtn = (label, busy) => {
@@ -295,6 +302,34 @@
       btn.innerHTML = busy ? `<span class="ckh-dv-spin" aria-hidden="true"></span>${label}` : label;
     };
     setBtn('Downloading…', true);
+
+    // 1) Preferred path: a signed URL created with the `download` option
+    //    (response-content-disposition: attachment). A plain anchor click
+    //    then makes the browser SAVE the file with the right name - no
+    //    blob, no popup, works in Android WebViews. A cheap HEAD request
+    //    first confirms the link is alive so a bad signature cannot
+    //    navigate the tab to an error page.
+    if (typeof opts.getDownloadUrl === 'function') {
+      try {
+        const url = await opts.getDownloadUrl();
+        if (url) {
+          const head = await fetch(url, { method: 'HEAD' }).catch(() => null);
+          if (head && head.ok) {
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = opts.name || 'document';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            markDownloaded(btn, setBtn);
+            return;
+          }
+        }
+      } catch (e) { /* fall through to the blob path */ }
+    }
+
+    // 2) Blob fallback: fetch the file and hand the browser an object URL.
+    //    Progress is shown when Content-Length is known.
     let httpError = false;
     try {
       const url = await resolveUrl(opts);
@@ -327,19 +362,17 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(obj), 10000);
-      setBtn('Downloaded ✓', false);
-      setTimeout(() => { if (btn && btn.textContent === 'Downloaded ✓') setBtn('Download', false); }, 2000);
+      markDownloaded(btn, setBtn);
     } catch (e) {
-      // Fallback: use a real link click (window.open after an await is popup-blocked).
-      // fetch can also fail on CORS while a plain navigation still works.
+      // Last resort: open the signed URL in a new tab. fetch can fail on
+      // CORS while a plain navigation still works; an HTTP error means the
+      // link itself is bad, so say so either way.
       try {
         const url = await resolveUrl(opts);
         if (url) {
           const a = document.createElement('a');
           a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = opts.name || 'document';
           document.body.appendChild(a); a.click(); a.remove();
-          // An HTTP error means the link itself is bad - the fallback tab will
-          // fail too, so say so. A network/CORS failure may still have worked.
           setBtn(httpError ? 'Download failed - tap to retry' : 'Download', false);
         } else {
           alert('The file could not be loaded. Please close this window and try again.');
@@ -354,16 +387,50 @@
 
   function close() {
     if (!modal || modal.style.display === 'none') return;
+    clearWatchdog();
     if (current && current.destroy) { try { current.destroy(); } catch (e) {} }
     if (current && current.api) { try { current.api.exitTheatre(); } catch (e) {} }
     modal.style.display = 'none';
     current = null;
   }
 
+  // Error state with a working Retry: clears the body and re-opens with the
+  // same options (getUrl re-signs, so an expired link heals itself).
+  let watchdogTimer = null;
+  function clearWatchdog() { if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; } }
+
+  function showLoadError(opts, message) {
+    clearWatchdog();
+    modal.querySelector('.ckh-dv-zoom').style.display = 'none';
+    body().innerHTML = `<div class="ckh-dv-note">${escapeHtml(message || 'This file could not be previewed.')}<br><br><button type="button" class="ckh-dv-btn" id="ckhDvRetry">Retry</button></div>`;
+    const retry = body().querySelector('#ckhDvRetry');
+    if (retry) retry.addEventListener('click', () => { if (opts) open(opts); });
+  }
+
+  // If nothing but the loading spinner is left after a generous timeout,
+  // show the error state instead of an endless "Loading document…".
+  function armWatchdog(opts) {
+    clearWatchdog();
+    watchdogTimer = setTimeout(() => {
+      watchdogTimer = null;
+      if (!modal || modal.style.display === 'none') return;
+      const b = body();
+      // Real content only - the .ckh-dv-pages/.ckh-dv-imgwrap/.ckh-dv-media
+      // wrappers are appended before their content finishes loading.
+      const hasContent = b.querySelector('.ckh-dv-page, canvas, img, video, audio, .ckh-dv-note');
+      const stillLoading = [...b.querySelectorAll('.ckh-dv-status')]
+        .some(el => el.style.display !== 'none');
+      if (!hasContent && (stillLoading || !b.firstElementChild)) {
+        showLoadError(opts, 'The file is taking too long to load.');
+      }
+    }, 45000);
+  }
+
   async function open(opts) {
     if (!opts) return;
     const m = ensureModal();
     if (current) close();
+    clearWatchdog();
     const name = opts.name || opts.title || 'Document';
     m.querySelector('.ckh-dv-title').textContent = opts.title || name;
     m.querySelector('.ckh-dv-zoom').style.display = 'none';
@@ -375,17 +442,24 @@
     let url = '';
     try { url = await resolveUrl(opts); } catch (e) { url = ''; }
     if (!url) {
-      setStatus('The file could not be loaded. Use the Download button to try again.');
-    } else {
-      try {
-        if (kind === 'pdf') current = { name, destroy: await renderPdf(url, opts) };
-        else if (kind === 'image') current = { name, destroy: renderImage(url, name, opts) };
-        else if (kind === 'video' || kind === 'audio') current = { name, destroy: renderMedia(url, kind) };
-        else current = { name, destroy: renderOther(opts) };
-      } catch (e) {
-        console.error('docviewer render failed', e);
-        setStatus('This file could not be previewed. Use the Download button to open it.');
-      }
+      showLoadError(opts, 'The file could not be loaded.');
+      return;
+    }
+    // The loading overlay must never sit on top of rendered content.
+    clearBody();
+    // Arm the watchdog BEFORE rendering: a hung pdfjs.getDocument() or a
+    // media element that never fires load/error must still end in the
+    // error state rather than an endless spinner.
+    armWatchdog(opts);
+    try {
+      if (kind === 'pdf') current = { name, destroy: await renderPdf(url, opts) };
+      else if (kind === 'image') current = { name, destroy: renderImage(url, name, opts) };
+      else if (kind === 'video' || kind === 'audio') current = { name, destroy: renderMedia(url, kind, opts) };
+      else current = { name, destroy: renderOther(opts) };
+    } catch (e) {
+      console.error('docviewer render failed', e);
+      showLoadError(opts, 'This file could not be previewed.');
+      return;
     }
     current = current || { name, destroy: () => {} };
     current.name = name;

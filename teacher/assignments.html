@@ -348,6 +348,23 @@
       assignment.courseId ? courseIds.has(assignment.courseId) : courseNames.includes(assignment.course)
     );
     assignmentSubmissions = (await getDB(DB_KEYS.SUBMISSIONS) || []).filter(s => courseNames.includes(s.course));
+    // Multi-file submissions (migration_46): one submission_files row per
+    // attached file. Returns [] when the table does not exist yet.
+    const submissionFiles = await getDB(DB_KEYS.SUBMISSION_FILES) || [];
+    const filesBySubmission = new Map();
+    submissionFiles.forEach(f => {
+      const key = String(f.submissionId || '');
+      if (!key) return;
+      if (!filesBySubmission.has(key)) filesBySubmission.set(key, []);
+      filesBySubmission.get(key).push({ path: f.filePath, name: f.fileName || 'file' });
+    });
+    assignmentSubmissions.forEach(s => {
+      const list = filesBySubmission.get(String(s.id)) || [];
+      if (s.attachmentPath && !list.some(f => f.path === s.attachmentPath)) {
+        list.unshift({ path: s.attachmentPath, name: s.attachmentName || 'student file' });
+      }
+      s.files = list;
+    });
     const submissions = assignmentSubmissions;
     assignmentById = new Map(assignments.map(a => [String(a.id), a]));
     const rows = document.getElementById('assignmentRows');
@@ -389,11 +406,14 @@
           : `<span style="font-size:12.5px;color:var(--ink-soft);">Graded: ${s.grade}%</span>`;
         let workCell = '<span style="color:var(--ink-soft);">—</span>';
         const parts = [];
-        if (s.attachmentPath) {
-          parts.push(`<button class="doc-view-btn" data-p="${escapeHtml(s.attachmentPath)}" data-n="${escapeHtml(s.attachmentName || 'student file')}" onclick="viewTeacherContentFile(this)">View ${escapeHtml(s.attachmentName || 'student file')}</button>`);
-        }
+        (s.files || []).forEach(f => {
+          parts.push(`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;">
+            <button class="doc-view-btn" data-p="${escapeHtml(f.path)}" data-n="${escapeHtml(f.name)}" onclick="viewTeacherContentFile(this)">View ${escapeHtml(f.name)}</button>
+            <button class="doc-view-btn" data-p="${escapeHtml(f.path)}" data-n="${escapeHtml(f.name)}" onclick="downloadTeacherFile(this)">Download</button>
+          </div>`);
+        });
         if (s.answer) {
-          parts.push(`<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12.5px;color:var(--navy-900,#0a274f);">Student's answer</summary><p style="font-size:13px;white-space:pre-wrap;margin:6px 0 0;">${escapeHtml(s.answer)}</p></details>`);
+          parts.push(`<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12.5px;color:var(--navy-900,#0a274f);">Student's note</summary><p style="font-size:13px;white-space:pre-wrap;margin:6px 0 0;">${escapeHtml(s.answer)}</p></details>`);
         }
         if (parts.length) workCell = parts.join('');
         tr.innerHTML = `<td data-label="Student">${s.student}</td><td data-label="Assignment">${s.assignment}</td><td data-label="Course">${s.course}</td><td data-label="Submitted">${s.submittedAt}</td><td data-label="Work">${workCell}</td><td data-label="Status"><span class="status-pill ${statusPillClass(s.status)}">${s.status}</span></td><td class="table-actions" data-label="Actions">${actionCell}</td>`;
@@ -646,17 +666,11 @@
   }
 
   function viewTeacherContentFile(btn) {
-    const path = btn.dataset.p;
-    const name = btn.dataset.n || 'file';
-    openDocumentViewer({
-      title: name,
-      name,
-      getUrl: async () => {
-        const r = await getTeacherContentFileUrl(path);
-        if (!r.success) throw new Error(r.message || 'unavailable');
-        return r.url;
-      }
-    });
+    openDocumentViewer(teacherContentFileViewer(btn.dataset.p, btn.dataset.n || 'file'));
+  }
+
+  function downloadTeacherFile(btn) {
+    downloadTeacherContentFile(btn.dataset.p, btn.dataset.n || 'file');
   }
 
   function escapeHtml(value) {

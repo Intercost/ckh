@@ -274,15 +274,7 @@
   function viewCourseMaterial(btn) {
     const path = btn.dataset.p;
     const name = btn.dataset.n || 'file';
-    openDocumentViewer({
-      title: name,
-      name,
-      getUrl: async () => {
-        const r = await getTeacherContentFileUrl(path);
-        if (!r.success) throw new Error(r.message || 'unavailable');
-        return r.url;
-      }
-    });
+    openDocumentViewer(teacherContentFileViewer(path, name));
   }
 
   function escapeHtml(value) {
