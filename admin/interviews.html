@@ -12,6 +12,8 @@
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
   <script src="../js/nav.js"></script>
+  <script src="../js/emailservice.js"></script>
+  <script src="../js/interview-questions.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
   <style>
     .iv-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:16px; }
@@ -258,6 +260,13 @@
     return { cls: 'opened', label: 'Form: opened' };
   }
 
+  // Clean canonical link - no tracking parameters. INTERVIEW_FORM_URL comes
+  // from js/emailservice.js; location.origin is only a fallback.
+  function interviewFormLink(ref) {
+    const base = (typeof INTERVIEW_FORM_URL !== 'undefined') ? INTERVIEW_FORM_URL : `${location.origin}/interview-form.html`;
+    return `${base}?ref=${encodeURIComponent(ref)}`;
+  }
+
   async function openInterviewForm(ref, btn) {
     const old = btn.textContent;
     btn.disabled = true;
@@ -265,13 +274,26 @@
     try {
       const res = await adminOpenInterviewForm(ref);
       if (res && res.ok) {
-        const link = `${location.origin}/interview-form.html?ref=${encodeURIComponent(ref)}`;
-        try {
-          await navigator.clipboard.writeText(link);
-          btn.textContent = 'Link copied';
-        } catch (_) {
-          window.prompt('Copy this interview form link and send it to the candidate:', link);
-          btn.textContent = 'Link ready';
+        // Email 1 of the interview flow: the written-form invitation goes to
+        // the candidate automatically. If the email cannot be sent, fall back
+        // to showing the link so the admin can share it manually.
+        const app = interviewApps.find(a => String(a.id) === String(ref)) || null;
+        let mailed = false;
+        if (app && app.email && typeof sendInterviewFormInviteEmail === 'function') {
+          const mail = await sendInterviewFormInviteEmail({ toName: app.name, toEmail: app.email, refNumber: ref });
+          mailed = !!(mail && mail.success);
+        }
+        if (!mailed) {
+          const link = interviewFormLink(ref);
+          try {
+            await navigator.clipboard.writeText(link);
+            btn.textContent = 'Link copied (email failed)';
+          } catch (_) {
+            window.prompt('The email could not be sent. Copy this interview form link and send it to the candidate:', link);
+            btn.textContent = 'Link ready (email failed)';
+          }
+        } else {
+          btn.textContent = 'Link emailed';
         }
         await render();
         return;
@@ -305,7 +327,7 @@
       <span class="iv-countdown">${esc(countdownText(app.interviewAt, past))}</span>
       <div class="iv-form-row">
         <span class="iv-form-badge ${fs.cls}">${esc(fs.label)}</span>
-        ${canManageForm ? `<button type="button" class="btn btn-outline btn-sm" onclick="openInterviewForm('${esc(app.id)}', this)">Open form and copy link</button>` : ''}
+        ${canManageForm ? `<button type="button" class="btn btn-outline btn-sm" onclick="openInterviewForm('${esc(app.id)}', this)">Open form and send link</button>` : ''}
       </div>
       ${link ? `<div class="iv-meeting"><a class="btn btn-gold" href="${esc(link)}" target="_blank" rel="noopener">Join meeting</a>
         <button type="button" class="btn btn-outline btn-sm" onclick="copyInterviewLink('${esc(link)}', this)">Copy link</button></div>` : ''}

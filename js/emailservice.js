@@ -150,6 +150,10 @@ function dedupeEmailRecipients(list) {
 }
 // Public page where teacher applicants follow their application (reference + email)
 const TRACK_URL = 'https://www.ckhinternationalschool.com/track-application.html';
+// Public written-interview page (migration_56). Emailed to the candidate when an
+// admin presses "Open form and send link". Clean URL - the ?ref= is the
+// candidate's own application reference, not a tracking parameter.
+const INTERVIEW_FORM_URL = 'https://ckhinternationalschool.com/interview-form.html';
 // Application notices go to the admissions team mailbox; also the reply-to on outgoing emails
 const ADMIN_EMAIL         = 'admissions@ckhinternationalschool.com';
 // School owner mailbox - receives teacher-application recommendations from the
@@ -494,6 +498,57 @@ async function sendMoreInfoRequestEmail({ toName, toEmail, refNumber, note }) {
         return { success: true };
     } catch (err) {
         console.error(`[Email] Failed to send more-info request to ${toEmail}:`, err);
+        return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
+    }
+}
+
+/**
+ * Written teacher-interview invitation ("Email 1" of the interview flow,
+ * migration_56). Sent automatically when an admin presses "Open form and send
+ * link" on Scheduled Interviews - at that moment the form is opened for the
+ * candidate (form_opened_at) and this email delivers the link.
+ * Uses the decision template (its subject is {{subject}}), so the header shows
+ * the CKH logo like every other school email. The one-on-one interview
+ * invitation (sendInterviewInviteEmail) deliberately does NOT carry this link.
+ * Never throws. Returns { success: boolean, message?: string }.
+ *
+ * @param {object} opts
+ * @param {string} opts.toName
+ * @param {string} opts.toEmail
+ * @param {string} opts.refNumber   - e.g. "JOB-4821"
+ */
+async function sendInterviewFormInviteEmail({ toName, toEmail, refNumber }) {
+    if (!toEmail) return { success: false, message: 'This applicant has no email address saved.' };
+
+    const link = `${INTERVIEW_FORM_URL}?ref=${encodeURIComponent(refNumber)}`;
+    const body =
+        `Hello ${toName},\n\n` +
+        `Your written interview for CKH International School is ready. It is a timed, typed-answers-only assessment you complete online before your interview - there is nothing to print or upload.\n\n` +
+        `Open your written interview here:\n${link}\n\n` +
+        `You will need two things to start:\n` +
+        `- Your reference number: ${refNumber}\n` +
+        `- The email address you applied with\n\n` +
+        `Once you enter them you will see your application details and the rules, then a ${window.CKH_INTERVIEW ? window.CKH_INTERVIEW.INTERVIEW_FORM_MINUTES : 30}-minute timer starts when you press Start. Please set aside one uninterrupted sitting: the timer cannot be paused, your answers save as you type, and leaving the exam screen twice submits your work automatically. You only get one attempt, so make sure you are ready before you begin.\n\n` +
+        `If the link says the form has not been opened yet, please wait a moment and try again - it opens as soon as our team finishes scheduling.\n\n` +
+        `If you have any questions, just reply to this email.`;
+
+    const params = {
+        to_name:          toName,
+        to_email:         toEmail,
+        ref_number:       refNumber,
+        application_type: 'Teacher Interview Form: Written Interview',
+        subject:          `Your CKH written interview (${refNumber})`,
+        message:          body,
+        extra_details:    `Reference: ${refNumber} | Written interview`,
+        reply_to:         ADMIN_EMAIL
+    };
+
+    try {
+        await resendSend(params);
+        console.log(`[Email] Interview form invitation sent to: ${toEmail}`);
+        return { success: true };
+    } catch (err) {
+        console.error(`[Email] Failed to send interview form invitation to ${toEmail}:`, err);
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }
