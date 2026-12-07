@@ -354,7 +354,7 @@
     // Same sources and filters as the notification bell (getPortalNotificationItems)
     // so the numbers always match.
     const teacherApps = await getTeacherApplications();
-    const pendingTeacherApps = teacherApps.filter(a => a.status === 'pending' || a.status === 'more_info').length;
+    const pendingTeacherApps = teacherApps.filter(a => !a.waitlistedAt && (a.status === 'pending' || a.status === 'more_info')).length;
     const repliedApps = teacherApps.filter(isTeacherApplicationReplied);
     const infoReplies = repliedApps.length;
     const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);

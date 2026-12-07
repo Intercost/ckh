@@ -379,7 +379,7 @@ async function getPortalNotificationItems(user) {
   if (user.role === 'admin') {
     const [admissions, jobs] = await Promise.all([getDB(DB_KEYS.ADMISSIONS), getDB(DB_KEYS.TEACHER_APPLICATIONS)]);
     const pendingAdmissions = admissions.filter(item => item.status === 'pending').length;
-    const pendingJobs = jobs.filter(item => item.status === 'pending' || item.status === 'more_info').length;
+    const pendingJobs = jobs.filter(item => !item.waitlistedAt && (item.status === 'pending' || item.status === 'more_info')).length;
     if (pendingAdmissions) add(`admissions-pending-${pendingAdmissions}`, `${pendingAdmissions} admission application${pendingAdmissions === 1 ? '' : 's'} need review`, 'Review student applications.', 'admissions.html');
     if (pendingJobs) add(`teacher-apps-pending-${pendingJobs}`, `${pendingJobs} teacher application${pendingJobs === 1 ? '' : 's'} need review`, 'Review applicants and their selected subjects.', 'teachers.html');
     const [students, courses, enrollments] = await Promise.all([getAllStudents(), getDB(DB_KEYS.COURSES), getDB('course_enrollments')]);
@@ -1886,6 +1886,18 @@ async function adminMarkTeacherApplicationRepliedSeen(applicationId) {
     .update({ replied_seen_at: new Date().toISOString() })
     .eq('id', applicationId);
   return { success: !error };
+}
+
+// Wait list (migration_49). .select() so an update blocked by RLS (0 rows)
+// is reported as a failure instead of silently succeeding.
+async function setTeacherApplicationWaitlist(applicationId, on) {
+  const { data, error } = await sb.from('teacher_applications')
+    .update({ waitlisted_at: on ? new Date().toISOString() : null })
+    .eq('id', applicationId)
+    .select('id');
+  if (error) return { success: false, message: error.message };
+  if (!data || !data.length) return { success: false, message: 'You do not have permission to change this application.' };
+  return { success: true };
 }
 
 // Admin "Recommend" action: stamps recommended_at / recommended_by on the

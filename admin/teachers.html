@@ -150,9 +150,12 @@
         /* Phone: one card per application instead of the table */
         .job-app-cards { display: none; min-width: 0; max-width: 100%; }
         .jac-card { border: 1px solid var(--line, rgba(10,39,79,0.14)); border-radius: 12px; background: #fff; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; }
-        .jac-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-width: 0; }
-        .jac-top > :last-child { flex-shrink: 0; white-space: nowrap; }
-        .jac-name { font-weight: 700; color: var(--navy-900, #0a274f); font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
+        .jac-top { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+        .jac-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+        .jac-status .rec-pill { white-space: normal; margin-top: 0; }
+        .job-chip.active.st-waitlist { background: #6d28d9; }
+        .status-pill.st-waitlist { background: #ede9fe; color: #5b21b6; }
+        .jac-name { font-weight: 700; color: var(--navy-900, #0a274f); font-size: 15px; min-width: 0; overflow-wrap: break-word; max-width: 100%; }
         .jac-meta { font-size: 12px; color: var(--ink-soft, #4a5674); }
         .jac-view { width: 100%; justify-content: center; min-height: 44px; }
 
@@ -431,6 +434,7 @@
           <button class="btn btn-outline btn-sm" onclick="handleJobRequestInfo()">Request more info</button>
           <button class="btn btn-outline btn-sm" onclick="handleJobReject()">Reject</button>
           <button class="btn btn-outline btn-sm" id="jobRecommendBtn" onclick="showJobRecommendPanel()">Recommend</button>
+          <button class="btn btn-outline btn-sm" id="jobWaitlistBtn" onclick="toggleJobWaitlist()">Add to wait list</button>
         </div>
         <div id="jobInfoResendWrap" style="display:none;margin-top:10px;align-items:center;gap:8px;flex-wrap:wrap;">
           <span style="font-size:12.5px;color:var(--ink-soft);">Info was requested from this applicant.</span>
@@ -1232,6 +1236,7 @@
     ['pending', 'Pending review', 'st-pending'],
     ['more_info', 'Info requested', 'st-more-info'],
     ['interview', 'Interview', 'st-interview'],
+    ['waitlist', 'Wait list', 'st-waitlist'],
     ['approved', 'Approved', 'st-approved'],
     ['rejected', 'Rejected', 'st-rejected'],
     ['all', 'All', 'st-all']
@@ -1249,9 +1254,11 @@
   const jobExpandedSubjects = new Set();
 
   function jobFilterCounts(applications) {
-    const counts = { all: applications.length, pending: 0, more_info: 0, replied: 0, interview: 0, approved: 0, rejected: 0 };
+    const counts = { all: applications.length, pending: 0, more_info: 0, replied: 0, interview: 0, waitlist: 0, approved: 0, rejected: 0 };
     applications.forEach(a => {
+      if (a.waitlistedAt) counts.waitlist++;
       if (isTeacherApplicationReplied(a)) counts.replied++;
+      else if (a.waitlistedAt) return;
       else if (counts[a.status] !== undefined) counts[a.status]++;
     });
     return counts;
@@ -1260,6 +1267,8 @@
   function jobFilterMatches(a, filter) {
     if (filter === 'all') return true;
     if (filter === 'replied') return isTeacherApplicationReplied(a);
+    if (filter === 'waitlist') return !!a.waitlistedAt;
+    if (a.waitlistedAt) return false;
     if (filter === 'pending') return a.status === 'pending' && !isTeacherApplicationReplied(a);
     return a.status === filter;
   }
@@ -1322,7 +1331,9 @@
     if (isTeacherApplicationReplied(a)) {
       return `<span class="status-pill st-replied"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="vertical-align:-1px;margin-right:3px;"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Documents received</span>${appRepliedHtml(a.lastInfoResponseAt, 'replied-when')}${badge ? '<div>' + badge + '</div>' : ''}`;
     }
-    return `<span class="status-pill ${JOB_STATUS_CLASS[a.status] || ''}">${JOB_STATUS_LABEL[a.status] || a.status}</span>${badge ? '<div>' + badge + '</div>' : ''}`;
+    const cls = a.waitlistedAt ? 'st-waitlist' : (JOB_STATUS_CLASS[a.status] || '');
+    const label = a.waitlistedAt ? 'Wait list' : (JOB_STATUS_LABEL[a.status] || a.status);
+    return `<span class="status-pill ${cls}">${label}</span>${badge ? '<div>' + badge + '</div>' : ''}`;
   }
 
   function onJobAppSort(value) {
@@ -1425,7 +1436,7 @@
 
     cards.innerHTML = visible.map(a => `
       <div class="jac-card">
-        <div class="jac-top"><span class="jac-name">${escapeHtml(a.name || '')}</span>${jobStatusHtml(a)}</div>
+        <div class="jac-top"><span class="jac-name">${escapeHtml(a.name || '')}</span><div class="jac-status">${jobStatusHtml(a)}</div></div>
         <div class="jac-meta">${a.id}</div>
         ${appReceivedHtml(a.submittedAt)}
         ${jobSubjectsHtml(a)}
@@ -1515,6 +1526,9 @@
     document.getElementById('jobApproveBtn').style.display = inInterviewStage ? '' : 'none';
     hideJobInvitePanel();
     hideJobRecommendPanel();
+    const waitBtn = document.getElementById('jobWaitlistBtn');
+    waitBtn.textContent = application.waitlistedAt ? 'Remove from wait list' : 'Add to wait list';
+    waitBtn.style.display = application.status === 'rejected' ? 'none' : '';
     document.getElementById('jobModalRecommendedBadge').innerHTML = jobRecommendedBadgeHtml(application);
     document.getElementById('jobRecommendBtn').textContent = jobRecByAppId[String(applicationId)] ? 'Update recommendation' : 'Recommend';
     const interviewWrap = document.getElementById('jobModalInterviewWrap');
@@ -1851,6 +1865,26 @@
     document.getElementById('jobRecommendPanel').style.display = 'none';
   }
 
+  async function toggleJobWaitlist() {
+    const application = activeJobApplication;
+    if (!application) return;
+    const adding = !application.waitlistedAt;
+    const btn = document.getElementById('jobWaitlistBtn');
+    btn.disabled = true;
+    try {
+      const result = await setTeacherApplicationWaitlist(application.id, adding);
+      if (!result.success) {
+        showPortalToast('Could not update the wait list: ' + result.message, 'error');
+        return;
+      }
+      closeJobApplicationModal();
+      await renderJobApplications();
+      showPortalToast(adding ? 'Applicant added to the wait list.' : 'Applicant removed from the wait list.', 'success');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   async function confirmJobRecommend() {
     const applicationId = activeJobApplicationId;
     if (!applicationId) return;
@@ -1880,6 +1914,10 @@
       // Keep the legacy recommended_at/by stamp so the existing badge and
       // any older lookups keep working.
       await markTeacherApplicationRecommended(applicationId, currentUser);
+      if (application.waitlistedAt && (await setTeacherApplicationWaitlist(applicationId, false)).success) {
+        application.waitlistedAt = null;
+        document.getElementById('jobWaitlistBtn').textContent = 'Add to wait list';
+      }
 
       // Reflect the recommendation in the open modal + the list behind it.
       application.recommendedAt = application.recommendedAt || new Date().toISOString();
