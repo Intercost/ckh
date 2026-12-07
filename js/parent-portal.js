@@ -248,20 +248,56 @@
     return { count: scored.length, average: scored.length ? Math.round(scored.reduce((s, r) => s + Number(r.score), 0) / scored.length * 10) / 10 : null };
   }
 
+  // Courses the child can see: enrolled ones, plus - for tuition students who
+  // are never enrolled - courses matching their curriculum and grade (the same
+  // rule the student portal uses in student/assignments.html).
   async function getCourses(child) {
     const { data: enrollments } = await sb.from('course_enrollments').select('course_id').eq('student_id', child.id);
-    const ids = (enrollments || []).map(e => e.course_id);
-    if (!ids.length) return [];
-    const { data } = await sb.from('courses').select('*').in('id', ids);
-    return (data || []).map(rowToCamel);
+    const enrolledIds = new Set((enrollments || []).map(e => e.course_id));
+    const { data } = await sb.from('courses').select('*');
+    const isTuition = String(child.learningType || '').toLowerCase() === 'tuition';
+    return (data || []).map(rowToCamel).filter(c => {
+      if (enrolledIds.has(c.id)) return true;
+      return isTuition
+        && learningLabelsMatch(c.curriculum, child.curriculum)
+        && (!String(c.grade || '').trim() || learningLabelsMatch(c.grade, child.grade));
+    });
   }
 
+  // Assignments for the visible courses. Rows with no course_id are matched by
+  // course name, like the student portal does; archived ones are hidden.
   async function getAssignments(courses) {
-    const ids = courses.map(c => c.id);
-    if (!ids.length) return [];
-    const { data, error } = await sb.from('assignments').select('*').in('course_id', ids).order('due_date', { ascending: true });
+    const ids = new Set(courses.map(c => c.id));
+    const names = new Set(courses.map(c => c.name));
+    const { data, error } = await sb.from('assignments').select('*').order('due_date', { ascending: true });
     if (error) { console.error('assignments:', error.message); return []; }
-    return (data || []).map(rowToCamel);
+    return (data || []).map(rowToCamel)
+      .filter(a => a.status !== 'archived' && (a.courseId ? ids.has(a.courseId) : names.has(a.course)))
+      .sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')));
+  }
+
+  // This child's submissions plus their uploaded files, so the grades page can
+  // show submitted/awaiting-grading/graded per assignment.
+  async function getSubmissions(child) {
+    const { data, error } = await sb.from('submissions').select('*').eq('student_id', child.id);
+    if (error) { console.error('submissions:', error.message); return []; }
+    const subs = (data || []).map(rowToCamel);
+    const { data: files } = await sb.from('submission_files').select('*').eq('student_id', child.id);
+    const bySub = new Map();
+    (files || []).forEach(f => {
+      const k = String(f.submissionId || '');
+      if (!k) return;
+      if (!bySub.has(k)) bySub.set(k, []);
+      bySub.get(k).push({ path: f.filePath, name: f.fileName || 'file' });
+    });
+    subs.forEach(s => {
+      const list = bySub.get(String(s.id)) || [];
+      if (s.attachmentPath && !list.some(f => f.path === s.attachmentPath)) {
+        list.unshift({ path: s.attachmentPath, name: s.attachmentName || 'file' });
+      }
+      s.files = list;
+    });
+    return subs;
   }
 
   async function getTimetable(child, access, courses) {
@@ -328,7 +364,6 @@
           : access.latest.status === 'approved'
             ? (unlocked ? '<span class="pp-pill ok">Active</span>' : '<span class="pp-pill warn">Awaiting payment confirmation</span>')
             : '<span class="pp-pill warn">Application under review</span>';
-        const go = href => `ParentPortal.openChild('${esc(child.id)}','${href}')`;
         return `<div class="pp-card">
           <div class="pp-row"><div><h2>${esc(child.name)}</h2>
             <div class="pp-muted">${[child.grade, child.curriculum, learningTypeOf(child)].filter(Boolean).map(esc).join(' &middot; ')}</div></div>${statusPill}</div>
@@ -337,12 +372,6 @@
             ${statCard('Average score', gr.average === null ? '--' : gr.average, gr.count ? `across ${gr.count} subject${gr.count === 1 ? '' : 's'}` : 'No scores recorded yet')}
             ${statCard('Fees', feePill(fee), '')}
             ${access.tuition ? statCard('Prepaid lessons left', access.lessonCreditsRemaining, access.demoAvailable ? 'Plus a free 30-minute demo lesson' : 'Tuition lessons') : ''}
-          </div>
-          <div class="pp-actions">
-            <button class="btn btn-outline btn-sm" onclick="${go('attendance.html')}">Attendance</button>
-            <button class="btn btn-outline btn-sm" onclick="${go('grades.html')}">Grades</button>
-            <button class="btn btn-outline btn-sm" onclick="${go('fees.html')}">Fees</button>
-            <button class="btn btn-outline btn-sm" onclick="${go('lessons.html')}">Lessons &amp; recordings</button>
           </div></div>`;
       }));
       el.innerHTML = cards.join('');
@@ -387,27 +416,54 @@
   };
 
   // ---- Grades & assignments ----
+  // Two clearly separated sections: exam/test scores recorded by teachers in
+  // the gradebook, and assignment work with each child's submission status.
   PAGES.grades = {
     title: 'Grades & Assignments',
-    sub: s => `${s.child ? s.child.name : ''} - scores recorded by the teachers`,
+    sub: s => `${s.child ? s.child.name : ''} - exam scores and assignment work`,
     async render(el, s) {
-      const [grades, courses] = await Promise.all([getGrades(s.child), getCourses(s.child)]);
+      const [grades, courses, submissions] = await Promise.all([getGrades(s.child), getCourses(s.child), getSubmissions(s.child)]);
       const assignments = await getAssignments(courses);
       const sum = gradeSummary(grades);
+
+      // Match submissions to assignments by id, falling back to course|name.
+      const subByKey = new Map();
+      submissions.forEach(sub => {
+        const key = sub.assignmentId ? String(sub.assignmentId) : `${sub.course}|${sub.assignment}`;
+        subByKey.set(key, sub);
+      });
+      const subFor = a => subByKey.get(a.id ? String(a.id) : `${a.course}|${a.title}`) || null;
+
       const gradeRows = grades.slice().sort((a, b) => String(a.course).localeCompare(String(b.course))).map(g =>
         `<tr><td>${esc(g.course)}</td><td>${g.score === null || g.score === undefined ? '<span class="pp-muted">Not graded yet</span>' : '<strong>' + esc(g.score) + '</strong>'}</td></tr>`).join('');
+
       const courseName = id => (courses.find(c => c.id === id) || {}).name || '';
       const today = new Date().toISOString().slice(0, 10);
-      const upcoming = assignments.filter(a => !a.dueDate || a.dueDate >= today);
-      const past = assignments.filter(a => a.dueDate && a.dueDate < today).reverse().slice(0, 15);
-      const assignRows = list => list.map(a => `<tr><td>${esc(a.title)}</td><td>${esc(courseName(a.courseId) || a.course)}</td><td>${fmtDate(a.dueDate)}</td></tr>`).join('');
-      el.innerHTML = `<div class="pp-card"><h2>Scores</h2>
+      const statusFor = a => {
+        const sub = subFor(a);
+        if (sub && sub.status === 'graded') {
+          const fb = sub.feedback ? `<div class="pp-muted" style="margin-top:2px;">${esc(sub.feedback)}</div>` : '';
+          return `<span class="pp-pill ok">Graded${sub.grade != null ? ': ' + esc(sub.grade) + '%' : ''}</span>${fb}`;
+        }
+        if (sub) {
+          const bits = [sub.submittedAt ? `Submitted ${fmtDate(sub.submittedAt)}` : 'Submitted', (sub.files || []).length ? `${sub.files.length} file${sub.files.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' &middot; ');
+          return `<span class="pp-pill warn">Awaiting grading</span><div class="pp-muted" style="margin-top:2px;">${esc(bits)}</div>`;
+        }
+        if (a.dueDate && a.dueDate < today) return '<span class="pp-pill bad">Not submitted - overdue</span>';
+        return '<span class="pp-pill">Not submitted</span>';
+      };
+      const assignRows = assignments.map(a => `<tr>
+        <td>${esc(a.title)}<div class="pp-muted" style="margin-top:2px;">${esc(courseName(a.courseId) || a.course)}${a.dueDate ? ` &middot; Due ${esc(fmtDate(a.dueDate) || a.dueDate)}` : ''}</div></td>
+        <td>${statusFor(a)}</td></tr>`).join('');
+
+      el.innerHTML = `<div class="pp-card"><h2>Exam &amp; test scores</h2>
+          <p class="pp-sub" style="margin:0 0 12px;">Marks the teachers record for exams and class tests. These are separate from assignment work below.</p>
           ${grades.length ? `<div class="pp-grid">${statCard('Average score', sum.average === null ? '--' : sum.average, sum.count ? `${sum.count} subject${sum.count === 1 ? '' : 's'} scored` : '')}</div>
           <div class="pp-scroll"><table class="pp-table"><thead><tr><th>Subject</th><th>Score</th></tr></thead><tbody>${gradeRows}</tbody></table></div>`
-          : `<p class="pp-muted">No scores have been recorded for ${esc(s.child.name)} yet.</p>`}</div>
-        <div class="pp-card"><h2>Assignments</h2>
-          ${assignments.length ? `<h3>Upcoming</h3>${upcoming.length ? `<div class="pp-scroll"><table class="pp-table"><thead><tr><th>Assignment</th><th>Subject</th><th>Due</th></tr></thead><tbody>${assignRows(upcoming)}</tbody></table></div>` : '<p class="pp-muted">Nothing due right now.</p>'}
-          ${past.length ? `<h3>Recently due</h3><div class="pp-scroll"><table class="pp-table"><thead><tr><th>Assignment</th><th>Subject</th><th>Was due</th></tr></thead><tbody>${assignRows(past)}</tbody></table></div>` : ''}`
+          : `<p class="pp-muted">No exam or test scores have been recorded for ${esc(s.child.name)} yet.</p>`}</div>
+        <div class="pp-card"><h2>Assignment work</h2>
+          <p class="pp-sub" style="margin:0 0 12px;">Assignments set by the teachers, and whether ${esc(s.child.name)} has submitted them and what they were graded.</p>
+          ${assignments.length ? `<div class="pp-scroll"><table class="pp-table"><thead><tr><th>Assignment</th><th>Status</th></tr></thead><tbody>${assignRows}</tbody></table></div>`
           : `<p class="pp-muted">No assignments have been set for ${esc(s.child.name)}'s subjects yet.</p>`}</div>`;
     }
   };
@@ -457,11 +513,18 @@
         html += `</div>`;
       } else {
         const q = fee.quote;
+        // Which lesson type(s) the paid packs were bought as - older packs may
+        // not record it, in which case the parent is asked to confirm.
+        const packTypes = Array.from(new Set((access.tuitionPackages || []).map(p => p.sessionType).filter(Boolean)));
+        const typeLabel = packTypes.length
+          ? packTypes.map(t => TUITION_SESSION_TYPES[t] || t).join(' and ')
+          : ((access.tuitionPackages || []).length ? 'Not recorded on older packs - please confirm with the school' : 'None purchased yet');
         html += `<div class="pp-card"><div class="pp-row"><div><h2>${esc(semLabel)}</h2><div class="pp-muted">${esc(programme)} &middot; Tuition</div></div>${feePill(fee)}</div>`;
         if (!q.hasFee) {
           html += `<p class="pp-muted" style="margin-top:12px;">${esc(q.message || 'The school has not finished setting the tuition rates yet. Please contact the school.')}</p>`;
         } else {
           html += `<div class="pp-grid">
+            ${statCard('Lesson type purchased', esc(typeLabel), 'Small group or one-on-one, per paid pack')}
             ${['group', 'one_on_one'].filter(t => q.types[t]).map(t => statCard(TUITION_SESSION_TYPES[t] + ' - pack of 5', formatUsd(q.types[t].packUsd), `${formatUsd(q.types[t].sessionUsd)} a lesson, about ${kes(q.types[t].packKes)}`)).join('')}
             ${statCard('Paid so far', kes(q.amountPaid), `${q.packagesPurchased} lesson pack${q.packagesPurchased === 1 ? '' : 's'} this semester`)}
             ${statCard('Prepaid lessons left', access.lessonCreditsRemaining, (access.demoAvailable ? 'Plus a free 30-minute demo lesson. ' : '') + 'A lesson is used when the teacher marks attendance')}</div>`;
@@ -478,7 +541,11 @@
         when: p.paidAt || p.updatedAt, label: getSemesterLabel(p.academicYearStart, p.semester) + ' fee',
         amount: p.amount, status: p.status === 'paid' ? 'Paid' : 'Pending'
       }));
-      packs.forEach(p => history.push({ when: p.paidAt, label: `Tuition pack - ${getSemesterLabel(p.academicYearStart, p.semester)}`, amount: p.amount, status: 'Paid' }));
+      packs.forEach(p => history.push({
+        when: p.paidAt,
+        label: `Tuition pack${p.sessionType ? ' (' + (TUITION_SESSION_TYPES[p.sessionType] || p.sessionType) + ')' : ''} - ${getSemesterLabel(p.academicYearStart, p.semester)}`,
+        amount: p.amount, status: 'Paid'
+      }));
       history.sort((a, b) => String(b.when || '').localeCompare(String(a.when || '')));
       html += `<div class="pp-card"><h2>Payment history</h2>${history.length
         ? `<div class="pp-scroll"><table class="pp-table"><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>Status</th></tr></thead><tbody>${history.map(h =>
@@ -600,21 +667,6 @@
     modal.style.display = 'flex';
   }
 
-  // ---- Announcements ----
-  PAGES.announcements = {
-    title: 'Announcements',
-    sub: 'Notices from the school',
-    allChildren: true,
-    async render(el) {
-      const { data, error } = await sb.from('announcements').select('*').order('date', { ascending: false }).limit(60);
-      if (error) { el.innerHTML = '<div class="pp-card"><h2>Announcements</h2><p class="pp-muted">Announcements could not be loaded right now.</p></div>'; return; }
-      const list = (data || []).map(rowToCamel).filter(a => !/teacher|staff/i.test(String(a.audience || '')));
-      el.innerHTML = `<div class="pp-card"><h2>Latest announcements</h2>${list.length
-        ? list.map(a => `<div class="list-row"><div><div class="t">${esc(a.title)}</div><div class="d">${fmtDate(a.date)} &middot; ${esc(a.author || 'School')}${a.course ? ' &middot; ' + esc(a.course) : ''}</div></div></div>`).join('')
-        : '<p class="pp-muted">There are no announcements right now.</p>'}</div>`;
-    }
-  };
-
   // ---- Messages (teachers of their children + the school office) ----
   PAGES.messages = {
     title: 'Messages',
@@ -643,9 +695,12 @@
           <div class="pp-field"><label>Email (used to sign in)</label><input value="${esc(u.email)}" disabled></div>
           <div class="pp-actions"><button class="btn btn-gold btn-sm" id="saveProfile">Save details</button></div><div id="profileMsg" class="pp-muted" style="margin-top:8px;"></div></div>
         <div class="pp-card"><h2>Change password</h2>
+          <div class="pp-field"><label for="accPassCur">Current password</label><input id="accPassCur" type="password" autocomplete="current-password"></div>
           <div class="pp-field"><label for="accPass">New password</label><input id="accPass" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters"></div>
           <div class="pp-field"><label for="accPass2">Confirm new password</label><input id="accPass2" type="password" minlength="8" autocomplete="new-password"></div>
-          <div class="pp-actions"><button class="btn btn-gold btn-sm" id="savePass">Change password</button></div><div id="passMsg" class="pp-muted" style="margin-top:8px;"></div></div>
+          <div class="pp-actions"><button class="btn btn-gold btn-sm" id="savePass">Update password</button></div>
+          <div id="passError" class="error-message"></div>
+          <div id="passSuccess" class="success-message" style="display:none;">Password updated.</div></div>
         <div class="pp-card"><h2>Linked students</h2>${s.children.length
           ? s.children.map(c => `<div class="list-row"><div><div class="t">${esc(c.name)}</div><div class="d">${[c.grade, c.curriculum, learningTypeOf(c)].filter(Boolean).map(esc).join(' &middot; ')}</div></div></div>`).join('')
           : '<p class="pp-muted">No student is linked to this account yet.</p>'}</div>`;
@@ -658,13 +713,32 @@
         $('profileMsg').textContent = res ? 'Saved.' : 'Could not save your details. Please try again.';
         if (res) { $('userName').textContent = name; state.user.name = name; }
       });
+      if (typeof attachPasswordStrength === 'function') attachPasswordStrength('accPass');
       $('savePass').addEventListener('click', async () => {
+        const current = $('accPassCur').value;
         const p1 = $('accPass').value, p2 = $('accPass2').value;
-        if (p1.length < 8) { $('passMsg').textContent = 'Use at least 8 characters.'; return; }
-        if (p1 !== p2) { $('passMsg').textContent = 'The two passwords do not match.'; return; }
+        const errEl = $('passError'), okEl = $('passSuccess'), btn = $('savePass');
+        errEl.textContent = '';
+        okEl.style.display = 'none';
+        if (p1 !== p2) { errEl.textContent = 'New passwords do not match.'; return; }
+        if (p1.length < 8) { errEl.textContent = 'New password must be at least 8 characters.'; return; }
+        btn.disabled = true;
+        btn.textContent = 'Updating...';
+        // Re-authenticate with the current password first, same as the student
+        // and teacher portals - Supabase Auth never stores it in plain text.
+        const { error: reauthError } = await sb.auth.signInWithPassword({ email: u.email, password: current });
+        if (reauthError) {
+          btn.disabled = false;
+          btn.textContent = 'Update password';
+          errEl.textContent = 'Current password is incorrect.';
+          return;
+        }
         const { error } = await sb.auth.updateUser({ password: p1 });
-        $('passMsg').textContent = error ? error.message : 'Password changed.';
-        if (!error) { $('accPass').value = ''; $('accPass2').value = ''; }
+        btn.disabled = false;
+        btn.textContent = 'Update password';
+        if (error) { errEl.textContent = error.message || 'Could not update your password.'; return; }
+        okEl.style.display = 'block';
+        $('accPassCur').value = ''; $('accPass').value = ''; $('accPass2').value = '';
       });
     }
   };

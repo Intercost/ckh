@@ -111,7 +111,6 @@
     ['fees', 'fees.html', 'Fees & Payments', ICON.fees],
     ['lessons', 'lessons.html', 'Lessons & Recordings', ICON.live],
     ['messages', 'messages.html', 'Messages', ICON.messages],
-    ['announcements', 'announcements.html', 'Announcements', ICON.announcements],
     ['account', 'account.html', 'My Account', ICON.account]
   ];
 
