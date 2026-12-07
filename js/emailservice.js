@@ -1,8 +1,14 @@
 /**
- * CKH International School — EmailJS Service
+ * CKH International School — Email Service (Resend)
  * Handles confirmation emails for student and teacher applications.
  *
- * Template variables used (set these in your EmailJS template):
+ * Emails go out through Resend first (Supabase Edge Function `send-email`,
+ * which holds the secret RESEND_API_KEY) and fall back to EmailJS when Resend
+ * is over its daily quota or unavailable. See "Hybrid sending" below.
+ * The function names below are unchanged from the old EmailJS version, so no
+ * page needs to change. (The params below keep their old names.)
+ *
+ * Parameters used:
  *   {{to_name}}           — recipient's name
  *   {{to_email}}          — recipient's email address
  *   {{ref_number}}        — application reference number  e.g. ADM-1234 / JOB-5678
@@ -12,9 +18,118 @@
  *   {{reply_to}}          — reply-to address
  */
 
-const EMAILJS_PUBLIC_KEY  = 'qgK5ln7VTxefX0Ciw';
-const EMAILJS_SERVICE_ID  = 'service_q74cetv';
-const EMAILJS_TEMPLATE_ID = 'template_7reiyko';
+// ---------------------------------------------------------------------------
+// Hybrid sending: Resend first, EmailJS as the backup.
+//   1. Every email is tried on Resend (Supabase Edge Function `send-email`).
+//   2. If Resend is out of quota (free plan: 100/day), down, or unreachable,
+//      the same email is sent through EmailJS instead (the original templates).
+//   3. After a quota/outage failure this browser skips Resend for a few minutes
+//      so each email is not delayed; it then tries Resend again, so once the
+//      daily quota resets, sending moves back to Resend by itself.
+// Real problems (bad address, missing fields) are NOT retried on EmailJS.
+// ---------------------------------------------------------------------------
+const EMAILJS_PUBLIC_KEY            = 'qgK5ln7VTxefX0Ciw';   // public by design
+const EMAILJS_SERVICE_ID            = 'service_q74cetv';
+const EMAILJS_TEMPLATE_ID           = 'template_7reiyko';  // "Application Received" layout
+const EMAILJS_DECISION_TEMPLATE_ID  = 'template_r7d8tvu';  // general notice layout (subject = {{subject}})
+const RESEND_SKIP_KEY               = 'ckh_resend_skip_until';
+const RESEND_SKIP_MS                = 10 * 60 * 1000;
+
+async function resendSend(p) {
+    let skipUntil = 0;
+    try { skipUntil = Number(localStorage.getItem(RESEND_SKIP_KEY) || 0); } catch (e) { /* storage blocked */ }
+
+    if (Date.now() >= skipUntil) {
+        try {
+            const out = await sendViaResend(p);
+            try { localStorage.removeItem(RESEND_SKIP_KEY); } catch (e) { /* ignore */ }
+            return out;
+        } catch (err) {
+            if (!err || !err.fallback) throw err;   // a real error: do not retry elsewhere
+            try { localStorage.setItem(RESEND_SKIP_KEY, String(Date.now() + RESEND_SKIP_MS)); } catch (e) { /* ignore */ }
+            console.warn('[Email] Resend unavailable (' + (err.message || 'error') + '). Sending through EmailJS instead.');
+        }
+    }
+    return sendViaEmailJS(p);
+}
+
+// Backup route: EmailJS REST API (no SDK needed). Uses the old template params.
+async function sendViaEmailJS(p) {
+    const params = {
+        to_name:          p.to_name,
+        to_email:         p.to_email,
+        ref_number:       p.ref_number,
+        application_type: p.application_type,
+        subject:          p.subject,
+        message:          p.message,
+        extra_details:    p.extra_details,
+        reply_to:         p.reply_to
+    };
+    const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            service_id:      EMAILJS_SERVICE_ID,
+            template_id:     p.layout === 'received' ? EMAILJS_TEMPLATE_ID : EMAILJS_DECISION_TEMPLATE_ID,
+            user_id:         EMAILJS_PUBLIC_KEY,
+            template_params: params
+        })
+    });
+    if (!res.ok) {
+        let msg = '';
+        try { msg = await res.text(); } catch (e) { /* ignore */ }
+        const err = new Error(msg || 'The email could not be sent.');
+        err.text = err.message;
+        throw err;
+    }
+    return { ok: true, via: 'emailjs' };
+}
+
+// Primary route: one email through the `send-email` Edge Function (Resend).
+// `p` uses the old EmailJS parameter names: to_email, to_name, subject,
+// message, application_type, ref_number, reply_to. Throws on failure with
+// err.text / err.message set; err.fallback = true when EmailJS should take over.
+async function sendViaResend(p) {
+    const base = (typeof SUPABASE_URL !== 'undefined') ? SUPABASE_URL : 'https://uihyoelzilsnizuyrgoj.supabase.co';
+    const anon  = (typeof SUPABASE_ANON_KEY !== 'undefined') ? SUPABASE_ANON_KEY : '';
+    const ref   = String(p.ref_number || '');
+    const isAppRef = /^[A-Z]{2,5}-\d+/.test(ref);
+    const extra = String(p.extra_details || '');
+    const payload = {
+        to:        p.to_email,
+        toName:    p.to_name || '',
+        subject:   p.subject || (`${p.application_type || 'Message'}${isAppRef ? ` (${ref})` : ''} - CKH International School`),
+        text:      p.message,
+        heading:   p.application_type || '',
+        refNumber: ref,
+        extra:     extra === 'Login details' ? '' : extra,   // placeholder text, not worth a details box
+        replyTo:   p.reply_to || '',
+        layout:    p.layout === 'received' ? 'received' : 'decision'
+    };
+    let res;
+    try {
+        res = await fetch(`${base}/functions/v1/send-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'apikey': anon, 'Authorization': `Bearer ${anon}` },
+            body: JSON.stringify(payload)
+        });
+    } catch (netErr) {
+        const err = new Error('Could not reach the email service.');
+        err.text = err.message;
+        err.fallback = true;   // offline / blocked: let EmailJS try
+        throw err;
+    }
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* non-JSON error body */ }
+    if (!res.ok || !data.ok) {
+        const err = new Error(data.error || 'The email could not be sent.');
+        err.text = err.message;
+        // quota/rate limit from Resend (data.quota) or a server-side failure => back up on EmailJS
+        err.fallback = !!data.quota || res.status >= 500;
+        throw err;
+    }
+    return data;
+}
 
 // Returns `list` with duplicate recipients removed. Matching is
 // case-insensitive and trimmed; empty addresses are dropped. Accepts plain
@@ -33,8 +148,6 @@ function dedupeEmailRecipients(list) {
     });
     return out;
 }
-// Separate template for admission decisions (approved / rejected): its subject is {{subject}}
-const EMAILJS_DECISION_TEMPLATE_ID = 'template_r7d8tvu';
 // Public page where teacher applicants follow their application (reference + email)
 const TRACK_URL = 'https://www.ckhinternationalschool.com/track-application.html';
 // Application notices go to the admissions team mailbox; also the reply-to on outgoing emails
@@ -43,23 +156,8 @@ const ADMIN_EMAIL         = 'admissions@ckhinternationalschool.com';
 // admin "Recommend" action. Single source of truth: change it here only.
 const OWNER_EMAIL         = 'calebikwara.ceo@ckhinternationalschool.com';
 
-/** Initialise EmailJS (v4 syntax). Called on DOMContentLoaded. */
-function initEmailJS() {
-    if (typeof emailjs !== 'undefined') {
-        // EmailJS v4 requires an object — NOT a bare string
-        emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY });
-        console.log('[EmailJS] Initialised.');
-    } else {
-        console.warn('[EmailJS] SDK not loaded yet.');
-    }
-}
-
-// Initialise as soon as the DOM (and therefore the CDN script) is ready
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initEmailJS);
-} else {
-    initEmailJS(); // already loaded
-}
+/** Kept as a no-op so any page that still calls it keeps working. Resend needs no browser SDK. */
+function initEmailJS() {}
 
 /**
  * Sends two emails:
@@ -77,11 +175,6 @@ if (document.readyState === 'loading') {
  *                                         gets only one notice per application.
  */
 async function sendApplicationEmails({ toName, toEmail, refNumber, applicationType, extraDetails = '', notifyStaff = true }) {
-    if (typeof emailjs === 'undefined') {
-        console.warn('[EmailJS] SDK not available — skipping email send.');
-        return;
-    }
-
     // ── 1. Applicant confirmation ──────────────────────────────────────────────
     const isTeacherApp = /teacher/i.test(applicationType);
     const applicantMessage = isTeacherApp
@@ -95,15 +188,15 @@ async function sendApplicationEmails({ toName, toEmail, refNumber, applicationTy
         application_type: applicationType,
         message:          applicantMessage,
         extra_details:    extraDetails,
-        reply_to:         ADMIN_EMAIL
+        reply_to:         ADMIN_EMAIL,
+        layout:           'received'
     };
 
     try {
-        // Pass publicKey as 4th arg — works even if init() hasn't fired yet (v4)
-        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, applicantParams, { publicKey: EMAILJS_PUBLIC_KEY });
-        console.log(`[EmailJS] Confirmation sent to applicant: ${toEmail}`);
+        await resendSend(applicantParams);
+        console.log(`[Email] Confirmation sent to applicant: ${toEmail}`);
     } catch (err) {
-        console.error('[EmailJS] Failed to send applicant confirmation:', err);
+        console.error('[Email] Failed to send applicant confirmation:', err);
     }
 
     // ── 2. Admissions team notification ────────────────────────────────────────
@@ -119,14 +212,15 @@ async function sendApplicationEmails({ toName, toEmail, refNumber, applicationTy
         application_type: applicationType,
         message:          `A new ${applicationType} has just been submitted on the CKH portal.\n\nApplicant: ${toName}\nEmail: ${toEmail}\nReference: ${refNumber}`,
         extra_details:    extraDetails,
-        reply_to:         toEmail
+        reply_to:         toEmail,
+        layout:           'received'
     };
 
     try {
-        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, adminParams, { publicKey: EMAILJS_PUBLIC_KEY });
-        console.log(`[EmailJS] Admissions team notification sent to: ${ADMIN_EMAIL}`);
+        await resendSend(adminParams);
+        console.log(`[Email] Admissions team notification sent to: ${ADMIN_EMAIL}`);
     } catch (err) {
-        console.error('[EmailJS] Failed to send admissions team notification:', err);
+        console.error('[Email] Failed to send admissions team notification:', err);
     }
 }
 
@@ -144,10 +238,6 @@ async function sendApplicationEmails({ toName, toEmail, refNumber, applicationTy
  */
 async function sendTeacherCredentialsEmail({ toName, toEmail, tempPassword, portalUrl = '', isReset = false }) {
     if (!toEmail) return { success: false, message: 'This teacher has no email address saved.' };
-    if (typeof emailjs === 'undefined') {
-        console.warn('[EmailJS] SDK not available - skipping credentials email.');
-        return { success: false, message: 'The email service did not load. Check your internet connection and refresh.' };
-    }
 
     const subject = isReset
         ? 'Your CKH Teacher Portal password has been reset'
@@ -173,11 +263,11 @@ async function sendTeacherCredentialsEmail({ toName, toEmail, tempPassword, port
     };
 
     try {
-        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
-        console.log(`[EmailJS] Teacher credentials emailed to: ${toEmail}`);
+        await resendSend(params);
+        console.log(`[Email] Teacher credentials emailed to: ${toEmail}`);
         return { success: true };
     } catch (err) {
-        console.error(`[EmailJS] Failed to email credentials to ${toEmail}:`, err);
+        console.error(`[Email] Failed to email credentials to ${toEmail}:`, err);
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }
@@ -209,12 +299,6 @@ async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '',
     ].filter(Boolean));
     if (recipients.length === 0) return result;
     result.attempted = true;
-
-    if (typeof emailjs === 'undefined') {
-        console.warn('[EmailJS] SDK not available - skipping decision email.');
-        recipients.forEach(r => result.failed.push(r.email));
-        return result;
-    }
 
     const forProgramme = programmeName ? ` to ${programmeName}` : '';
     let subject, applicationType, body;
@@ -250,11 +334,11 @@ async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '',
             reply_to:         ADMIN_EMAIL
         };
         try {
-            await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
+            await resendSend(params);
             result.sentTo.push(r.email);
-            console.log(`[EmailJS] Decision (${decision}) email sent to: ${r.email}`);
+            console.log(`[Email] Decision (${decision}) email sent to: ${r.email}`);
         } catch (err) {
-            console.error(`[EmailJS] Failed to send decision email to ${r.email}:`, err);
+            console.error(`[Email] Failed to send decision email to ${r.email}:`, err);
             result.failed.push(r.email);
         }
     }
@@ -277,10 +361,6 @@ async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '',
  */
 async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewAt, details = '', meetingLink = '' }) {
     if (!toEmail) return { success: false, message: 'This applicant has no email address saved.' };
-    if (typeof emailjs === 'undefined') {
-        console.warn('[EmailJS] SDK not available - skipping interview invitation.');
-        return { success: false, message: 'The email service did not load. Check your internet connection and refresh.' };
-    }
 
     const when = new Date(interviewAt);
     const whenText = when.toLocaleString('en-GB', {
@@ -310,11 +390,11 @@ async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewA
     };
 
     try {
-        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
-        console.log(`[EmailJS] Interview invitation sent to: ${toEmail}`);
+        await resendSend(params);
+        console.log(`[Email] Interview invitation sent to: ${toEmail}`);
         return { success: true };
     } catch (err) {
-        console.error(`[EmailJS] Failed to send interview invitation to ${toEmail}:`, err);
+        console.error(`[Email] Failed to send interview invitation to ${toEmail}:`, err);
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }
@@ -333,10 +413,6 @@ async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewA
  */
 async function sendParentCredentialsEmail({ toName, toEmail, studentName, tempPassword = '', portalUrl = '' }) {
     if (!toEmail) return { success: false, message: 'This parent has no email address saved.' };
-    if (typeof emailjs === 'undefined') {
-        console.warn('[EmailJS] SDK not available - skipping parent email.');
-        return { success: false, message: 'The email service did not load. Check your internet connection and refresh.' };
-    }
 
     const isNew = !!tempPassword;
     const subject = isNew
@@ -364,11 +440,11 @@ async function sendParentCredentialsEmail({ toName, toEmail, studentName, tempPa
     };
 
     try {
-        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
-        console.log(`[EmailJS] Parent portal email sent to: ${toEmail}`);
+        await resendSend(params);
+        console.log(`[Email] Parent portal email sent to: ${toEmail}`);
         return { success: true };
     } catch (err) {
-        console.error(`[EmailJS] Failed to email parent ${toEmail}:`, err);
+        console.error(`[Email] Failed to email parent ${toEmail}:`, err);
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }
@@ -386,10 +462,6 @@ async function sendParentCredentialsEmail({ toName, toEmail, studentName, tempPa
  */
 async function sendMoreInfoRequestEmail({ toName, toEmail, refNumber, note }) {
     if (!toEmail) return { success: false, message: 'This applicant has no email address saved.' };
-    if (typeof emailjs === 'undefined') {
-        console.warn('[EmailJS] SDK not available - skipping more-info email.');
-        return { success: false, message: 'The email service did not load. Check your internet connection and refresh.' };
-    }
 
     const trackUrl = `${TRACK_URL}?ref=${encodeURIComponent(refNumber)}`;
     const body =
@@ -415,11 +487,11 @@ async function sendMoreInfoRequestEmail({ toName, toEmail, refNumber, note }) {
     };
 
     try {
-        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
-        console.log(`[EmailJS] More-info request sent to: ${toEmail}`);
+        await resendSend(params);
+        console.log(`[Email] More-info request sent to: ${toEmail}`);
         return { success: true };
     } catch (err) {
-        console.error(`[EmailJS] Failed to send more-info request to ${toEmail}:`, err);
+        console.error(`[Email] Failed to send more-info request to ${toEmail}:`, err);
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }
@@ -430,16 +502,12 @@ async function sendMoreInfoRequestEmail({ toName, toEmail, refNumber, note }) {
  * Never throws.
  */
 async function sendApplicantResponseAdminEmail({ refNumber, applicantName = '', applicantEmail = '', docCount = 0 }) {
-    if (typeof emailjs === 'undefined') {
-        console.warn('[EmailJS] SDK not available - skipping applicant-response notification.');
-        return { success: false, message: 'The email service did not load.' };
-    }
     const body =
         `${applicantName || 'An applicant'} (${applicantEmail || 'no email'}) has uploaded ${docCount || 'some'} document${docCount === 1 ? '' : 's'} ` +
         `in response to the school's request for more information on teacher application ${refNumber}.\n\n` +
         `The application is back to Pending review. Open Teacher Management to view the new documents.`;
     try {
-        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, {
+        await resendSend({
             to_name:          'CKH Admissions',
             to_email:         ADMIN_EMAIL,
             ref_number:       refNumber,
@@ -448,10 +516,10 @@ async function sendApplicantResponseAdminEmail({ refNumber, applicantName = '', 
             message:          body,
             extra_details:    `Reference: ${refNumber}`,
             reply_to:         ADMIN_EMAIL
-        }, { publicKey: EMAILJS_PUBLIC_KEY });
+        });
         return { success: true };
     } catch (err) {
-        console.error('[EmailJS] Failed to notify admin of applicant response:', err);
+        console.error('[Email] Failed to notify admin of applicant response:', err);
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }
@@ -492,10 +560,6 @@ function cleanEmailText(value, maxLen = 500) {
  */
 async function sendTeacherRecommendationEmail({ application, courses = [], documentsText = '', note = '' }) {
     if (!application || !application.id) return { success: false, message: 'No application selected.' };
-    if (typeof emailjs === 'undefined') {
-        console.warn('[EmailJS] SDK not available - skipping recommendation email.');
-        return { success: false, message: 'The email service did not load. Check your internet connection and refresh.' };
-    }
 
     const courseById = new Map((courses || []).map(c => [String(c.id), c]));
     const app = application;
@@ -601,11 +665,11 @@ async function sendTeacherRecommendationEmail({ application, courses = [], docum
     };
 
     try {
-        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_DECISION_TEMPLATE_ID, params, { publicKey: EMAILJS_PUBLIC_KEY });
-        console.log(`[EmailJS] Recommendation sent to owner for applicant ${app.id}.`);
+        await resendSend(params);
+        console.log(`[Email] Recommendation sent to owner for applicant ${app.id}.`);
         return { success: true };
     } catch (err) {
-        console.error(`[EmailJS] Failed to send recommendation for ${app.id}:`, err);
+        console.error(`[Email] Failed to send recommendation for ${app.id}:`, err);
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }
