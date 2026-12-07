@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Recommended Applicants - CKH Admin Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../js/supabaseClient.js"></script>
+  <script src="../js/db.js"></script>
+  <script src="../js/nav.js"></script>
+  <script src="../js/docviewer.js"></script>
+  <link rel="icon" type="image/png" href="../ckh-nobg.png">
+  <style>
+    .rec-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:16px; }
+    .rec-card { background:#fff; border:1px solid var(--line,#d9dee7); border-radius:14px; padding:18px 20px; }
+    .rec-card h3 { margin:0 0 4px; font-size:16px; }
+    .rec-ref { font-size:12px; color:var(--ink-soft); margin-bottom:10px; }
+    .rec-row { font-size:13.5px; margin:6px 0; display:flex; gap:8px; flex-wrap:wrap; }
+    .rec-row .k { color:var(--ink-soft); min-width:110px; }
+    .rec-note { margin-top:10px; padding:10px 12px; background:var(--ivory-100,#f6f1e6); border:1px solid var(--line,#d9dee7); border-radius:10px; font-size:13px; white-space:pre-wrap; }
+    .rec-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+    .rec-verdict { display:inline-block; margin-top:10px; padding:4px 12px; border-radius:999px; font-size:12.5px; font-weight:700; }
+    .rec-verdict.pending { background:#fff4d6; color:#8a6a1f; }
+    .rec-verdict.shortlisted { background:#eaf6ef; color:#176b3a; }
+    .rec-verdict.interview { background:#e8effc; color:#1d4ed8; }
+    .rec-verdict.declined { background:#fdecea; color:#b3261e; }
+    .rec-decide { margin-top:14px; padding:14px; border:1px solid var(--line,#d9dee7); border-radius:12px; background:var(--ivory-100,#f6f1e6); }
+    .rec-decide .field { margin-bottom:10px; }
+    .rec-decide label { display:block; font-size:12px; font-weight:700; color:var(--ink-soft); margin-bottom:5px; text-transform:uppercase; letter-spacing:.04em; }
+    .rec-decide textarea { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid var(--line,#d9dee7); border-radius:8px; font:inherit; font-size:13.5px; }
+  </style>
+
+  <!-- PWA: installable CKH App -->
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="../icons/icon-180.png">
+  <script src="../js/pwa.js" defer></script>
+</head>
+<body>
+
+<!-- Mobile Header -->
+<div class="mobile-header">
+  <button class="hamburger-btn" onclick="toggleSidebar()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M4 6h16M4 12h16M4 18h16"/>
+    </svg>
+  </button>
+  <div class="mobile-brand">
+    <img src="../ckh-nobg.png" alt="CKH Crest">
+    <span class="name">CKH Admin Portal</span>
+  </div>
+  <div style="width:40px;"></div>
+</div>
+
+<!-- Overlay -->
+<div class="overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+
+<div class="dash-shell">
+  <aside class="dash-sidebar" id="sidebar">
+    <div class="dash-brand">
+      <div class="dash-brand-mark">
+        <img src="../ckh-nobg.png" alt="CKH Crest">
+        <span class="name">CKH Admin Portal</span>
+      </div>
+      <button class="sidebar-close-btn" onclick="toggleSidebar()" aria-label="Close menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+    <div class="dash-nav-container">
+      </div>
+    <div class="dash-bottom-section">
+      <div class="dash-user-info">
+        <div class="dash-user-avatar" id="userAvatar">CA</div>
+        <div class="dash-user-details">
+          <p class="dash-user-name" id="userName">CKH Admin</p>
+          <p class="dash-user-role" id="userRole">Administrator</p>
+        </div>
+      </div>
+      <button class="dash-logout-btn" onclick="logout(event)">Sign Out</button>
+    </div>
+  </aside>
+
+  <main class="dash-main">
+    <div class="dash-topbar">
+      <div>
+        <h1>Recommended applicants</h1>
+        <div class="who">Teacher applicants recommended by the admissions team</div>
+      </div>
+    </div>
+
+    <div class="rec-grid" id="recGrid"></div>
+    <div id="recEmpty" class="empty-state" style="display:none;">No applicants have been recommended yet. The admissions team sends recommendations from Teacher Management.</div>
+  </main>
+</div>
+
+<!-- Application detail modal -->
+<div class="modal-overlay" id="recModal">
+  <div class="modal-box" style="max-width:720px;">
+    <div class="modal-close"><button onclick="closeRecModal()">&#10005;</button></div>
+    <h2 id="recModalTitle">Application</h2>
+    <div id="recModalBody"></div>
+  </div>
+</div>
+
+<script>
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const escAttr = esc;
+
+  function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('sidebarOverlay').classList.toggle('open');
+  }
+
+  async function logout(e) {
+    e.preventDefault();
+    await sb.auth.signOut();
+    window.location.href = '../index.html';
+  }
+
+  async function requireAdmin() {
+    const user = await getCurrentUser();
+    if (!user) { window.location.href = '../index.html'; return null; }
+    if (user.role !== 'admin') {
+      window.location.href = user.role === 'teacher' ? '../teacher/dashboard.html' : '../student/dashboard.html';
+      return null;
+    }
+    const nameParts = user.name.split(' ');
+    const initials = nameParts.length >= 2
+      ? nameParts[0][0].toUpperCase() + nameParts[1][0].toUpperCase()
+      : nameParts[0][0].toUpperCase();
+    document.getElementById('userAvatar').textContent = initials;
+    document.getElementById('userName').textContent = user.name;
+    document.getElementById('userRole').textContent = adminScopeLabel(user) || 'Administrator';
+    return user;
+  }
+
+  const CEO_STATUS_LABEL = { pending: 'Awaiting your review', shortlisted: 'Shortlisted', interview: 'Interview suggested', declined: 'Declined' };
+  const CEO_STATUS_ORDER = { pending: 0, shortlisted: 1, interview: 2, declined: 3 };
+
+  let currentUser = null;
+  let recRows = [];        // joined { rec, app }
+  let courseNameById = new Map();
+  let activeRec = null;    // recommendation row open in the modal
+
+  function fmtWhen(iso) {
+    if (!iso) return '';
+    return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+
+  function levelsSummary(app) {
+    const tl = app.teachingLevels || app.teaching_levels || null;
+    if (!tl || typeof tl !== 'object') return '';
+    const parts = Object.entries(tl).map(([id, list]) => {
+      const name = courseNameById.get(String(id)) || 'Subject';
+      return `${name}: ${Array.isArray(list) ? list.join(', ') : list}`;
+    }).filter(Boolean);
+    return parts.join(' | ');
+  }
+
+  async function loadData() {
+    const [recs, apps, courses] = await Promise.all([
+      getTeacherApplicationRecommendations(),
+      getTeacherApplications(),
+      getCertCourses().catch(() => [])
+    ]);
+    courseNameById = new Map((courses || []).map(c => [String(c.id), c.name]));
+    const appById = new Map((apps || []).map(a => [String(a.id), a]));
+    recRows = (recs || [])
+      .map(rec => ({ rec, app: appById.get(String(rec.applicationId)) }))
+      .filter(row => row.app)
+      .sort((a, b) => {
+        const sa = CEO_STATUS_ORDER[a.rec.ceoStatus] ?? 9, sb = CEO_STATUS_ORDER[b.rec.ceoStatus] ?? 9;
+        if (sa !== sb) return sa - sb;
+        return String(b.rec.recommendedAt || '').localeCompare(String(a.rec.recommendedAt || ''));
+      });
+  }
+
+  function verdictHtml(rec) {
+    const s = rec.ceoStatus || 'pending';
+    const cls = ['pending', 'shortlisted', 'interview', 'declined'].includes(s) ? s : 'pending';
+    const when = rec.decidedAt ? ` - ${fmtWhen(rec.decidedAt)}` : '';
+    return `<span class="rec-verdict ${cls}">${esc(CEO_STATUS_LABEL[s] || s)}${esc(when)}</span>`;
+  }
+
+  function cardHtml(row) {
+    const { rec, app } = row;
+    return `<div class="rec-card">
+      <h3>${esc(app.name || 'Applicant')}</h3>
+      <div class="rec-ref">${esc(app.id)} - received ${esc(app.submittedAt ? fmtWhen(app.submittedAt) : '-')}</div>
+      <div class="rec-row"><span class="k">Subjects</span><span>${esc(app.certCourseName || '-')}</span></div>
+      ${levelsSummary(app) ? `<div class="rec-row"><span class="k">Levels</span><span>${esc(levelsSummary(app))}</span></div>` : ''}
+      <div class="rec-row"><span class="k">Recommended</span><span>${esc(fmtWhen(rec.recommendedAt))}</span></div>
+      ${rec.note ? `<div class="rec-note"><strong>Note from admissions:</strong><br>${esc(rec.note)}</div>` : ''}
+      ${rec.ceoNote ? `<div class="rec-note" style="background:#eef4ff;border-color:#c7d8f8;"><strong>Your note:</strong><br>${esc(rec.ceoNote)}</div>` : ''}
+      ${verdictHtml(rec)}
+      <div class="rec-actions">
+        <button type="button" class="btn btn-gold btn-sm" onclick="openRecModal('${escAttr(rec.applicationId)}')">Review application</button>
+      </div>
+    </div>`;
+  }
+
+  function render() {
+    document.getElementById('recGrid').innerHTML = recRows.map(cardHtml).join('');
+    document.getElementById('recEmpty').style.display = recRows.length ? 'none' : 'block';
+  }
+
+  function field(label, value, pre) {
+    return `<div class="profile-field"><label>${esc(label)}</label><div class="profile-value"${pre ? ' style="white-space:pre-line;"' : ''}>${esc(value || '-')}</div></div>`;
+  }
+
+  function openDocViewer(path, name, mimeType) {
+    openDocumentViewer({
+      title: name,
+      name,
+      type: mimeType,
+      getUrl: () => getSignedDocumentUrl(path),
+      getDownloadUrl: async () => {
+        const url = await getSignedDocumentUrl(path, 3600, name);
+        if (!url) throw new Error('unavailable');
+        return url;
+      }
+    });
+  }
+
+  function openRecModal(applicationId) {
+    const row = recRows.find(r => String(r.rec.applicationId) === String(applicationId));
+    if (!row) return;
+    activeRec = row.rec;
+    const app = row.app;
+    const emp = String(app.employmentType || app.employment_type || '').toLowerCase();
+    const docs = Array.isArray(app.documents) ? app.documents.slice() : [];
+    const isRegCert = d => d && (d.kind === 'registration_certificate' || /registration|tsc/i.test(String(d.name || '')));
+    docs.sort((a, b) => (isRegCert(b) ? 1 : 0) - (isRegCert(a) ? 1 : 0));
+
+    document.getElementById('recModalTitle').textContent = `Application ${app.id}`;
+    document.getElementById('recModalBody').innerHTML = `
+      ${field('Applicant', app.name)}
+      ${field('Received', app.submittedAt ? fmtWhen(app.submittedAt) : '-')}
+      ${field('Email', app.email)}
+      ${field('Phone / WhatsApp', app.phone)}
+      ${field('Subjects applied for', app.certCourseName)}
+      ${field('Levels they will teach', levelsSummary(app))}
+      ${field('Position applied for', emp === 'full-time' ? 'Full-time' : emp === 'part-time' ? 'Part-time' : 'Not specified')}
+      ${field('TSC Number', app.tscNumber)}
+      ${field('Qualifications / experience', app.qualifications, true)}
+      ${field("Applicant's notes", app.notes, true)}
+      ${field('Admin note on file', app.adminNote, true)}
+      ${app.interviewAt ? field('Interview', new Date(app.interviewAt).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + (app.interviewDetails ? ' - ' + app.interviewDetails : '')) : ''}
+      ${row.rec.note ? `<div class="profile-field"><label>Note from admissions</label><div class="profile-value" style="white-space:pre-line;">${esc(row.rec.note)}</div></div>` : ''}
+      <div class="profile-field"><label>Uploaded documents</label>
+        <div class="doc-btn-list">${docs.length
+          ? docs.map(d => `<button class="doc-view-btn" onclick="openDocViewer('${escAttr(d.path)}','${escAttr(d.name)}','${escAttr(d.type || '')}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> ${isRegCert(d) ? '&#11088; ' : ''}${esc(d.name)}</button>`).join('')
+          : '<div class="profile-value">No documents uploaded.</div>'}</div>
+      </div>
+      <div class="rec-decide">
+        <div class="field">
+          <label>Your decision</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-gold btn-sm" data-decide="shortlisted">Shortlist</button>
+            <button type="button" class="btn btn-outline btn-sm" data-decide="interview">Suggest interview</button>
+            <button type="button" class="btn btn-outline btn-sm" data-decide="declined" style="color:#b3261e;border-color:#f0b4b4;">Decline</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="recCeoNote">Note back to admissions (optional)</label>
+          <textarea id="recCeoNote" rows="3" maxlength="1000" placeholder="e.g. Strong candidate, please schedule an interview.">${esc(row.rec.ceoNote || '')}</textarea>
+        </div>
+        <div id="recDecideMsg" style="font-size:12.5px;"></div>
+        ${row.rec.ceoStatus !== 'pending' ? `<div style="font-size:12px;color:var(--ink-soft);margin-top:8px;">Current status: ${esc(CEO_STATUS_LABEL[row.rec.ceoStatus] || row.rec.ceoStatus)}${row.rec.decidedAt ? ' on ' + esc(fmtWhen(row.rec.decidedAt)) : ''}</div>` : ''}
+      </div>`;
+
+    document.getElementById('recModalBody').querySelectorAll('[data-decide]').forEach(btn => {
+      btn.addEventListener('click', () => decideRec(btn.dataset.decide));
+    });
+    document.getElementById('recModal').classList.add('open');
+  }
+
+  function closeRecModal() {
+    document.getElementById('recModal').classList.remove('open');
+    activeRec = null;
+  }
+
+  async function decideRec(status) {
+    if (!activeRec) return;
+    const note = (document.getElementById('recCeoNote').value || '').trim().slice(0, 1000);
+    const msg = document.getElementById('recDecideMsg');
+    msg.style.color = 'var(--ink-soft)';
+    msg.textContent = 'Saving...';
+    const res = await setTeacherApplicationCeoDecision(activeRec.applicationId, status, note, currentUser);
+    if (!res.success) {
+      msg.style.color = '#b3261e';
+      msg.textContent = 'Could not save: ' + (res.message || 'unknown error');
+      return;
+    }
+    activeRec.ceoStatus = status;
+    activeRec.ceoNote = note || null;
+    activeRec.decidedAt = new Date().toISOString();
+    msg.style.color = '#176b3a';
+    msg.textContent = 'Saved - the admissions team can see your decision.';
+    await loadData();
+    render();
+  }
+
+  window.onload = async function() {
+    currentUser = await requireAdmin();
+    if (!currentUser || !requireAdminScope(currentUser, 'recommended')) return;
+    await loadData();
+    render();
+  };
+</script>
+
+</body>
+</html>

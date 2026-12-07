@@ -262,13 +262,14 @@ async function getCurrentUser() {
 const ADMIN_SCOPE_LABELS = {
   full: 'Owner',
   people: 'Admissions & Staff admin',
-  operations: 'Finance & Operations admin'
+  operations: 'Finance & Operations admin',
+  ceo: 'Chief Executive'
 };
 
 // pageKey -> scopes allowed to open it. THIS IS THE SINGLE PLACE to change
 // when the director moves a section (e.g. Scheduled Interviews).
 const ADMIN_SCOPE_PAGES = {
-  'dashboard': ['full', 'people', 'operations'],
+  'dashboard': ['full', 'people', 'operations', 'ceo'],
   'teachers': ['full', 'people'],
   'admissions': ['full', 'people'],
   'academics': ['full', 'people'],
@@ -278,7 +279,8 @@ const ADMIN_SCOPE_PAGES = {
   'password-retrieval': ['full', 'operations'],
   'communication': ['full', 'operations'],
   'interviews': ['full', 'operations'],
-  'account': ['full', 'people', 'operations']
+  'recommended': ['full', 'ceo'],
+  'account': ['full', 'people', 'operations', 'ceo']
 };
 
 function adminScopeOf(user) {
@@ -390,6 +392,14 @@ async function getPortalNotificationItems(user) {
     const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
     const interviewsToday = jobs.filter(item => item.status === 'interview' && item.interviewAt && new Date(item.interviewAt) >= todayStart && new Date(item.interviewAt) <= todayEnd).length;
     if (interviewsToday) add(`interviews-today-${interviewsToday}`, `${interviewsToday} interview${interviewsToday === 1 ? '' : 's'} today`, 'Open Scheduled Interviews.', 'interviews.html');
+    // Recommended applicants waiting on the CEO (migration_48).
+    try {
+      const { count: recPending, error: recErr } = await sb.from('teacher_application_recommendations')
+        .select('id', { count: 'exact', head: true }).eq('ceo_status', 'pending');
+      if (!recErr && recPending) {
+        add(`ceo-recommended-pending-${recPending}`, `${recPending} recommended applicant${recPending === 1 ? '' : 's'} awaiting your review`, 'Open Recommended Applicants.', 'recommended.html');
+      }
+    } catch (_) { /* migration_48 not run yet */ }
     // Applicants who uploaded documents answering a "more info" request and
     // have not been opened since (isTeacherApplicationReplied is shared with
     // the dashboard count and the teachers.html filter).
@@ -480,11 +490,16 @@ async function getPortalNotificationItems(user) {
     // Scoped admins only see notifications for sections they manage:
     // people -> admissions/teachers/academics items, operations -> interviews.
     const scope = adminScopeOf(user);
+    if (scope === 'ceo') {
+      // CEO sees only his own items: stored notifications (new
+      // recommendations, decisions) plus the pending-review count.
+      return items.filter(item => item.id.startsWith('ntf-') || item.id.startsWith('ceo-recommended'));
+    }
     if (scope === 'people') {
-      return items.filter(item => !item.id.startsWith('interviews-today'));
+      return items.filter(item => !item.id.startsWith('interviews-today') && !item.id.startsWith('ceo-recommended'));
     }
     if (scope === 'operations') {
-      return items.filter(item => item.id.startsWith('interviews-today'));
+      return items.filter(item => item.id.startsWith('interviews-today') || item.id.startsWith('ntf-'));
     }
   }
   return items;
@@ -1886,6 +1901,54 @@ async function markTeacherApplicationRecommended(applicationId, admin) {
       recommended_by: admin && admin.id ? admin.id : null
     })
     .eq('id', applicationId);
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
+// ---------------------------------------------------------------------
+// CEO applicant recommendations (migration_48). The admissions team
+// recommends a teacher application to the CEO; the CEO reviews it on
+// admin/recommended.html and records shortlisted/interview/declined.
+// ---------------------------------------------------------------------
+async function getTeacherApplicationRecommendations() {
+  try {
+    const { data, error } = await sb.from('teacher_application_recommendations').select('*');
+    if (error) return [];
+    return (data || []).map(rowToCamel);
+  } catch (_) {
+    return [];
+  }
+}
+
+// Admissions side: create or update the recommendation (note is editable;
+// the CEO decision columns are trigger-protected in the database).
+async function upsertTeacherApplicationRecommendation(applicationId, user, note) {
+  const { data: existing } = await sb.from('teacher_application_recommendations')
+    .select('id').eq('application_id', applicationId).maybeSingle();
+  if (existing) {
+    const { error } = await sb.from('teacher_application_recommendations')
+      .update({ note: note || null })
+      .eq('id', existing.id);
+    if (error) return { success: false, message: error.message };
+    return { success: true };
+  }
+  const { error } = await sb.from('teacher_application_recommendations')
+    .insert({ application_id: applicationId, recommended_by: user && user.id, note: note || null });
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
+// CEO side: record the verdict. decided_by/at are stamped here; the DB
+// trigger rejects this for anyone who is not 'ceo' or 'full'.
+async function setTeacherApplicationCeoDecision(applicationId, status, note, user) {
+  const { error } = await sb.from('teacher_application_recommendations')
+    .update({
+      ceo_status: status,
+      ceo_note: note || null,
+      decided_by: user && user.id,
+      decided_at: new Date().toISOString()
+    })
+    .eq('application_id', applicationId);
   if (error) return { success: false, message: error.message };
   return { success: true };
 }

@@ -374,6 +374,14 @@
     if (unpaidInvoices > 0) pendingItems.push({ t: 'Outstanding fee invoices', d: 'Awaiting payment', tag: unpaidInvoices, cls: 'warn', href: 'finance.html' });
     if (teachersNoSubjects > 0) pendingItems.push({ t: 'Teachers without subjects', d: 'Assign subjects in Teacher Management', tag: teachersNoSubjects, cls: 'warn', href: 'teachers.html' });
     if (coursesNoTeacher > 0) pendingItems.push({ t: 'Courses without a teacher', d: 'Assign a teacher in Academics', tag: coursesNoTeacher, cls: 'warn', href: 'academics.html' });
+    // Recommended applicants waiting on the CEO (migration_48). Only the
+    // CEO and owner can open recommended.html (ADMIN_SCOPE_PAGES), so the
+    // scopedPending filter hides this for the other scopes.
+    try {
+      const { count: recPending, error: recErr } = await sb.from('teacher_application_recommendations')
+        .select('id', { count: 'exact', head: true }).eq('ceo_status', 'pending');
+      if (!recErr && recPending) pendingItems.push({ t: 'Recommended applicants awaiting CEO review', d: 'Open Recommended Applicants', tag: recPending, cls: 'warn', href: 'recommended.html' });
+    } catch (_) { /* migration_48 not run yet */ }
     const scopedPending = pendingItems.filter(p => canSee(String(p.href).replace(/\.html.*$/, '')));
     if (scopedPending.length === 0) {
       pendingList.innerHTML = '<div class="empty-state">Nothing needs your attention. 🎉</div>';

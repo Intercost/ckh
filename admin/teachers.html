@@ -483,7 +483,7 @@
         </div>
         <div id="jobRecommendPanel" style="display:none;margin-top:14px;padding:14px;border:1px solid rgba(201,161,58,0.55);border-radius:10px;background:#fffaf0;">
           <div class="field">
-            <label>Send this applicant to <strong id="jobRecommendTo"></strong></label>
+            <label>Send this applicant to <strong>the CEO portal</strong> (Recommended Applicants page)</label>
           </div>
           <div class="field">
             <label for="jobRecommendNote">Why do you recommend this applicant? (optional)</label>
@@ -494,7 +494,7 @@
             <button class="btn btn-gold btn-sm" id="jobRecommendSendBtn" onclick="confirmJobRecommend()">Send recommendation</button>
             <button class="btn btn-outline btn-sm" onclick="hideJobRecommendPanel()">Cancel</button>
           </div>
-          <div style="font-size:12px;margin-top:8px;opacity:0.7;">Emails the school owner a summary of the application with secure document links (valid 7 days). The application status does not change.</div>
+          <div style="font-size:12px;margin-top:8px;opacity:0.7;">Adds this applicant to the CEO's Recommended Applicants page with your note. The CEO can shortlist, suggest an interview or decline - you will see the decision here. The application status does not change.</div>
           <div id="jobRecommendResult" style="font-size:12.5px;margin-top:8px;"></div>
         </div>
       </div>
@@ -1209,6 +1209,7 @@
 
   let activeJobApplicationId = null;
   let activeJobApplication = null;
+  let jobRecByAppId = {}; // applicationId -> teacher_application_recommendations row (camelCase)
 
   const JOB_STATUS_LABEL = {
     pending: 'Pending review',
@@ -1290,12 +1291,30 @@
     renderJobApplications();
   }
 
+  const CEO_STATUS_LABEL = { pending: 'Awaiting CEO review', shortlisted: 'CEO: shortlisted', interview: 'CEO: interview suggested', declined: 'CEO: declined' };
+
+  function jobCeoReviewHtml(rec) {
+    if (!rec) return '';
+    const s = rec.ceoStatus || 'pending';
+    const cls = s === 'declined' ? 'bad' : s === 'pending' ? 'warn' : 'good';
+    const when = rec.decidedAt ? ` - ${ckhFormatDateTime(rec.decidedAt)}` : '';
+    const note = rec.ceoNote ? `<div style="font-size:11.5px;color:var(--ink-soft);margin-top:3px;">CEO note: ${escapeHtml(rec.ceoNote)}</div>` : '';
+    return `<span class="status-pill ${cls}" style="margin-top:5px;">${escapeHtml(CEO_STATUS_LABEL[s] || s)}${escapeHtml(when)}</span>${note}`;
+  }
+
   function jobRecommendedBadgeHtml(a) {
-    if (!a || !a.recommendedAt) return '';
-    const when = ckhFormatDateTime(a.recommendedAt);
-    if (!when) return '';
-    const rel = ckhRelativeTime(a.recommendedAt);
-    return `<span class="rec-pill" title="Recommended to the school owner ${escapeHtml(rel)}">Recommended to owner - ${escapeHtml(when)}</span>`;
+    const rec = jobRecByAppId[String(a && a.id)];
+    const ceo = jobCeoReviewHtml(rec);
+    let badge = '';
+    if (a && a.recommendedAt) {
+      const when = ckhFormatDateTime(a.recommendedAt);
+      if (when) {
+        const rel = ckhRelativeTime(a.recommendedAt);
+        badge = `<span class="rec-pill" title="Recommended to the CEO ${escapeHtml(rel)}">Recommended to CEO - ${escapeHtml(when)}</span>`;
+      }
+    }
+    if (!badge && !ceo) return '';
+    return `<div>${badge}${ceo}</div>`;
   }
 
   function jobStatusHtml(a) {
@@ -1332,7 +1351,17 @@
     renderJobApplications();
   }
 
+  async function refreshJobRecs() {
+    jobRecByAppId = {};
+    try {
+      (await getTeacherApplicationRecommendations()).forEach(rec => {
+        jobRecByAppId[String(rec.applicationId)] = rec;
+      });
+    } catch (_) { /* migration_48 not run yet */ }
+  }
+
   async function renderJobApplications() {
+    await refreshJobRecs();
     const allApplications = (await getTeacherApplications()).slice().sort((a, b) => {
       const ra = isTeacherApplicationReplied(a) ? 1 : 0, rb = isTeacherApplicationReplied(b) ? 1 : 0;
       if (ra !== rb) return rb - ra;
@@ -1405,6 +1434,7 @@
   }
 
   async function openJobApplicationModal(applicationId) {
+    await refreshJobRecs();
     const application = (await getTeacherApplications()).find(a => a.id === applicationId);
     if (!application) return;
     activeJobApplicationId = applicationId;
@@ -1486,7 +1516,7 @@
     hideJobInvitePanel();
     hideJobRecommendPanel();
     document.getElementById('jobModalRecommendedBadge').innerHTML = jobRecommendedBadgeHtml(application);
-    document.getElementById('jobRecommendBtn').textContent = application.recommendedAt ? 'Recommend again' : 'Recommend';
+    document.getElementById('jobRecommendBtn').textContent = jobRecByAppId[String(applicationId)] ? 'Update recommendation' : 'Recommend';
     const interviewWrap = document.getElementById('jobModalInterviewWrap');
     if (application.interviewAt) {
       interviewWrap.style.display = 'block';
@@ -1800,16 +1830,17 @@
     setTimeout(async () => { await openJobApplicationModal(applicationId); await renderJobApplications(); }, 1200);
   }
 
-  // ---- Recommend applicant to the school owner -----------------------------
-  // Sends an EmailJS summary + secure document links to OWNER_EMAIL (defined
-  // once in js/emailservice.js) and stamps recommended_* on the application.
-  // The application status is never changed.
+  // ---- Recommend applicant to the CEO portal -----------------------------
+  // Records a row in teacher_application_recommendations (migration_48) so
+  // the applicant appears on the CEO's "Recommended Applicants" page with
+  // the admissions note. No email is sent; the CEO's decision comes back
+  // through the same row. The application status is never changed.
   function showJobRecommendPanel() {
     hideJobInvitePanel();
     hideJobInfoPanel();
-    document.getElementById('jobRecommendTo').textContent = OWNER_EMAIL;
-    document.getElementById('jobRecommendNote').value = '';
-    document.getElementById('jobRecommendCount').textContent = '0';
+    const rec = jobRecByAppId[String(activeJobApplicationId)];
+    document.getElementById('jobRecommendNote').value = rec && rec.note ? rec.note : '';
+    document.getElementById('jobRecommendCount').textContent = String(document.getElementById('jobRecommendNote').value.length);
     document.getElementById('jobRecommendResult').textContent = '';
     document.getElementById('jobRecommendResult').style.color = 'var(--ink-soft)';
     document.getElementById('jobRecommendPanel').style.display = 'block';
@@ -1836,50 +1867,31 @@
     btn.disabled = true;
     btn.textContent = 'Sending...';
     resultBox.style.color = 'var(--ink-soft)';
-    resultBox.textContent = 'Preparing document links...';
+    resultBox.textContent = 'Recording recommendation...';
     try {
-      // One 7-day signed URL per uploaded document, as plain-text lines for
-      // the email body. A document whose file is missing is listed as
-      // "file missing" instead of failing the send. Signed URLs are never
-      // logged.
-      const docs = Array.isArray(application.documents) ? application.documents : [];
-      const docLines = [];
-      for (const d of docs) {
-        const label = String(d.name || d.kind || 'Document').replace(/[\r\n]+/g, ' ').slice(0, 200);
-        let url = null;
-        if (d.path) url = await getSignedDocumentUrl(d.path, 7 * 24 * 3600);
-        docLines.push(`- ${label}: ${url || 'file missing'}`);
-      }
-      const documentsText = docLines.length ? docLines.join('\n') : '';
-
-      // Record first: if migration_40 has not been run the update fails and
-      // we do not send an unrecorded recommendation.
-      const recorded = await markTeacherApplicationRecommended(applicationId, currentUser);
+      // Record the recommendation row first - without it the CEO cannot
+      // see the applicant, so nothing else should happen on failure.
+      const recorded = await upsertTeacherApplicationRecommendation(applicationId, currentUser, note);
       if (!recorded.success) {
         resultBox.style.color = '#b3261e';
-        resultBox.textContent = 'Could not record the recommendation (' + (recorded.message || 'unknown error') + '). If this is a new column error, run migration_40_recommend_applicant.sql first.';
+        resultBox.textContent = 'Could not record the recommendation (' + (recorded.message || 'unknown error') + '). If this is a new table error, run migration_48_ceo_applicant_recommendations.sql first.';
         return;
       }
-
-      resultBox.textContent = 'Sending email...';
-      const courses = await getCertCourses().catch(() => []);
-      const mail = await sendTeacherRecommendationEmail({ application, courses, documentsText, note });
+      // Keep the legacy recommended_at/by stamp so the existing badge and
+      // any older lookups keep working.
+      await markTeacherApplicationRecommended(applicationId, currentUser);
 
       // Reflect the recommendation in the open modal + the list behind it.
-      application.recommendedAt = new Date().toISOString();
+      application.recommendedAt = application.recommendedAt || new Date().toISOString();
       application.recommendedBy = currentUser && currentUser.id;
-      application.recommendedNote = note || null;
       activeJobApplication = application;
+      await refreshJobRecs();
       document.getElementById('jobModalRecommendedBadge').innerHTML = jobRecommendedBadgeHtml(application);
-      document.getElementById('jobRecommendBtn').textContent = 'Recommend again';
+      document.getElementById('jobRecommendBtn').textContent = jobRecByAppId[String(applicationId)] ? 'Update recommendation' : 'Recommend';
       hideJobRecommendPanel();
       renderJobApplications();
 
-      if (mail.success) {
-        showPortalToast(`Recommendation sent to ${OWNER_EMAIL}.`, 'success');
-      } else {
-        showPortalToast('Recommendation recorded, but the email failed: ' + (mail.message || 'unknown error'), 'error');
-      }
+      showPortalToast('Applicant sent to the CEO portal.', 'success');
     } finally {
       btn.disabled = false;
       btn.textContent = 'Send recommendation';
