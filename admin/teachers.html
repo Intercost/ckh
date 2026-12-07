@@ -184,6 +184,9 @@
           .job-app-table-wrap { display: none; }
           .job-app-cards { display: flex; flex-direction: column; gap: 10px; }
         }
+        /* Deep-link highlight: a notification scrolls to this row/card. */
+        .job-app-focus { outline: 2px solid var(--gold-500); outline-offset: 2px; border-radius: 8px; animation: jobAppFocusPulse 1.6s ease-out 3; }
+        @keyframes jobAppFocusPulse { 0% { box-shadow: 0 0 0 5px rgba(201,161,58,.4); } 100% { box-shadow: none; } }
     </style>
 
   <!-- PWA: installable CKH App -->
@@ -1254,7 +1257,15 @@
   const JOB_APPS_PAGE = 20;
 
   let jobAppFilter = (() => {
-    const f = new URLSearchParams(window.location.search).get('filter');
+    const params = new URLSearchParams(window.location.search);
+    // ?ceo=<status> deep link (e.g. from a CEO-decision bell notification)
+    // maps onto the CEO filter chips.
+    const ceo = params.get('ceo');
+    if (ceo) {
+      const mapped = { shortlisted: 'ceo_shortlisted', interview: 'ceo_interview', declined: 'ceo_declined' }[ceo];
+      if (mapped) return mapped;
+    }
+    const f = params.get('filter');
     return JOB_FILTERS.some(([k]) => k === f) ? f : 'all';
   })();
   let jobAppQuery = '';
@@ -1442,7 +1453,7 @@
     empty.style.display = 'none';
 
     rows.innerHTML = visible.map(a => `
-      <tr>
+      <tr id="jobapp-${escapeAttr(a.id)}">
         <td data-label="Reference">${a.id}</td>
         <td data-label="Applicant">${a.name}${appReceivedHtml(a.submittedAt)}</td>
         <td data-label="Subjects">${jobSubjectsHtml(a)}</td>
@@ -1452,7 +1463,7 @@
       </tr>`).join('');
 
     cards.innerHTML = visible.map(a => `
-      <div class="jac-card">
+      <div class="jac-card" id="jobapp-${escapeAttr(a.id)}">
         <div class="jac-top"><span class="jac-name">${escapeHtml(a.name || '')}</span><div class="jac-status">${jobStatusHtml(a)}</div></div>
         <div class="jac-meta">${a.id}</div>
         ${appReceivedHtml(a.submittedAt)}
@@ -1996,6 +2007,18 @@
     // Deep link from admin/interviews.html: ?app=<reference> opens that application.
     const appParam = new URLSearchParams(window.location.search).get('app');
     if (appParam) openJobApplicationModal(appParam);
+    // Deep link from a bell notification: ?focus=<reference> scrolls to that
+    // application (the ?ceo= param has already set the right filter chip).
+    const focusParam = new URLSearchParams(window.location.search).get('focus');
+    if (focusParam) {
+      setTimeout(() => {
+        const el = document.getElementById('jobapp-' + focusParam);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.classList.add('job-app-focus');
+        }
+      }, 350);
+    }
   };
 
 </script>

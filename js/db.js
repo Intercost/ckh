@@ -387,8 +387,8 @@ async function getPortalNotificationItems(user) {
     const [admissions, jobs] = await Promise.all([getDB(DB_KEYS.ADMISSIONS), getDB(DB_KEYS.TEACHER_APPLICATIONS)]);
     const pendingAdmissions = admissions.filter(item => item.status === 'pending').length;
     const pendingJobs = jobs.filter(item => !item.waitlistedAt && (item.status === 'pending' || item.status === 'more_info')).length;
-    if (pendingAdmissions) add(`admissions-pending-${pendingAdmissions}`, `${pendingAdmissions} admission application${pendingAdmissions === 1 ? '' : 's'} need review`, 'Review student applications.', 'admissions.html');
-    if (pendingJobs) add(`teacher-apps-pending-${pendingJobs}`, `${pendingJobs} teacher application${pendingJobs === 1 ? '' : 's'} need review`, 'Review applicants and their selected subjects.', 'teachers.html');
+    if (pendingAdmissions) add(`admissions-pending-${pendingAdmissions}`, `${pendingAdmissions} admission application${pendingAdmissions === 1 ? '' : 's'} need review`, 'Review student applications.', 'admissions.html#pending-review');
+    if (pendingJobs) add(`teacher-apps-pending-${pendingJobs}`, `${pendingJobs} teacher application${pendingJobs === 1 ? '' : 's'} need review`, 'Review applicants and their selected subjects.', 'teachers.html?filter=pending');
     const [students, courses, enrollments] = await Promise.all([getAllStudents(), getDB(DB_KEYS.COURSES), getDB('course_enrollments')]);
     const courseById = new Map(courses.map(course => [course.id, course]));
     const assigned = new Set(enrollments.filter(enrollment => { const course = courseById.get(enrollment.courseId); return course && course.teacherId; }).map(enrollment => enrollment.studentId));
@@ -398,13 +398,13 @@ async function getPortalNotificationItems(user) {
     const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
     const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
     const interviewsToday = jobs.filter(item => item.status === 'interview' && item.interviewAt && new Date(item.interviewAt) >= todayStart && new Date(item.interviewAt) <= todayEnd).length;
-    if (interviewsToday) add(`interviews-today-${interviewsToday}`, `${interviewsToday} interview${interviewsToday === 1 ? '' : 's'} today`, 'Open Scheduled Interviews.', 'interviews.html');
+    if (interviewsToday) add(`interviews-today-${interviewsToday}`, `${interviewsToday} interview${interviewsToday === 1 ? '' : 's'} today`, 'Open Scheduled Interviews.', 'interviews.html#iv-today');
     // Recommended applicants waiting on the CEO (migration_48).
     try {
       const { count: recPending, error: recErr } = await sb.from('teacher_application_recommendations')
         .select('id', { count: 'exact', head: true }).eq('ceo_status', 'pending');
       if (!recErr && recPending) {
-        add(`ceo-recommended-pending-${recPending}`, `${recPending} recommended applicant${recPending === 1 ? '' : 's'} awaiting your review`, 'Open Recommended Applicants.', 'recommended.html');
+        add(`ceo-recommended-pending-${recPending}`, `${recPending} recommended applicant${recPending === 1 ? '' : 's'} awaiting your review`, 'Open Recommended Applicants.', 'recommended.html?status=pending');
       }
     } catch (_) { /* migration_48 not run yet */ }
     // Applicants who uploaded documents answering a "more info" request and

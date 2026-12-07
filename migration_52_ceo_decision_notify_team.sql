@@ -41,7 +41,9 @@ begin
     'ceo_decision',
     'CEO ' || v_label || ' ' || coalesce(v_name, 'an applicant'),
     coalesce(nullif(new.ceo_note, ''), 'Open Teacher Management to see the recommendation and CEO note.'),
-    'teachers.html',
+    -- Deep link: opens Teacher Management on the matching CEO filter chip
+    -- and scrolls to/highlights that applicant (admin/teachers.html?ceo=&focus=).
+    'teachers.html?ceo=' || new.ceo_status || '&focus=' || new.application_id,
     'ceo_dec_' || new.id::text || '_' || p.id::text || '_' || new.ceo_status || '_' || coalesce(new.decided_at::text, now()::text)
   from public.profiles p
   where p.role = 'admin'

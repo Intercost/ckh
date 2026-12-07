@@ -47,6 +47,7 @@
     .rec-section { grid-column:1 / -1; font-family:'Fraunces',serif; font-size:17px; color:var(--navy-900); margin:10px 0 -4px; display:flex; align-items:center; gap:8px; }
     .rec-section .count { font-family:'Inter',sans-serif; font-size:12px; font-weight:700; background:var(--ivory-100,#f6f1e6); border:1px solid var(--line,#d9dee7); color:var(--ink-soft); border-radius:999px; padding:2px 10px; }
     .rec-section:first-child { margin-top:0; }
+    .rec-card:target, .rec-card.rec-focus { outline: 2px solid var(--gold-500); outline-offset: 2px; }
   </style>
 
   <!-- PWA: installable CKH App -->
@@ -228,7 +229,7 @@
 
   function cardHtml(row) {
     const { rec, app } = row;
-    return `<div class="rec-card">
+    return `<div class="rec-card" id="recapp-${escAttr(rec.applicationId)}">
       <h3>${esc(app.name || 'Applicant')}</h3>
       <div class="rec-ref">${esc(app.id)} - received ${esc(app.submittedAt ? fmtWhen(app.submittedAt) : '-')}</div>
       <div class="rec-row"><span class="k">Subjects</span><span>${esc(app.certCourseName || '-')}</span></div>
@@ -478,6 +479,13 @@
   window.onload = async function() {
     currentUser = await requireAdmin();
     if (!currentUser || !requireAdminScope(currentUser, 'recommended')) return;
+    // Deep links: ?status=<ceo_status> presets the filter, ?focus=<app-id>
+    // scrolls to and highlights that applicant's card (bell notifications).
+    const params = new URLSearchParams(window.location.search);
+    const statusParam = params.get('status');
+    if (['pending', 'shortlisted', 'interview', 'declined'].includes(statusParam)) recFilter = statusParam;
+    const focusParam = params.get('focus');
+    if (statusParam) document.getElementById('recStatusFilter').value = statusParam;
     document.getElementById('recSearch').addEventListener('input', e => {
       recQuery = (e.target.value || '').trim();
       document.getElementById('recSearchWrap').classList.toggle('has-value', !!recQuery);
@@ -495,6 +503,27 @@
     });
     await loadData();
     render();
+    if (focusParam) {
+      setTimeout(() => {
+        const el = document.getElementById('recapp-' + focusParam);
+        if (el) {
+          // Clear any active filter/search so the card is guaranteed visible.
+          recFilter = 'all';
+          document.getElementById('recStatusFilter').value = 'all';
+          document.getElementById('recSearch').value = '';
+          recQuery = '';
+          render();
+          requestAnimationFrame(() => {
+            const card = document.getElementById('recapp-' + focusParam);
+            if (card) {
+              card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              card.classList.add('rec-focus');
+              setTimeout(() => card.classList.remove('rec-focus'), 6000);
+            }
+          });
+        }
+      }, 350);
+    }
   };
 </script>
 
