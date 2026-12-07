@@ -164,9 +164,13 @@
         .job-app-table { table-layout: fixed; width: 100%; }
         .job-app-table th:nth-child(1) { width: 95px; }
         .job-app-table th:nth-child(4) { width: 15%; }
-        .job-app-table th:nth-child(5) { width: 165px; }
+        .job-app-table th:nth-child(5) { width: 230px; }
         .job-app-table th:nth-child(6) { width: 90px; text-align: right; }
         .job-app-table td { vertical-align: top; }
+        /* Status cell: one tidy stack, nothing spills into Actions */
+        .job-app-table td[data-label="Status"] > * { display: table; max-width: 100%; margin: 0 0 6px; }
+        .job-app-table td[data-label="Status"] div > * { display: table; max-width: 100%; margin: 0 0 6px; }
+        .job-app-table td[data-label="Status"] .rec-pill { white-space: normal; border-radius: 10px; line-height: 1.35; padding: 4px 10px; }
         .job-app-table tbody tr:nth-child(even) { background: rgba(10, 39, 79, 0.025); }
         .job-app-table thead th { position: sticky; top: 0; background: var(--ivory-100, #fffdf7); z-index: 2; }
         @media (min-width: 901px) {
