@@ -13,6 +13,7 @@
   <script src="../js/db.js"></script>
   <script src="../js/nav.js"></script>
   <script src="../js/docviewer.js"></script>
+  <script src="../js/emailservice.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
   <style>
     .rec-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:16px; }
@@ -32,6 +33,9 @@
     .rec-decide .field { margin-bottom:10px; }
     .rec-decide label { display:block; font-size:12px; font-weight:700; color:var(--ink-soft); margin-bottom:5px; text-transform:uppercase; letter-spacing:.04em; }
     .rec-decide textarea { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid var(--line,#d9dee7); border-radius:8px; font:inherit; font-size:13.5px; }
+    .rec-interview { margin-top:12px; padding-top:12px; border-top:1px dashed var(--line,#d9dee7); }
+    .rec-interview input { width:100%; box-sizing:border-box; padding:9px 12px; border:1px solid var(--line,#d9dee7); border-radius:8px; font:inherit; font-size:13.5px; }
+    .rec-interview .iv-hint { font-size:12px; color:var(--ink-soft); margin:2px 0 10px; }
     .rec-toolbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
     .rec-search { position:relative; flex:1 1 260px; min-width:200px; max-width:420px; }
     .rec-search input { width:100%; box-sizing:border-box; padding:9px 38px 9px 12px; border:1px solid var(--line,rgba(10,39,79,0.14)); border-radius:10px; font:inherit; font-size:13.5px; background:#fff; min-height:40px; }
@@ -119,7 +123,7 @@
           <option value="all" selected>All statuses</option>
           <option value="pending">Awaiting your review</option>
           <option value="shortlisted">Shortlisted</option>
-          <option value="interview">Interview suggested</option>
+          <option value="interview">Interview scheduled</option>
           <option value="declined">Declined</option>
         </select>
       </div>
@@ -171,7 +175,7 @@
     return user;
   }
 
-  const CEO_STATUS_LABEL = { pending: 'Awaiting your review', shortlisted: 'Shortlisted', interview: 'Interview suggested', declined: 'Declined' };
+  const CEO_STATUS_LABEL = { pending: 'Awaiting your review', shortlisted: 'Shortlisted', interview: 'Interview scheduled', declined: 'Declined' };
   const CEO_STATUS_ORDER = { pending: 0, shortlisted: 1, interview: 2, declined: 3 };
 
   let currentUser = null;
@@ -180,6 +184,7 @@
   let recFilter = 'all';   // 'all' | ceo_status
   let courseNameById = new Map();
   let activeRec = null;    // recommendation row open in the modal
+  let activeApp = null;    // teacher application open in the modal
 
   function fmtWhen(iso) {
     if (!iso) return '';
@@ -299,6 +304,7 @@
     const row = recRows.find(r => String(r.rec.applicationId) === String(applicationId));
     if (!row) return;
     activeRec = row.rec;
+    activeApp = row.app;
     const app = row.app;
     const emp = String(app.employmentType || app.employment_type || '').toLowerCase();
     const docs = Array.isArray(app.documents) ? app.documents.slice() : [];
@@ -334,6 +340,22 @@
             <button type="button" class="btn btn-outline btn-sm" data-decide="declined" style="color:#b3261e;border-color:#f0b4b4;">Decline</button>
           </div>
         </div>
+        <div class="rec-interview" id="recInterviewBox" style="display:none;">
+          <div class="field">
+            <label for="recInterviewAt">Interview date &amp; time</label>
+            <input type="datetime-local" id="recInterviewAt">
+            <div class="iv-hint">This schedules the interview for real: the applicant's status becomes "Interview &amp; Demo", they appear on Scheduled Interviews, and an invitation email is sent to them.</div>
+          </div>
+          <div class="field">
+            <label for="recInterviewLink">Meeting link (optional)</label>
+            <input type="url" id="recInterviewLink" placeholder="https://meet.jit.si/... - leave empty to auto-generate">
+          </div>
+          <div class="field">
+            <label for="recInterviewDetails">Venue / instructions (optional)</label>
+            <textarea id="recInterviewDetails" rows="2" maxlength="500" placeholder="e.g. Room 4, bring original certificates"></textarea>
+          </div>
+          <button type="button" class="btn btn-gold btn-sm" id="recInterviewSend">Send interview invitation</button>
+        </div>
         <div class="field">
           <label for="recCeoNote">Note back to admissions (optional)</label>
           <textarea id="recCeoNote" rows="3" maxlength="1000" placeholder="e.g. Strong candidate, please schedule an interview.">${esc(row.rec.ceoNote || '')}</textarea>
@@ -343,33 +365,112 @@
       </div>`;
 
     document.getElementById('recModalBody').querySelectorAll('[data-decide]').forEach(btn => {
-      btn.addEventListener('click', () => decideRec(btn.dataset.decide));
+      btn.addEventListener('click', () => onDecideClick(btn.dataset.decide));
     });
+    document.getElementById('recInterviewAt').addEventListener('change', onRecInterviewWhen);
+    document.getElementById('recInterviewSend').addEventListener('click', sendRecInterview);
     document.getElementById('recModal').classList.add('open');
   }
 
   function closeRecModal() {
     document.getElementById('recModal').classList.remove('open');
     activeRec = null;
+    activeApp = null;
+  }
+
+  function decideMsg(text, color) {
+    const msg = document.getElementById('recDecideMsg');
+    msg.style.color = color || 'var(--ink-soft)';
+    msg.textContent = text;
+  }
+
+  // Shortlist and Decline are one-click verdicts. "Suggest interview" opens
+  // the scheduling box instead - it becomes a real interview invite.
+  function onDecideClick(status) {
+    if (status === 'interview') {
+      const box = document.getElementById('recInterviewBox');
+      box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      if (box.style.display === 'block') document.getElementById('recInterviewAt').focus();
+      return;
+    }
+    decideRec(status);
+  }
+
+  // Same auto-fill behaviour as Teacher Management: once a future time is
+  // picked, fill an empty meeting link - never overwrite one already typed.
+  function onRecInterviewWhen() {
+    const when = document.getElementById('recInterviewAt').value;
+    const linkEl = document.getElementById('recInterviewLink');
+    if (!linkEl.value && when && new Date(when).getTime() > Date.now()) {
+      linkEl.value = generateMeetingLink(activeRec ? activeRec.applicationId : 'interview');
+    }
+  }
+
+  // CEO picks the interview slot: the application moves to "Interview & Demo"
+  // (so it lands on Scheduled Interviews) and the applicant gets the invite
+  // email - identical outcome to the admin "Invite for interview" button.
+  async function sendRecInterview() {
+    if (!activeRec || !activeApp) return;
+    const whenRaw = document.getElementById('recInterviewAt').value;
+    const meetingLink = document.getElementById('recInterviewLink').value.trim();
+    const details = document.getElementById('recInterviewDetails').value.trim();
+    const note = (document.getElementById('recCeoNote').value || '').trim().slice(0, 1000);
+    const btn = document.getElementById('recInterviewSend');
+    if (!whenRaw) { decideMsg('Pick the interview date and time first.', '#b3261e'); return; }
+    const when = new Date(whenRaw);
+    if (isNaN(when.getTime()) || when.getTime() < Date.now()) { decideMsg('The interview time must be in the future.', '#b3261e'); return; }
+    if (meetingLink && !/^https:\/\//i.test(meetingLink)) { decideMsg('The meeting link must start with https://', '#b3261e'); return; }
+
+    btn.disabled = true;
+    btn.textContent = 'Scheduling...';
+    try {
+      const { data, error } = await sb.rpc('ceo_schedule_interview', {
+        p_application_id: activeRec.applicationId,
+        p_interview_at: when.toISOString(),
+        p_details: details,
+        p_meeting_link: meetingLink || null,
+        p_note: note || null
+      });
+      if (error) { decideMsg('Could not schedule: ' + (error.message || 'unknown error'), '#b3261e'); return; }
+      if (data && data.success === false) { decideMsg('Could not schedule the interview.', '#b3261e'); return; }
+
+      const mail = await sendInterviewInviteEmail({
+        toName: activeApp.name,
+        toEmail: activeApp.email,
+        refNumber: activeApp.id,
+        interviewAt: when.toISOString(),
+        details,
+        meetingLink
+      });
+
+      activeRec.ceoStatus = 'interview';
+      activeRec.ceoNote = note || null;
+      activeRec.decidedAt = new Date().toISOString();
+      decideMsg(mail.success
+        ? 'Interview scheduled - invitation email sent to ' + activeApp.email + '.'
+        : 'Interview scheduled, but the email could not be sent (' + (mail.message || 'unknown error') + '). Contact the applicant directly.',
+        mail.success ? '#176b3a' : '#8a6a1f');
+      await loadData();
+      render();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Send interview invitation';
+    }
   }
 
   async function decideRec(status) {
     if (!activeRec) return;
     const note = (document.getElementById('recCeoNote').value || '').trim().slice(0, 1000);
-    const msg = document.getElementById('recDecideMsg');
-    msg.style.color = 'var(--ink-soft)';
-    msg.textContent = 'Saving...';
+    decideMsg('Saving...');
     const res = await setTeacherApplicationCeoDecision(activeRec.applicationId, status, note, currentUser);
     if (!res.success) {
-      msg.style.color = '#b3261e';
-      msg.textContent = 'Could not save: ' + (res.message || 'unknown error');
+      decideMsg('Could not save: ' + (res.message || 'unknown error'), '#b3261e');
       return;
     }
     activeRec.ceoStatus = status;
     activeRec.ceoNote = note || null;
     activeRec.decidedAt = new Date().toISOString();
-    msg.style.color = '#176b3a';
-    msg.textContent = 'Saved - the admissions team can see your decision.';
+    decideMsg('Saved - the admissions team can see your decision.', '#176b3a');
     await loadData();
     render();
   }

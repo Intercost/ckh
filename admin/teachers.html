@@ -502,7 +502,7 @@
             <button class="btn btn-gold btn-sm" id="jobRecommendSendBtn" onclick="confirmJobRecommend()">Send recommendation</button>
             <button class="btn btn-outline btn-sm" onclick="hideJobRecommendPanel()">Cancel</button>
           </div>
-          <div style="font-size:12px;margin-top:8px;opacity:0.7;">Adds this applicant to the CEO's Recommended Applicants page with your note. The CEO can shortlist, suggest an interview or decline - you will see the decision here. The application status does not change.</div>
+          <div style="font-size:12px;margin-top:8px;opacity:0.7;">Adds this applicant to the CEO's Recommended Applicants page with your note. The CEO can shortlist, schedule an interview (the applicant is emailed and appears under Scheduled Interviews) or decline - you will see the decision here.</div>
           <div id="jobRecommendResult" style="font-size:12.5px;margin-top:8px;"></div>
         </div>
       </div>
@@ -1241,10 +1241,15 @@
     ['more_info', 'Info requested', 'st-more-info'],
     ['interview', 'Interview', 'st-interview'],
     ['waitlist', 'Wait list', 'st-waitlist'],
+    ['ceo_shortlisted', 'CEO: shortlisted', 'st-approved'],
+    ['ceo_interview', 'CEO: interview', 'st-interview'],
+    ['ceo_declined', 'CEO: declined', 'st-rejected'],
     ['approved', 'Approved', 'st-approved'],
     ['rejected', 'Rejected', 'st-rejected'],
     ['all', 'All', 'st-all']
   ];
+  // Filter chip -> the ceo_status it matches on the recommendation row.
+  const CEO_FILTER_STATUS = { ceo_shortlisted: 'shortlisted', ceo_interview: 'interview', ceo_declined: 'declined' };
   const JOB_FILTER_CLASS = Object.fromEntries(JOB_FILTERS.map(([k, , c]) => [k, c]));
   const JOB_APPS_PAGE = 20;
 
@@ -1258,8 +1263,12 @@
   const jobExpandedSubjects = new Set();
 
   function jobFilterCounts(applications) {
-    const counts = { all: applications.length, pending: 0, more_info: 0, replied: 0, interview: 0, waitlist: 0, approved: 0, rejected: 0 };
+    const counts = { all: applications.length, pending: 0, more_info: 0, replied: 0, interview: 0, waitlist: 0, approved: 0, rejected: 0, ceo_shortlisted: 0, ceo_interview: 0, ceo_declined: 0 };
     applications.forEach(a => {
+      const ceoStatus = jobRecByAppId[String(a.id)] && jobRecByAppId[String(a.id)].ceoStatus;
+      if (ceoStatus === 'shortlisted') counts.ceo_shortlisted++;
+      if (ceoStatus === 'interview') counts.ceo_interview++;
+      if (ceoStatus === 'declined') counts.ceo_declined++;
       if (a.waitlistedAt) counts.waitlist++;
       if (isTeacherApplicationReplied(a)) counts.replied++;
       else if (a.waitlistedAt) return;
@@ -1270,6 +1279,10 @@
 
   function jobFilterMatches(a, filter) {
     if (filter === 'all') return true;
+    if (CEO_FILTER_STATUS[filter]) {
+      const rec = jobRecByAppId[String(a.id)];
+      return !!rec && (rec.ceoStatus || 'pending') === CEO_FILTER_STATUS[filter];
+    }
     if (filter === 'replied') return isTeacherApplicationReplied(a);
     if (filter === 'waitlist') return !!a.waitlistedAt;
     if (a.waitlistedAt) return false;
@@ -1304,7 +1317,7 @@
     renderJobApplications();
   }
 
-  const CEO_STATUS_LABEL = { pending: 'Awaiting CEO review', shortlisted: 'CEO: shortlisted', interview: 'CEO: interview suggested', declined: 'CEO: declined' };
+  const CEO_STATUS_LABEL = { pending: 'Awaiting CEO review', shortlisted: 'CEO: shortlisted', interview: 'CEO: interview scheduled', declined: 'CEO: declined' };
 
   function jobCeoReviewHtml(rec) {
     if (!rec) return '';
