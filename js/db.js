@@ -1343,20 +1343,48 @@ async function uploadTeacherContentFile(courseId, category, file) {
     return { success: false, message: 'Invalid upload type.' };
   }
 
-  const { data: authData, error: authError } = await sb.auth.getUser();
+  // getSession() reads the saved session locally (no network call), so a flaky
+  // connection cannot fail here with "Failed to fetch" before the upload starts.
+  const { data: sessionData, error: authError } = await sb.auth.getSession();
   if (authError) return { success: false, message: authError.message };
-  if (!authData.user) return { success: false, message: 'Sign in again before uploading.' };
+  const authUser = sessionData && sessionData.session && sessionData.session.user;
+  if (!authUser) return { success: false, message: 'Sign in again before uploading.' };
 
   const safeName = String(file.name || 'upload').replace(/[^A-Za-z0-9._-]/g, '_').slice(-120) || 'upload';
   const uniqueName = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}_${safeName}`;
-  const path = `${authData.user.id}/${courseId}/${category}/${uniqueName}`;
-  const { data, error } = await sb.storage.from(TEACHER_CONTENT_BUCKET).upload(path, file, {
-    cacheControl: '3600',
-    contentType: file.type || 'application/octet-stream',
-    upsert: false
-  });
-  if (error) return { success: false, message: error.message };
-  return { success: true, path: data.path };
+  const path = `${authUser.id}/${courseId}/${category}/${uniqueName}`;
+  const contentType = file.type || 'application/octet-stream';
+
+  // Read the whole file into memory first. On Android, files picked from
+  // WhatsApp, Google Photos or Drive are lazy references; uploading the File
+  // object directly can fail with "Failed to fetch" (net::ERR_UPLOAD_FILE_CHANGED).
+  // A copy in memory uploads reliably.
+  let body;
+  try {
+    body = new Blob([await file.arrayBuffer()], { type: contentType });
+  } catch (readErr) {
+    return { success: false, message: 'Could not read that file. Save it to your phone first (Gallery or Downloads), then choose it again.' };
+  }
+
+  try {
+    const { data, error } = await sb.storage.from(TEACHER_CONTENT_BUCKET).upload(path, body, {
+      cacheControl: '3600',
+      contentType,
+      upsert: false
+    });
+    if (error) return { success: false, message: friendlyUploadError(error) };
+    return { success: true, path: data.path };
+  } catch (err) {
+    return { success: false, message: friendlyUploadError(err) };
+  }
+}
+
+function friendlyUploadError(err) {
+  const msg = String((err && err.message) || err || '');
+  if (/failed to fetch|networkerror|network request failed|load failed/i.test(msg)) {
+    return 'The upload could not reach the server. Check your internet connection and try again. If it keeps failing, choose the file again or try a smaller file.';
+  }
+  return msg || 'The upload failed. Please try again.';
 }
 
 async function getTeacherContentFileUrl(path, expiresInSeconds = 3600) {
