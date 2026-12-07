@@ -268,17 +268,23 @@ const ADMIN_SCOPE_LABELS = {
 
 // pageKey -> scopes allowed to open it. THIS IS THE SINGLE PLACE to change
 // when the director moves a section (e.g. Scheduled Interviews).
+//   full       - the owner, sees everything
+//   ceo        - dashboard, finance, reports, password retrieval, messages,
+//                scheduled interviews, recommended applicants, account
+//   people     - the admissions team: dashboard, teacher management,
+//                admissions, academics, lesson recordings, account
+//   operations - finance & operations admin (keeps its original sections)
 const ADMIN_SCOPE_PAGES = {
   'dashboard': ['full', 'people', 'operations', 'ceo'],
   'teachers': ['full', 'people'],
   'admissions': ['full', 'people'],
   'academics': ['full', 'people'],
   'recordings': ['full', 'people'],
-  'finance': ['full', 'operations'],
-  'reports': ['full', 'operations'],
-  'password-retrieval': ['full', 'operations'],
-  'communication': ['full', 'operations'],
-  'interviews': ['full', 'operations'],
+  'finance': ['full', 'operations', 'ceo'],
+  'reports': ['full', 'operations', 'ceo'],
+  'password-retrieval': ['full', 'operations', 'ceo'],
+  'communication': ['full', 'operations', 'ceo'],
+  'interviews': ['full', 'operations', 'ceo'],
   'recommended': ['full', 'ceo'],
   'account': ['full', 'people', 'operations', 'ceo']
 };
@@ -491,9 +497,10 @@ async function getPortalNotificationItems(user) {
     // people -> admissions/teachers/academics items, operations -> interviews.
     const scope = adminScopeOf(user);
     if (scope === 'ceo') {
-      // CEO sees only his own items: stored notifications (new
-      // recommendations, decisions) plus the pending-review count.
-      return items.filter(item => item.id.startsWith('ntf-') || item.id.startsWith('ceo-recommended'));
+      // CEO sees his own items: stored notifications (new recommendations,
+      // decisions), the pending-review count, and interviews-today since he
+      // now owns the Scheduled Interviews section.
+      return items.filter(item => item.id.startsWith('ntf-') || item.id.startsWith('ceo-recommended') || item.id.startsWith('interviews-today'));
     }
     if (scope === 'people') {
       return items.filter(item => !item.id.startsWith('interviews-today') && !item.id.startsWith('ceo-recommended'));

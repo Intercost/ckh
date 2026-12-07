@@ -373,8 +373,10 @@ async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewA
         `Good news: your teacher application (${refNumber}) has passed the first phase of our review.\n\n` +
         `You are now scheduled for an interview and teaching demo:\n\n` +
         `Date and time: ${whenText}\n` +
-        (link ? `Join the online meeting: ${link}\nPlease join a few minutes early.\n` : '') +
+        (link ? `Join the online meeting: ${link}\nPlease join at the scheduled time - the interviewer will open the meeting.\n` : '') +
         (details ? `Details: ${details}\n` : '') + `\n` +
+        `Prepare for your interview\n\n` +
+        `Please prepare a 15-minute sample online lesson on one of the subjects you applied for. Include one learner activity: this can be any work you have given your learners before, such as an exercise, worksheet, quiz, group task or homework. Have it ready to show during the lesson.\n\n` +
         `Please reply to this email to confirm that you can attend, or to ask for another time if this one does not work for you.\n\n` +
         `After the interview and demo, your application goes to final review and approval. We will email you the outcome.\n\nTrack your progress here: ${TRACK_URL}?ref=${refNumber}`;
 
