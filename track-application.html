@@ -125,6 +125,11 @@
                     <span id="interviewDetails"></span>
                     <a id="interviewLink" href="#" target="_blank" rel="noopener" style="display:none;margin-top:6px;">Join the online meeting</a>
                 </div>
+                <div class="interview-box" id="writtenBox" style="display:none;">
+                    <strong id="writtenWhen"></strong>
+                    <span id="writtenText"></span>
+                    <a id="writtenLink" href="#" style="display:inline-block;margin-top:10px;padding:10px 18px;background:var(--navy-900);color:#fff;border-radius:10px;font-weight:600;text-decoration:none;">Open the written interview</a>
+                </div>
             </div>
             <div id="moreInfoBox" style="display:none;margin-top:16px;padding:16px;border:1px solid rgba(201,161,58,0.5);border-radius:12px;background:#fffaf0;">
                 <h3 style="margin:0 0 6px;font-size:16px;">Send the requested documents</h3>
@@ -147,6 +152,7 @@
     <script src="js/supabaseClient.js"></script>
     <script src="js/db.js"></script>
     <script src="js/emailservice.js"></script>
+    <script src="js/interview-questions.js"></script>
     <script>
         // Steps 1-7 mirror the application form. Steps 8 and 9 happen on the school's side.
         const STEPS = [
@@ -175,6 +181,14 @@
             });
         }
 
+        // Submit-by deadlines are always shown in East Africa Time.
+        function formatEat(value) {
+            return new Date(value).toLocaleString('en-GB', {
+                weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+                hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Africa/Nairobi'
+            }) + ' EAT';
+        }
+
         // Works out which steps are done / current / next for the application's status.
         function describe(app) {
             const s = app.status;
@@ -183,11 +197,38 @@
                 title: 'Congratulations, your application has been approved',
                 text: 'Check your email for your Teacher Portal login details. You can sign in with them straight away.'
             };
-            if (s === 'interview') return {
-                done: 7, current: 8, next: 0, stopped: false, tone: 'warn',
-                title: 'You are scheduled for an interview and demo',
-                text: 'Your application passed the first phase. After the interview and demo it goes to final review and approval.'
-            };
+            if (s === 'interview') {
+                // Two-stage flow (migration_57): stage 1 is the written form,
+                // stage 2 the one-on-one (interview_at set).
+                const stage1 = !app.interviewAt && app.ivfStage !== 'one_on_one';
+                if (stage1) {
+                    const fs = app.ivfFormStatus;
+                    if (fs === 'submitted') return {
+                        done: 7, current: 8, next: 0, stopped: false, tone: 'good',
+                        title: 'Your written interview was submitted',
+                        text: 'Thank you. The CKH team is reviewing your answers and will email you the time of your one-on-one interview.'
+                    };
+                    if (fs === 'opened' || fs === 'in_progress') {
+                        const closed = app.ivfSubmitBy && new Date(app.ivfSubmitBy).getTime() < Date.now();
+                        if (closed) return {
+                            done: 7, current: 8, next: 0, stopped: false, tone: 'bad',
+                            title: 'The written interview window has closed',
+                            text: 'The submit-by deadline for your written interview has passed. Please contact admissions on WhatsApp: +254 791 197 950.'
+                        };
+                        return {
+                            done: 7, current: 8, next: 0, stopped: false, tone: 'warn',
+                            title: 'Your written interview is open',
+                            text: 'It is a timed, typed-answers-only assessment. ' + (app.ivfSubmitBy ? 'Submit by ' + formatEat(app.ivfSubmitBy) + '.' : '') +
+                                ' If your answers are successful you will have a one-on-one interview with our team on the same day you submit.'
+                        };
+                    }
+                }
+                return {
+                    done: 7, current: 8, next: 0, stopped: false, tone: 'warn',
+                    title: 'You are scheduled for an interview',
+                    text: 'Your application passed the first phase. After the interview it goes to final review and approval.'
+                };
+            }
             if (s === 'more_info') return {
                 done: 7, current: 0, next: 0, stopped: false, tone: 'warn',
                 title: 'We need a little more information',
@@ -240,6 +281,27 @@
                 }
             } else {
                 box.style.display = 'none';
+            }
+
+            // Stage 1: written form - show the submit-by deadline and a
+            // button straight into interview-form.html?ref=<REF>.
+            const wbox = document.getElementById('writtenBox');
+            const stage1Open = app.status === 'interview' && !app.interviewAt
+                && app.ivfStage !== 'one_on_one'
+                && (app.ivfFormStatus === 'opened' || app.ivfFormStatus === 'in_progress')
+                && !(app.ivfSubmitBy && new Date(app.ivfSubmitBy).getTime() < Date.now());
+            if (stage1Open) {
+                wbox.style.display = 'block';
+                document.getElementById('writtenWhen').textContent = app.ivfSubmitBy
+                    ? 'Submit by ' + formatEat(app.ivfSubmitBy) : 'Your written interview is open';
+                document.getElementById('writtenText').textContent =
+                    ' 24 questions in 3 parts, ' +
+                    (window.CKH_INTERVIEW ? window.CKH_INTERVIEW.INTERVIEW_FORM_MINUTES : 30) +
+                    ' minutes from pressing Start. You will need your reference number and this email address.';
+                document.getElementById('writtenLink').href =
+                    'interview-form.html?ref=' + encodeURIComponent(app.id);
+            } else {
+                wbox.style.display = 'none';
             }
 
             const moreInfoBox = document.getElementById('moreInfoBox');

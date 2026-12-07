@@ -14,6 +14,8 @@
   <script src="../js/nav.js"></script>
   <script src="../js/emailservice.js"></script>
   <script src="../js/interview-questions.js"></script>
+  <script src="../js/interview-rules.js"></script>
+  <script src="../js/interview-flow.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
   <style>
     .iv-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:16px; }
@@ -35,6 +37,9 @@
     .iv-form-badge.opened { background:#eef1f6; color:#4a5674; }
     .iv-form-badge.progress { background:#fff4d6; color:#8a6a1f; }
     .iv-form-badge.submitted { background:#eaf6ef; color:#176b3a; }
+    .iv-form-badge.missed { background:#fdeaea; color:#b3261e; }
+    .iv-stage-badge { display:inline-block; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:700; background:#e8ecf7; color:#2c3e6b; }
+    .iv-submit-by { font-size:12.5px; color:var(--ink-soft); margin-top:8px; }
   </style>
 
   <!-- PWA: installable CKH App -->
@@ -97,10 +102,17 @@
     <div class="dash-topbar">
       <div>
         <h1>Scheduled interviews</h1>
-        <div class="who">Teacher applicants invited to an interview or demo</div>
+        <div class="who">Stage 1: the written form, then the one-on-one interview</div>
       </div>
       
     </div>
+
+    <div class="section-head" id="iv-written" style="margin-top:8px;">
+      <h2>Written form</h2>
+    </div>
+    <p style="color:var(--ink-soft);font-size:13.5px;margin:-10px 0 16px;">Stage 1 of the interview: the timed written form. Once it is submitted, schedule the one-on-one from Interview Answers.</p>
+    <div class="iv-grid" id="writtenGrid"></div>
+    <div id="writtenEmpty" class="empty-state" style="display:none;">No candidates are waiting on the written form.</div>
 
     <div class="section-head" id="iv-past">
       <h2>Needs a decision</h2>
@@ -247,66 +259,75 @@
   let currentUser = null;
   const FORM_SCOPES = ['full', 'people', 'ceo'];
 
+  // migration_57: the effective deadline is least(deadline_at, submit_by);
+  // submit_by also marks an invite that was never started as "Not submitted".
+  function effectiveDeadline(a) {
+    const dl = a && a.deadlineAt ? new Date(a.deadlineAt).getTime() : null;
+    const sb = a && a.submitBy ? new Date(a.submitBy).getTime() : null;
+    if (dl == null) return sb;
+    if (sb == null) return dl;
+    return Math.min(dl, sb);
+  }
+
   function formStatusOf(appId) {
     const a = assessmentByApp.get(String(appId));
     if (!a || !a.formOpenedAt) return { cls: 'opened', label: 'Form: not opened' };
     if (a.status === 'submitted') return { cls: 'submitted', label: 'Form: submitted' };
     if (a.status === 'in_progress') {
-      const past = a.deadlineAt && new Date(a.deadlineAt).getTime() < Date.now();
+      const dl = effectiveDeadline(a);
+      const past = dl && dl < Date.now();
       return past
         ? { cls: 'submitted', label: 'Form: submitted (time expired)' }
         : { cls: 'progress', label: 'Form: in progress' };
     }
+    if (a.submitBy && new Date(a.submitBy).getTime() < Date.now()) {
+      return { cls: 'missed', label: 'Form: not submitted' };
+    }
     return { cls: 'opened', label: 'Form: opened' };
   }
 
-  // Clean canonical link - no tracking parameters. INTERVIEW_FORM_URL comes
-  // from js/emailservice.js; location.origin is only a fallback.
-  function interviewFormLink(ref) {
-    const base = (typeof INTERVIEW_FORM_URL !== 'undefined') ? INTERVIEW_FORM_URL : `${location.origin}/interview-form.html`;
-    return `${base}?ref=${encodeURIComponent(ref)}`;
-  }
-
+  // Stage 1 send/resend goes through the shared modal in js/interview-flow.js
+  // (submit-by in EAT + note + email preview), used identically by
+  // teachers.html and recommended.html.
   async function openInterviewForm(ref, btn) {
-    const old = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = 'Opening...';
-    try {
-      const res = await adminOpenInterviewForm(ref);
-      if (res && res.ok) {
-        // Email 1 of the interview flow: the written-form invitation goes to
-        // the candidate automatically. If the email cannot be sent, fall back
-        // to showing the link so the admin can share it manually.
-        const app = interviewApps.find(a => String(a.id) === String(ref)) || null;
-        let mailed = false;
-        if (app && app.email && typeof sendInterviewFormInviteEmail === 'function') {
-          const mail = await sendInterviewFormInviteEmail({ toName: app.name, toEmail: app.email, refNumber: ref });
-          mailed = !!(mail && mail.success);
-        }
-        if (!mailed) {
-          const link = interviewFormLink(ref);
-          try {
-            await navigator.clipboard.writeText(link);
-            btn.textContent = 'Link copied (email failed)';
-          } catch (_) {
-            window.prompt('The email could not be sent. Copy this interview form link and send it to the candidate:', link);
-            btn.textContent = 'Link ready (email failed)';
-          }
-        } else {
-          btn.textContent = 'Link emailed';
-        }
-        await render();
-        return;
-      }
-      btn.textContent = (res && res.message) ? String(res.message).slice(0, 60) : 'Could not open';
-      setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 2500);
-    } catch (err) {
-      console.error(err);
-      btn.textContent = 'Could not open';
-      setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 2500);
-    }
+    const app = allTeacherApps.find(a => String(a.id) === String(ref));
+    if (!app) return;
+    const assessment = assessmentByApp.get(String(ref)) || null;
+    CKHInterviewFlow.openSendWrittenFormModal({
+      app,
+      assessment: assessment && assessment.formOpenedAt ? assessment : null,
+      title: assessment && assessment.formOpenedAt ? 'Resend / extend deadline' : 'Send written interview',
+      onDone: async () => { await render(); }
+    });
   }
   window.openInterviewForm = openInterviewForm;
+
+  // Stage-1 card: written-form status, submit-by and the send/resend action.
+  function writtenCardHtml(app) {
+    const fs = formStatusOf(app.id);
+    const a = assessmentByApp.get(String(app.id));
+    const sent = !!(a && a.formOpenedAt);
+    const canManageForm = currentUser && FORM_SCOPES.includes(adminScopeOf(currentUser));
+    const submitBy = a && a.submitBy ? CKHInterviewFlow.formatEat(a.submitBy) : '';
+    return `<div class="iv-card">
+      <h3>${esc(app.name)}</h3>
+      <div class="iv-ref">${esc(app.id)}</div>
+      <span class="iv-stage-badge">Written form</span>
+      <div class="iv-row"><span class="k">Subjects</span><span>${esc(app.certCourseName || '-')}</span></div>
+      ${levelsSummary(app) ? `<div class="iv-row"><span class="k">Levels</span><span>${esc(levelsSummary(app))}</span></div>` : ''}
+      <div class="iv-row"><span class="k">Email</span><span>${esc(app.email || '-')}</span></div>
+      ${submitBy ? `<div class="iv-submit-by">Submit latest by: <strong>${esc(submitBy)}</strong></div>` : ''}
+      <div class="iv-form-row">
+        <span class="iv-form-badge ${fs.cls}">${esc(fs.label)}</span>
+        ${a && a.inviteEmailSentAt ? `<span class="iv-form-badge submitted">Email sent</span>` : ''}
+        ${canManageForm ? `<button type="button" class="btn btn-outline btn-sm" onclick="openInterviewForm('${esc(app.id)}', this)">${sent ? 'Resend / extend deadline' : 'Open form and send link'}</button>` : ''}
+      </div>
+      <div class="iv-actions">
+        <a class="btn btn-outline btn-sm" href="teachers.html?app=${encodeURIComponent(app.id)}">Open application</a>
+        <a class="btn btn-outline btn-sm" href="interview-answers.html?focus=${encodeURIComponent(app.id)}">Answers</a>
+      </div>
+    </div>`;
+  }
 
   function cardHtml(app, past) {
     const link = meetingLinkFor(app);
@@ -327,7 +348,7 @@
       <span class="iv-countdown">${esc(countdownText(app.interviewAt, past))}</span>
       <div class="iv-form-row">
         <span class="iv-form-badge ${fs.cls}">${esc(fs.label)}</span>
-        ${canManageForm ? `<button type="button" class="btn btn-outline btn-sm" onclick="openInterviewForm('${esc(app.id)}', this)">Open form and send link</button>` : ''}
+        ${canManageForm ? `<button type="button" class="btn btn-outline btn-sm" onclick="openInterviewForm('${esc(app.id)}', this)">${assessmentByApp.get(String(app.id)) && assessmentByApp.get(String(app.id)).formOpenedAt ? 'Resend / extend deadline' : 'Open form and send link'}</button>` : ''}
       </div>
       ${link ? `<div class="iv-meeting"><a class="btn btn-gold" href="${esc(link)}" target="_blank" rel="noopener">Join meeting</a>
         <button type="button" class="btn btn-outline btn-sm" onclick="copyInterviewLink('${esc(link)}', this)">Copy link</button></div>` : ''}
@@ -339,8 +360,9 @@
     </div>`;
   }
 
-  // Keep a lookup so the calendar/copy buttons can find the application.
+  // Keep lookups so the calendar/copy/send buttons can find applications.
   let interviewApps = [];
+  let allTeacherApps = [];
   let courseNameById = new Map();
 
   function levelsSummary(app) {
@@ -364,7 +386,13 @@
       getInterviewAssessments().catch(() => [])
     ]);
     assessmentByApp = new Map((assessments || []).map(a => [String(a.applicationId), a]));
-    const interviewAppsList = apps
+    allTeacherApps = apps || [];
+    // Stage 1: written form (status interview, no one-on-one scheduled yet).
+    // Stage 2 cards below stay exactly as before - apps with interview_at.
+    const writtenApps = allTeacherApps
+      .filter(a => a.status === 'interview' && !a.interviewAt)
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    const interviewAppsList = allTeacherApps
       .filter(a => a.status === 'interview' && a.interviewAt)
       .sort((a, b) => new Date(a.interviewAt) - new Date(b.interviewAt));
     interviewApps = interviewAppsList;
@@ -378,6 +406,9 @@
     const past = interviewAppsList.filter(a => new Date(a.interviewAt).getTime() < now);
     const today = interviewAppsList.filter(a => { const t = new Date(a.interviewAt).getTime(); return t >= now && t < startTomorrow.getTime(); });
     const upcoming = interviewAppsList.filter(a => new Date(a.interviewAt).getTime() >= startTomorrow.getTime());
+
+    document.getElementById('writtenGrid').innerHTML = writtenApps.map(writtenCardHtml).join('');
+    document.getElementById('writtenEmpty').style.display = writtenApps.length ? 'none' : 'block';
 
     document.getElementById('pastGrid').innerHTML = past.map(a => cardHtml(a, true)).join('');
     document.getElementById('pastEmpty').style.display = past.length ? 'none' : 'block';

@@ -2011,6 +2011,37 @@ async function adminFinalizeExpiredInterviews() {
   return data || { success: false, finalized: 0 };
 }
 
+// Two-stage interview flow (migration_57): send/resend the written form with
+// a submit-by cutoff, stamp the Email 1 send, and schedule the stage-2
+// one-on-one once the written attempt is submitted.
+async function adminSendInterviewForm(applicationId, submitByIso, note, ceoNote) {
+  const { data, error } = await sb.rpc('admin_send_interview_form', {
+    p_application_id: applicationId,
+    p_submit_by: submitByIso,
+    p_note: note || null,
+    p_ceo_note: ceoNote || null
+  });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function adminMarkInviteEmailSent(applicationId) {
+  const { data, error } = await sb.rpc('admin_mark_invite_email_sent', { p_application_id: applicationId });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function adminScheduleOneOnOne(applicationId, interviewAtIso, meetingLink, details) {
+  const { data, error } = await sb.rpc('admin_schedule_one_on_one', {
+    p_application_id: applicationId,
+    p_interview_at: interviewAtIso,
+    p_meeting_link: meetingLink || null,
+    p_details: details || null
+  });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
 // "Replied with documents": the applicant answered a "more info" request
 // (status is back to 'pending') and the admin has not opened the application
 // since. Shared by the bell, the admin dashboard and teachers.html so the

@@ -15,6 +15,9 @@
   <script src="../js/docviewer.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
   <script src="../js/emailservice.js"></script>
+  <script src="../js/interview-questions.js"></script>
+  <script src="../js/interview-rules.js"></script>
+  <script src="../js/interview-flow.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
   <style>
     #docViewerFrame { display:none; width:100%; height:58vh; min-height:300px; border:1px solid var(--line); border-radius:6px; background:#fff; }
@@ -1225,6 +1228,7 @@
   let activeJobApplicationId = null;
   let activeJobApplication = null;
   let jobRecByAppId = {}; // applicationId -> teacher_application_recommendations row (camelCase)
+  let jobIaByAppId = {};  // applicationId -> interview_assessments row (camelCase, migration_56/57)
 
   const JOB_STATUS_LABEL = {
     pending: 'Pending review',
@@ -1403,8 +1407,17 @@
     } catch (_) { /* migration_48 not run yet */ }
   }
 
+  async function refreshJobIa() {
+    jobIaByAppId = {};
+    try {
+      (await getInterviewAssessments()).forEach(a => {
+        jobIaByAppId[String(a.applicationId)] = a;
+      });
+    } catch (_) { /* migration_56 not run yet */ }
+  }
+
   async function renderJobApplications() {
-    await refreshJobRecs();
+    await Promise.all([refreshJobRecs(), refreshJobIa()]);
     const allApplications = (await getTeacherApplications()).slice().sort((a, b) => {
       const ra = isTeacherApplicationReplied(a) ? 1 : 0, rb = isTeacherApplicationReplied(b) ? 1 : 0;
       if (ra !== rb) return rb - ra;
@@ -1554,7 +1567,11 @@
     // Final approval is only offered once the applicant has been invited to interview.
     const inInterviewStage = application.status === 'interview';
     actions.style.display = application.status === 'approved' ? 'none' : 'flex';
-    document.getElementById('jobInviteBtn').textContent = inInterviewStage ? 'Reschedule interview' : 'Invite for interview';
+    const ia = jobIaByAppId[String(application.id)];
+    document.getElementById('jobInviteBtn').textContent =
+      ia && ia.stage === 'one_on_one' ? 'Reschedule interview'
+      : ia && ia.formOpenedAt ? 'Resend / extend deadline'
+      : 'Invite for interview';
     document.getElementById('jobApproveBtn').style.display = inInterviewStage ? '' : 'none';
     hideJobInvitePanel();
     hideJobRecommendPanel();
@@ -1658,19 +1675,39 @@
     });
   }
 
+  // Stage 1 (written form) uses the shared modal in js/interview-flow.js -
+  // submit-by in EAT, optional note, email preview - identical to
+  // interviews.html and recommended.html. Only a stage-2 (one_on_one)
+  // application keeps the classic date/link panel below, to reschedule the
+  // live interview.
   async function showJobInvitePanel() {
-    document.getElementById('jobInvitePanel').style.display = 'block';
-    document.getElementById('jobInviteDateTime').focus();
-    // Rescheduling: reuse the stored meeting link and instructions as defaults.
     const application = (await getTeacherApplications()).find(a => a.id === activeJobApplicationId);
-    if (application && application.status === 'interview') {
+    if (!application) return;
+    const ia = jobIaByAppId[String(application.id)] || null;
+    if (ia && ia.stage === 'one_on_one') {
+      document.getElementById('jobInvitePanel').style.display = 'block';
+      document.getElementById('jobInviteDateTime').focus();
       const link = getApplicationInterviewLink(application);
       if (link) document.getElementById('jobInviteLink').value = link;
       if (application.interviewDetails) {
         document.getElementById('jobInviteDetails').value = application.interviewDetails
           .replace(/Meeting link:\s*https?:\/\/\S+/gi, '').trim();
       }
+      return;
     }
+    CKHInterviewFlow.openSendWrittenFormModal({
+      app: application,
+      assessment: ia && ia.formOpenedAt ? ia : null,
+      title: ia && ia.formOpenedAt ? 'Resend / extend deadline' : 'Send written interview',
+      onDone: async (result) => {
+        hideJobInvitePanel();
+        await renderJobApplications();
+        if (result && !result.emailed) {
+          alert('The form is open for ' + application.id + ', but ' + (result.message || 'the email failed') +
+            '. Open the application again and use "Resend / extend deadline" to retry.');
+        }
+      }
+    });
   }
 
   function hideJobInvitePanel() {
@@ -1715,13 +1752,17 @@
       if (!application) { alert('Application not found.'); return; }
       const result = await inviteTeacherApplicationToInterview(applicationId, when, details, meetingLink);
       if (!result.success) { alert(result.message || 'Could not save the interview.'); return; }
+      // Rescheduling a stage-2 one-on-one: Email 2 notes the written answers
+      // were successful. Legacy interview-stage rows keep the original text.
+      const ia = jobIaByAppId[String(applicationId)];
       const mail = await sendInterviewInviteEmail({
         toName: application.name,
         toEmail: application.email,
         refNumber: application.id,
         interviewAt: when,
         details,
-        meetingLink
+        meetingLink,
+        writtenPassed: !!(ia && ia.stage === 'one_on_one')
       });
       closeJobApplicationModal();
       await renderJobApplications();

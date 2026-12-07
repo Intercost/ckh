@@ -362,10 +362,11 @@ async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '',
  * @param {string} opts.interviewAt  - date/time value the admin picked (datetime-local string or ISO)
  * @param {string} [opts.details]    - venue or other instructions (optional)
  * @param {string} [opts.meetingLink] - online meeting link (optional)
+ * @param {boolean} [opts.writtenPassed] - stage-2 path (migration_57): the
+ *        written interview was successful, so this email says so and states
+ *        the interview is today. Never carries the written-form link.
  */
-async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewAt, details = '', meetingLink = '' }) {
-    if (!toEmail) return { success: false, message: 'This applicant has no email address saved.' };
-
+function buildInterviewInviteEmail({ toName, toEmail, refNumber, interviewAt, details = '', meetingLink = '', writtenPassed = false }) {
     const when = new Date(interviewAt);
     const whenText = when.toLocaleString('en-GB', {
         weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
@@ -373,27 +374,43 @@ async function sendInterviewInviteEmail({ toName, toEmail, refNumber, interviewA
     });
 
     const link = String(meetingLink || '').trim();
-    const body =
-        `Good news: your teacher application (${refNumber}) has passed the first phase of our review.\n\n` +
-        `You are now scheduled for an interview and teaching demo:\n\n` +
-        `Date and time: ${whenText}\n` +
-        (link ? `Join the online meeting: ${link}\nPlease join at the scheduled time - the interviewer will open the meeting.\n` : '') +
-        (details ? `Details: ${details}\n` : '') + `\n` +
-        `Prepare for your interview\n\n` +
-        `Please prepare a 15-minute sample online lesson on one of the subjects you applied for. Include one learner activity: this can be any work you have given your learners before, such as an exercise, worksheet, quiz, group task or homework. Have it ready to show during the lesson.\n\n` +
-        `Please reply to this email to confirm that you can attend, or to ask for another time if this one does not work for you.\n\n` +
-        `After the interview and demo, your application goes to final review and approval. We will email you the outcome.\n\nTrack your progress here: ${TRACK_URL}?ref=${refNumber}`;
+    const body = writtenPassed
+        ? `Thank you for completing the written interview for your CKH teacher application (${refNumber}) - your answers were successful.\n\n` +
+          `You are now invited to a one-on-one interview with our team, which will take place today:\n\n` +
+          `Date and time: ${whenText}\n` +
+          (link ? `Join the online meeting: ${link}\nPlease join at the scheduled time - the interviewer will open the meeting.\n` : '') +
+          (details ? `Details: ${details}\n` : '') + `\n` +
+          `Please reply to this email to confirm that you can attend.\n\n` +
+          `After the interview, your application goes to final review and approval. We will email you the outcome.\n\nTrack your progress here: ${TRACK_URL}?ref=${refNumber}`
+        : `Good news: your teacher application (${refNumber}) has passed the first phase of our review.\n\n` +
+          `You are now scheduled for an interview and teaching demo:\n\n` +
+          `Date and time: ${whenText}\n` +
+          (link ? `Join the online meeting: ${link}\nPlease join at the scheduled time - the interviewer will open the meeting.\n` : '') +
+          (details ? `Details: ${details}\n` : '') + `\n` +
+          `Prepare for your interview\n\n` +
+          `Please prepare a 15-minute sample online lesson on one of the subjects you applied for. Include one learner activity: this can be any work you have given your learners before, such as an exercise, worksheet, quiz, group task or homework. Have it ready to show during the lesson.\n\n` +
+          `Please reply to this email to confirm that you can attend, or to ask for another time if this one does not work for you.\n\n` +
+          `After the interview and demo, your application goes to final review and approval. We will email you the outcome.\n\nTrack your progress here: ${TRACK_URL}?ref=${refNumber}`;
 
-    const params = {
+    return {
         to_name:          toName,
         to_email:         toEmail,
         ref_number:       refNumber,
-        application_type: 'Teacher Application: Interview & Demo',
-        subject:          `Interview invitation: your CKH teacher application (${refNumber})`,
+        application_type: writtenPassed ? 'Teacher Application: One-on-One Interview' : 'Teacher Application: Interview & Demo',
+        subject:          writtenPassed
+            ? `Your one-on-one interview today: CKH teacher application (${refNumber})`
+            : `Interview invitation: your CKH teacher application (${refNumber})`,
         message:          body,
         extra_details:    `Reference: ${refNumber} | Interview: ${whenText}` + (link ? ` | Meeting link: ${link}` : ''),
         reply_to:         ADMIN_EMAIL
     };
+}
+
+async function sendInterviewInviteEmail(opts) {
+    const { toEmail, refNumber } = opts || {};
+    if (!toEmail) return { success: false, message: 'This applicant has no email address saved.' };
+
+    const params = buildInterviewInviteEmail(opts);
 
     try {
         await resendSend(params);
@@ -502,44 +519,104 @@ async function sendMoreInfoRequestEmail({ toName, toEmail, refNumber, note }) {
     }
 }
 
+// "Submit latest by <date, time> EAT (East Africa Time)" - the candidate's
+// deadline is always shown in Nairobi time, whatever timezone the admin's
+// browser happens to be in.
+function eatDateTime(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso || '');
+    return d.toLocaleString('en-GB', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+        hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Africa/Nairobi'
+    }) + ' EAT (East Africa Time)';
+}
+
+function interviewFormMinutes() {
+    return (window.CKH_INTERVIEW && window.CKH_INTERVIEW.INTERVIEW_FORM_MINUTES) || 30;
+}
+
+// The rules block shared with the candidate page and the admin preview.
+// js/interview-rules.js must be loaded on any page that builds this email.
+function interviewRulesText() {
+    if (window.CKH_INTERVIEW_RULES && typeof window.CKH_INTERVIEW_RULES.text === 'function') {
+        return window.CKH_INTERVIEW_RULES.text(interviewFormMinutes());
+    }
+    console.warn('[Email] js/interview-rules.js is not loaded - Email 1 will omit the rules list.');
+    return '';
+}
+
 /**
- * Written teacher-interview invitation ("Email 1" of the interview flow,
- * migration_56). Sent automatically when an admin presses "Open form and send
- * link" on Scheduled Interviews - at that moment the form is opened for the
- * candidate (form_opened_at) and this email delivers the link.
- * Uses the decision template (its subject is {{subject}}), so the header shows
- * the CKH logo like every other school email. The one-on-one interview
- * invitation (sendInterviewInviteEmail) deliberately does NOT carry this link.
- * Never throws. Returns { success: boolean, message?: string }.
+ * Builds the exact Email 1 payload (subject + plain-text body) WITHOUT
+ * sending it - used by the admin "Preview email" panels and by
+ * sendInterviewFormInviteEmail itself.
  *
  * @param {object} opts
  * @param {string} opts.toName
  * @param {string} opts.toEmail
  * @param {string} opts.refNumber   - e.g. "JOB-4821"
+ * @param {string} opts.submitBy    - ISO timestamp, shown as EAT
+ * @param {string} [opts.note]      - optional note from the admin, included verbatim
+ * @returns {{subject:string, message:string, extra_details:string, application_type:string}}
  */
-async function sendInterviewFormInviteEmail({ toName, toEmail, refNumber }) {
-    if (!toEmail) return { success: false, message: 'This applicant has no email address saved.' };
-
+function buildInterviewFormInviteEmail({ toName, toEmail, refNumber, submitBy, note = '' }) {
     const link = `${INTERVIEW_FORM_URL}?ref=${encodeURIComponent(refNumber)}`;
+    const mins = interviewFormMinutes();
+    const rules = interviewRulesText();
+    const noteText = String(note || '').trim();
+
     const body =
-        `Hello ${toName},\n\n` +
-        `Your written interview for CKH International School is ready. It is a timed, typed-answers-only assessment you complete online before your interview - there is nothing to print or upload.\n\n` +
+        `Hello ${toName || 'there'},\n\n` +
+        `Your written interview for CKH International School (reference ${refNumber}) is ready. It is a timed, typed-answers-only assessment you complete online - there is nothing to print or upload.\n\n` +
+        `IMPORTANT - same-day interview: if your written answers are successful, you will have a one-on-one interview with our team on the same day you submit this form. You will receive a second email with the time and the meeting link. Please keep yourself available for the whole day and keep checking your email.\n\n` +
         `Open your written interview here:\n${link}\n\n` +
         `You will need two things to start:\n` +
         `- Your reference number: ${refNumber}\n` +
-        `- The email address you applied with\n\n` +
-        `Once you enter them you will see your application details and the rules, then a ${window.CKH_INTERVIEW ? window.CKH_INTERVIEW.INTERVIEW_FORM_MINUTES : 30}-minute timer starts when you press Start. Please set aside one uninterrupted sitting: the timer cannot be paused, your answers save as you type, and leaving the exam screen twice submits your work automatically. You only get one attempt, so make sure you are ready before you begin.\n\n` +
-        `If the link says the form has not been opened yet, please wait a moment and try again - it opens as soon as our team finishes scheduling.\n\n` +
-        `If you have any questions, just reply to this email.`;
+        `- The email address you applied with: ${toEmail}\n\n` +
+        `Submit latest by: ${eatDateTime(submitBy)}\n\n` +
+        `What to expect:\n` +
+        `- 24 questions in 3 parts, answered in your own words - typed answers only.\n` +
+        `- ${mins} minutes from the moment you press Start. The timer cannot be paused, so please start early enough to finish all your answers before the submit-by time above.\n` +
+        `- Your answers save automatically as you type.\n\n` +
+        `The rules:\n${rules}\n\n` +
+        (noteText ? `A note from our team:\n${noteText}\n\n` : '') +
+        `If you have any questions, call or WhatsApp our help line on +254 791 197 950, or reply to this email.`;
 
+    return {
+        subject: `Your CKH written interview (${refNumber}) - submit by ${eatDateTime(submitBy)}`,
+        message: body,
+        extra_details: `Reference: ${refNumber} | Written interview | Submit by: ${eatDateTime(submitBy)}`,
+        application_type: 'Teacher Interview Form: Written Interview'
+    };
+}
+
+/**
+ * Written teacher-interview invitation ("Email 1" of the interview flow,
+ * migration_57). Sent automatically when an admin presses "Open form and
+ * send link" / "Resend / extend deadline" - the RPC has already opened the
+ * form and stored submit_by, so the link works the moment it arrives.
+ * Uses the decision template (its subject is {{subject}}), so the header
+ * shows the CKH logo like every other school email. The one-on-one
+ * interview invitation (sendInterviewInviteEmail) deliberately does NOT
+ * carry this link.
+ * Never throws. Returns { success: boolean, message?: string }.
+ *
+ * @param {object} opts - see buildInterviewFormInviteEmail
+ */
+async function sendInterviewFormInviteEmail(opts) {
+    const { toEmail, toName, refNumber } = opts || {};
+    if (!toEmail) return { success: false, message: 'This applicant has no email address saved.' };
+    if (!refNumber) return { success: false, message: 'Missing application reference.' };
+    if (!opts.submitBy) return { success: false, message: 'Missing submit-by time.' };
+
+    const built = buildInterviewFormInviteEmail(opts);
     const params = {
-        to_name:          toName,
+        to_name:          toName || 'Applicant',
         to_email:         toEmail,
         ref_number:       refNumber,
-        application_type: 'Teacher Interview Form: Written Interview',
-        subject:          `Your CKH written interview (${refNumber})`,
-        message:          body,
-        extra_details:    `Reference: ${refNumber} | Written interview`,
+        application_type: built.application_type,
+        subject:          built.subject,
+        message:          built.message,
+        extra_details:    built.extra_details,
         reply_to:         ADMIN_EMAIL
     };
 

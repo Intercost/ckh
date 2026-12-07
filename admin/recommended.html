@@ -14,6 +14,9 @@
   <script src="../js/nav.js"></script>
   <script src="../js/docviewer.js"></script>
   <script src="../js/emailservice.js"></script>
+  <script src="../js/interview-questions.js"></script>
+  <script src="../js/interview-rules.js"></script>
+  <script src="../js/interview-flow.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
   <style>
     .rec-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:16px; }
@@ -342,20 +345,8 @@
           </div>
         </div>
         <div class="rec-interview" id="recInterviewBox" style="display:none;">
-          <div class="field">
-            <label for="recInterviewAt">Interview date &amp; time</label>
-            <input type="datetime-local" id="recInterviewAt">
-            <div class="iv-hint">This schedules the interview for real: the applicant's status becomes "Interview &amp; Demo", they appear on Scheduled Interviews, and an invitation email is sent to them.</div>
-          </div>
-          <div class="field">
-            <label for="recInterviewLink">Meeting link (optional)</label>
-            <input type="url" id="recInterviewLink" placeholder="https://meet.jit.si/... - leave empty to auto-generate">
-          </div>
-          <div class="field">
-            <label for="recInterviewDetails">Venue / instructions (optional)</label>
-            <textarea id="recInterviewDetails" rows="2" maxlength="500" placeholder="e.g. Room 4, bring original certificates"></textarea>
-          </div>
-          <button type="button" class="btn btn-gold btn-sm" id="recInterviewSend">Send interview invitation</button>
+          <div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:8px;">Stage 1 of the interview is the timed written form. Use the button below to send it - you will pick the submit-by deadline (East Africa Time), add an optional note for the candidate and preview the exact email before it goes out. The one-on-one interview is scheduled later from Interview Answers once the written form is submitted.</div>
+          <button type="button" class="btn btn-gold btn-sm" id="recInterviewSend">Send written interview</button>
         </div>
         <div class="field">
           <label for="recCeoNote">Note back to admissions (optional)</label>
@@ -368,7 +359,6 @@
     document.getElementById('recModalBody').querySelectorAll('[data-decide]').forEach(btn => {
       btn.addEventListener('click', () => onDecideClick(btn.dataset.decide));
     });
-    document.getElementById('recInterviewAt').addEventListener('change', onRecInterviewWhen);
     document.getElementById('recInterviewSend').addEventListener('click', sendRecInterview);
     document.getElementById('recModal').classList.add('open');
   }
@@ -391,72 +381,40 @@
     if (status === 'interview') {
       const box = document.getElementById('recInterviewBox');
       box.style.display = box.style.display === 'none' ? 'block' : 'none';
-      if (box.style.display === 'block') document.getElementById('recInterviewAt').focus();
+      if (box.style.display === 'block') document.getElementById('recInterviewSend').focus();
       return;
     }
     decideRec(status);
   }
 
-  // Same auto-fill behaviour as Teacher Management: once a future time is
-  // picked, fill an empty meeting link - never overwrite one already typed.
-  function onRecInterviewWhen() {
-    const when = document.getElementById('recInterviewAt').value;
-    const linkEl = document.getElementById('recInterviewLink');
-    if (!linkEl.value && when && new Date(when).getTime() > Date.now()) {
-      linkEl.value = generateMeetingLink(activeRec ? activeRec.applicationId : 'interview');
-    }
-  }
-
-  // CEO picks the interview slot: the application moves to "Interview & Demo"
-  // (so it lands on Scheduled Interviews) and the applicant gets the invite
-  // email - identical outcome to the admin "Invite for interview" button.
+  // "Suggest interview" opens the shared written-form modal (migration_57):
+  // submit-by deadline in EAT, candidate note, email preview - the same
+  // action as Scheduled Interviews and Teacher Management. The CEO scope is
+  // enforced server-side (only recommended applications).
   async function sendRecInterview() {
     if (!activeRec || !activeApp) return;
-    const whenRaw = document.getElementById('recInterviewAt').value;
-    const meetingLink = document.getElementById('recInterviewLink').value.trim();
-    const details = document.getElementById('recInterviewDetails').value.trim();
-    const note = (document.getElementById('recCeoNote').value || '').trim().slice(0, 1000);
-    const btn = document.getElementById('recInterviewSend');
-    if (!whenRaw) { decideMsg('Pick the interview date and time first.', '#b3261e'); return; }
-    const when = new Date(whenRaw);
-    if (isNaN(when.getTime()) || when.getTime() < Date.now()) { decideMsg('The interview time must be in the future.', '#b3261e'); return; }
-    if (meetingLink && !/^https:\/\//i.test(meetingLink)) { decideMsg('The meeting link must start with https://', '#b3261e'); return; }
-
-    btn.disabled = true;
-    btn.textContent = 'Scheduling...';
-    try {
-      const { data, error } = await sb.rpc('ceo_schedule_interview', {
-        p_application_id: activeRec.applicationId,
-        p_interview_at: when.toISOString(),
-        p_details: details,
-        p_meeting_link: meetingLink || null,
-        p_note: note || null
-      });
-      if (error) { decideMsg('Could not schedule: ' + (error.message || 'unknown error'), '#b3261e'); return; }
-      if (data && data.success === false) { decideMsg('Could not schedule the interview.', '#b3261e'); return; }
-
-      const mail = await sendInterviewInviteEmail({
-        toName: activeApp.name,
-        toEmail: activeApp.email,
-        refNumber: activeApp.id,
-        interviewAt: when.toISOString(),
-        details,
-        meetingLink
-      });
-
-      activeRec.ceoStatus = 'interview';
-      activeRec.ceoNote = note || null;
-      activeRec.decidedAt = new Date().toISOString();
-      decideMsg(mail.success
-        ? 'Interview scheduled - invitation email sent to ' + activeApp.email + '.'
-        : 'Interview scheduled, but the email could not be sent (' + (mail.message || 'unknown error') + '). Contact the applicant directly.',
-        mail.success ? '#176b3a' : '#8a6a1f');
-      await loadData();
-      render();
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Send interview invitation';
-    }
+    const assessments = await getInterviewAssessments().catch(() => []);
+    const ia = (assessments || []).find(a => String(a.applicationId) === String(activeRec.applicationId)) || null;
+    CKHInterviewFlow.openSendWrittenFormModal({
+      app: activeApp,
+      assessment: ia && ia.formOpenedAt ? ia : null,
+      ceoNote: () => (document.getElementById('recCeoNote').value || '').trim().slice(0, 1000),
+      title: ia && ia.formOpenedAt ? 'Resend / extend deadline' : 'Send written interview',
+      onDone: async (result) => {
+        if (!result || !result.ok) return;
+        // Mirror the old ceo_schedule_interview outcome locally; the RPC has
+        // already set ceo_status = 'interview' on the recommendation row.
+        activeRec.ceoStatus = 'interview';
+        activeRec.ceoNote = (document.getElementById('recCeoNote').value || '').trim().slice(0, 1000) || activeRec.ceoNote;
+        activeRec.decidedAt = new Date().toISOString();
+        decideMsg(result.emailed
+          ? 'Written interview sent to ' + activeApp.email + ' - submit-by deadline set.'
+          : 'Form opened for ' + activeApp.id + ', but ' + (result.message || 'the email failed') + '. Use "Resend / extend deadline" to retry.',
+          result.emailed ? '#176b3a' : '#8a6a1f');
+        await loadData();
+        render();
+      }
+    });
   }
 
   async function decideRec(status) {

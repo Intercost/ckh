@@ -155,14 +155,9 @@
             <div class="detail-grid" id="appDetails"></div>
 
             <h2 style="margin-top:26px;font-size:19px;">Before you start</h2>
-            <ul class="rules">
-                <li>You have <strong id="rulesMinutes"></strong> minutes to answer <strong>24 questions</strong> in three parts. The timer starts when you press Start and cannot be paused.</li>
-                <li>Answer in your own words, in the boxes provided. You can move between parts with Previous and Next, and review everything before submitting.</li>
-                <li>Your answers save automatically as you type. If you close the page or lose connection, reopen this link to continue the same attempt.</li>
-                <li><strong>Do not leave this screen.</strong> Leaving once shows a warning; leaving a second time submits your interview automatically.</li>
-                <li>Copying, pasting, printing and screen-capture shortcuts are disabled. Pasted text is detected and counted.</li>
-                <li>You have <strong>one attempt only</strong>. Once submitted, the interview cannot be reopened or retaken.</li>
-            </ul>
+            <div class="banner" id="briefFlow" style="margin-top:10px;"></div>
+            <div class="banner warn hidden" id="briefLateWarn" style="margin-top:10px;"></div>
+            <ul class="rules" id="rulesList"></ul>
             <p class="muted" style="margin-top:12px;">These checks are a deterrent, not a guarantee - please answer honestly and in your own words.</p>
             <label class="agree-row">
                 <input type="checkbox" id="agreeBox">
@@ -193,12 +188,20 @@
             </div>
         </div>
 
-        <!-- 4. Submitted -->
+        <!-- 4. Closed (submit-by passed before the attempt started) -->
+        <div class="card hidden" id="screenClosed">
+            <h2>This form is now closed</h2>
+            <div class="banner warn" style="margin-top:14px;">
+                <p>The deadline for your written interview has passed. Please contact admissions on WhatsApp: <strong>+254 791 197 950</strong>.</p>
+            </div>
+        </div>
+
+        <!-- 5. Submitted -->
         <div class="card hidden" id="screenSubmitted">
             <div class="submitted-icon">&#10003;</div>
             <h2 style="text-align:center;" id="submittedTitle">Interview submitted</h2>
             <div class="banner good" style="margin-top:14px;">
-                <p id="submittedText">Thank you. Your written interview has been submitted and will be reviewed by the CKH team. You will hear from us about the next steps.</p>
+                <p id="submittedText">Your answers were submitted. If you are shortlisted, you will receive an email today with the time of your one-on-one interview. Please stay available today and check your email.</p>
             </div>
         </div>
 
@@ -230,6 +233,7 @@
     <script src="js/db.js"></script>
     <script src="js/emailservice.js"></script>
     <script src="js/interview-questions.js"></script>
+    <script src="js/interview-rules.js"></script>
     <script>
     (function () {
         'use strict';
@@ -263,8 +267,25 @@
         // Screen helpers
         // ---------------------------------------------------------------
         function show(id) {
-            ['screenLookup', 'screenBriefing', 'screenExam', 'screenSubmitted'].forEach(s => $(s).classList.add('hidden'));
+            ['screenLookup', 'screenBriefing', 'screenExam', 'screenSubmitted', 'screenClosed'].forEach(s => $(s).classList.add('hidden'));
             $(id).classList.remove('hidden');
+        }
+
+        // EAT = UTC+3 all year, so this is exact - no Intl needed.
+        function formatEat(iso) {
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return '';
+            return d.toLocaleString('en-GB', {
+                weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+                hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Africa/Nairobi'
+            }) + ' EAT';
+        }
+
+        // The submit-by cutoff has passed and the attempt never started (or
+        // was never opened in time) - the form is closed to this candidate.
+        function submitByPassed(a) {
+            return !!(a && a.submit_by && new Date(a.submit_by).getTime() < Date.now()
+                && a.status !== 'submitted' && a.status !== 'in_progress');
         }
 
         function fmtClock(ms) {
@@ -316,11 +337,13 @@
             const a = state.assessment || {};
             if (a.status === 'submitted') { showSubmitted(a); return; }
             if (a.status === 'in_progress') { enterExam(true); return; }
+            if (submitByPassed(a)) { show('screenClosed'); return; }
             showBriefing();
         }
 
         function showBriefing() {
             const app = state.app || {};
+            const a = state.assessment || {};
             const items = [
                 ['Name', app.name], ['Reference', app.id],
                 ['TSC number', app.tsc_number || 'Not provided'],
@@ -330,7 +353,28 @@
             ];
             $('appDetails').innerHTML = items.map(([k, v]) =>
                 `<div class="detail-item"><div class="k">${esc(k)}</div><div class="v">${esc(v || '-')}</div></div>`).join('');
-            $('rulesMinutes').textContent = String(MINUTES);
+
+            // Shared rules list (js/interview-rules.js) - same text Email 1 sends.
+            $('rulesList').innerHTML = window.CKH_INTERVIEW_RULES
+                ? CKH_INTERVIEW_RULES.html(MINUTES)
+                : `<li>You have ${MINUTES} minutes to answer ${TOTAL_Q} questions in three parts.</li>`;
+
+            // Submit-by deadline + the same-day one-on-one notice.
+            const submitBy = a.submit_by;
+            $('briefFlow').innerHTML =
+                (submitBy ? `<p><strong>Submit latest by:</strong> ${esc(formatEat(submitBy))}.</p>` : '') +
+                `<p style="margin-top:6px;"><strong>If your written answers are successful, you will have a one-on-one interview with our team on the same day you submit this form.</strong> You will receive a second email with the time and the meeting link. Please keep yourself available for the whole day and keep checking your email.</p>`;
+
+            // Warn (do not block) when less than the exam length remains.
+            const remain = submitBy ? new Date(submitBy).getTime() - Date.now() : Infinity;
+            const lateWarn = $('briefLateWarn');
+            if (submitBy && remain > 0 && remain < MINUTES * 60 * 1000) {
+                lateWarn.innerHTML = `<strong>Less than ${MINUTES} minutes remain</strong> before the submit-by time. Once you press Start the ${MINUTES}-minute timer begins - please only start if you can finish in time.`;
+                lateWarn.classList.remove('hidden');
+            } else {
+                lateWarn.classList.add('hidden');
+            }
+
             $('agreeBox').checked = false;
             $('startBtn').disabled = true;
             $('briefError').textContent = '';
@@ -347,6 +391,7 @@
             try {
                 const res = await interviewStart(state.ref, state.email);
                 if (!res || !res.ok) {
+                    if (res && res.error === 'closed') { show('screenClosed'); return; }
                     err.textContent = 'Could not start the interview. Please try again.';
                     $('startBtn').disabled = false;
                     return;
@@ -624,10 +669,10 @@
                 : reason === 'left_screen' ? 'Interview submitted'
                 : 'Interview submitted';
             $('submittedText').textContent = reason === 'time_expired'
-                ? 'Your time ran out, so the interview was submitted automatically with the answers you had typed. Thank you - the CKH team will review it.'
+                ? 'Your time ran out, so your answers were submitted automatically. If you are shortlisted, you will receive an email today with the time of your one-on-one interview. Please stay available today and check your email.'
                 : reason === 'left_screen'
-                    ? 'Because the exam screen was left twice, your interview was submitted automatically with the answers you had typed. Thank you - the CKH team will review it.'
-                    : 'Thank you. Your written interview has been submitted and will be reviewed by the CKH team. You will hear from us about the next steps.';
+                    ? 'Because the exam screen was left twice, your answers were submitted automatically. If you are shortlisted, you will receive an email today with the time of your one-on-one interview. Please stay available today and check your email.'
+                    : 'Your answers were submitted. If you are shortlisted, you will receive an email today with the time of your one-on-one interview. Please stay available today and check your email.';
             show('screenSubmitted');
             window.scrollTo({ top: 0 });
         }

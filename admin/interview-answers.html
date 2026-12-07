@@ -14,6 +14,8 @@
   <script src="../js/nav.js"></script>
   <script src="../js/emailservice.js"></script>
   <script src="../js/interview-questions.js"></script>
+  <script src="../js/interview-rules.js"></script>
+  <script src="../js/interview-flow.js"></script>
   <link rel="icon" type="image/png" href="../ckh-nobg.png">
   <style>
     .ia-toolbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
@@ -37,7 +39,11 @@
     .ia-badge.submitted { background:#eaf6ef; color:#176b3a; }
     .ia-badge.progress { background:#fff4d6; color:#8a6a1f; }
     .ia-badge.opened { background:#eef1f6; color:#4a5674; }
+    .ia-badge.missed { background:#fdeaea; color:#b3261e; }
     .ia-badge.reason { background:#fdecea; color:#b3261e; }
+    .ia-badge.stage { background:#e8ecf7; color:#2c3e6b; }
+    .ia-warn { font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:9px 12px;margin-top:8px;display:none; }
+    .ia-err { font-size:12.5px;color:#b3261e;background:#fef2f2;border:1px solid #fecaca;border-radius:9px;padding:9px 12px;margin-top:8px;display:none; }
     .ia-score { font-weight:800; color:var(--navy-900); }
     /* detail modal */
     .ia-answers { margin-top:8px; }
@@ -161,6 +167,33 @@
   </div>
 </div>
 
+<!-- Stage 2: one-on-one interview scheduling modal -->
+<div class="modal-overlay" id="iaInviteModal">
+  <div class="modal-box" style="max-width:520px;">
+    <div class="modal-close"><button onclick="closeIaInviteModal()">&#10005;</button></div>
+    <h2 id="iaInviteTitle">Invite to one-on-one interview</h2>
+    <div id="iaInviteBody" style="display:flex;flex-direction:column;gap:12px;padding-top:6px;">
+      <div style="font-size:13px;color:var(--ink-soft);" id="iaInviteWho"></div>
+      <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;">Interview date &amp; time <span style="font-weight:400;color:var(--ink-soft);">(East Africa Time)</span>
+        <input type="datetime-local" id="iaInviteWhen" style="padding:9px 11px;border:1px solid var(--line,#d9dee7);border-radius:9px;font:inherit;font-size:14px;">
+      </label>
+      <div class="ia-warn" id="iaInviteDayWarn">This is not the same day the written form was submitted. The written answers were successful, so the one-on-one is normally held today - only change the day if you are sure.</div>
+      <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;">Meeting link <span style="font-weight:400;color:var(--ink-soft);">(must start with https://)</span>
+        <input type="url" id="iaInviteLink" placeholder="https://meet.jit.si/..." style="padding:9px 11px;border:1px solid var(--line,#d9dee7);border-radius:9px;font:inherit;font-size:14px;">
+      </label>
+      <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;">Details / instructions <span style="font-weight:400;color:var(--ink-soft);">(optional)</span>
+        <textarea id="iaInviteDetails" rows="2" maxlength="500" placeholder="e.g. Have your TSC certificate ready; we will discuss your demo lesson." style="padding:9px 11px;border:1px solid var(--line,#d9dee7);border-radius:9px;font:inherit;font-size:13.5px;resize:vertical;"></textarea>
+      </label>
+      <div class="ia-err" id="iaInviteErr"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline btn-sm" id="iaInvitePreview">Preview email</button>
+        <button type="button" class="btn btn-gold" id="iaInviteSend" style="flex:1;">Schedule &amp; send email</button>
+      </div>
+      <div style="font-size:11.5px;color:var(--ink-soft);">Schedules the one-on-one on Scheduled Interviews and emails the candidate (Email 2). The written-form link is never included.</div>
+    </div>
+  </div>
+</div>
+
 <script>
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const escAttr = esc;
@@ -205,10 +238,21 @@
     return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
   }
 
-  // An in-progress attempt past its deadline (+grace) is treated as submitted.
+  // migration_57: the effective deadline is least(deadline_at, submit_by) -
+  // an attempt still running at submit_by is auto-submitted (time_expired).
+  function effectiveDeadlineMs(a) {
+    const dl = a.deadlineAt ? new Date(a.deadlineAt).getTime() : null;
+    const sb = a.submitBy ? new Date(a.submitBy).getTime() : null;
+    if (dl == null) return sb;
+    if (sb == null) return dl;
+    return Math.min(dl, sb);
+  }
+
+  // An in-progress attempt past its effective deadline (+grace) is submitted.
   function effectiveStatus(a) {
-    if (a.status === 'in_progress' && a.deadlineAt && new Date(a.deadlineAt).getTime() < Date.now() - 10000) {
-      return 'submitted';
+    if (a.status === 'in_progress') {
+      const dl = effectiveDeadlineMs(a);
+      if (dl && dl < Date.now() - 10000) return 'submitted';
     }
     return a.status || 'opened';
   }
@@ -226,6 +270,9 @@
         (r ? `<span class="ia-badge reason">${esc(REASON_LABEL[r] || r)}</span>` : '');
     }
     if (s === 'in_progress') return `<span class="ia-badge progress">In progress</span>`;
+    if (a.submitBy && new Date(a.submitBy).getTime() < Date.now()) {
+      return `<span class="ia-badge missed">Not submitted</span>`;
+    }
     return `<span class="ia-badge opened">Opened</span>`;
   }
 
@@ -324,6 +371,11 @@
       <div class="ia-ref">${esc(a.applicationId)} - opened ${esc(fmtWhen(a.formOpenedAt))}</div>
       <div class="ia-row"><span class="k">Position</span><span>${esc(positionOf(app))}</span></div>
       <div class="ia-row"><span class="k">Status</span><span>${statusBadge(a)}</span></div>
+      <div class="ia-badges" style="margin-top:6px;">
+        <span class="ia-badge stage">${a.stage === 'one_on_one' ? 'One-on-one' : 'Written form'}</span>
+        ${a.submitBy ? `<span class="ia-badge opened">Submit by ${esc(fmtWhen(a.submitBy))}</span>` : ''}
+        ${a.inviteEmailSentAt ? `<span class="ia-badge submitted">Email sent</span>` : ''}
+      </div>
       ${s === 'submitted' ? `<div class="ia-row"><span class="k">Submitted</span><span>${esc(fmtWhen(a.submittedAt || a.deadlineAt))}</span></div>` : ''}
       <div class="ia-row"><span class="k">Leaves / pastes</span><span>${a.leaveCount || 0} / ${a.pasteAttempts || 0}</span></div>
       <div class="ia-row"><span class="k">Total score</span><span class="ia-score">${total != null ? esc(total) + ' / 100' : 'Not marked'}</span></div>
@@ -391,7 +443,16 @@
       <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn btn-gold btn-sm" id="iaSaveMarks">Save marks</button>
         <span class="ia-marked" id="iaSaveMsg" style="align-self:center;"></span>
-      </div>`;
+      </div>
+      ${s === 'submitted' ? `
+      <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line,#d9dee7);">
+        <h3 style="margin:0 0 8px;font-size:14px;">Stage 2 - one-on-one interview</h3>
+        ${a.stage === 'one_on_one' && app.interviewAt ? `<div style="font-size:13px;color:var(--ink-soft);margin-bottom:8px;">Scheduled: ${esc(fmtWhen(app.interviewAt))}${app.interviewLink ? ' - meeting link on file' : ''}</div>` : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-gold btn-sm" id="iaInviteBtn">${a.stage === 'one_on_one' ? 'Reschedule one-on-one' : 'Invite to one-on-one interview'}</button>
+          <button type="button" class="btn btn-outline btn-sm" id="iaNotProceedingBtn" style="color:#b3261e;border-color:#f0b4b4;">Not proceeding</button>
+        </div>
+      </div>` : ''}`;
 
     // live total + interpretation
     const grid = document.getElementById('iaScoreGrid');
@@ -420,9 +481,13 @@
   window.closeIaModal = function() { document.getElementById('iaModal').classList.remove('open'); };
   window.openIaModal = openIaModal;
 
-  // Save is delegated: the button lives inside the modal body, re-created each open.
+  // Save / stage-2 buttons are delegated: they live inside the modal body,
+  // re-created each open.
   document.getElementById('iaModalBody').addEventListener('click', async e => {
-    if (!e.target || e.target.id !== 'iaSaveMarks' || !activeRow) return;
+    if (!e.target || !activeRow) return;
+    if (e.target.id === 'iaInviteBtn') { openIaInviteModal(); return; }
+    if (e.target.id === 'iaNotProceedingBtn') { await iaNotProceeding(); return; }
+    if (e.target.id !== 'iaSaveMarks') return;
     const msg = document.getElementById('iaSaveMsg');
     const scores = {};
     let bad = null;
@@ -457,6 +522,147 @@
       msg.textContent = (res && res.message) || 'Could not save the marks.'; msg.style.color = '#b3261e';
     }
   });
+
+  // ---- Stage 2: one-on-one interview -------------------------------------
+  // Same-day check in EAT (the school's timezone) - submission day vs the
+  // chosen interview day.
+  function eatDayKey(iso) {
+    const d = new Date(new Date(iso).getTime() + 3 * 3600000);
+    return `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`;
+  }
+
+  let iaInviteApp = null;      // application row being scheduled
+  let iaInviteScheduled = null;// set once admin_schedule_one_on_one succeeded (email resend path)
+
+  function openIaInviteModal() {
+    if (!activeRow) return;
+    const app = activeRow.app || {};
+    iaInviteApp = app;
+    iaInviteScheduled = null;
+    document.getElementById('iaInviteWho').innerHTML =
+      `To: <strong>${esc(app.name || '')}</strong> &lt;${esc(app.email || '')}&gt; &middot; ${esc(activeRow.assessment.applicationId)}`;
+    // Default: today at the next sensible hour, EAT wall-clock.
+    const existing = app.interviewAt ? CKHInterviewFlow.isoToEatLocal(app.interviewAt) : '';
+    document.getElementById('iaInviteWhen').value = existing || CKHInterviewFlow.isoToEatLocal(new Date().toISOString());
+    document.getElementById('iaInviteLink').value = app.interviewLink || '';
+    document.getElementById('iaInviteDetails').value = app.interviewDetails || '';
+    const err = document.getElementById('iaInviteErr');
+    err.style.display = 'none'; err.textContent = '';
+    const sendBtn = document.getElementById('iaInviteSend');
+    sendBtn.disabled = false; sendBtn.textContent = 'Schedule & send email';
+    refreshIaInviteWarn();
+    document.getElementById('iaInviteModal').classList.add('open');
+  }
+
+  window.closeIaInviteModal = function() { document.getElementById('iaInviteModal').classList.remove('open'); };
+
+  function refreshIaInviteWarn() {
+    const whenLocal = document.getElementById('iaInviteWhen').value;
+    const iso = CKHInterviewFlow.eatLocalToIso(whenLocal);
+    const warn = document.getElementById('iaInviteDayWarn');
+    const sub = activeRow && activeRow.assessment && activeRow.assessment.submittedAt;
+    if (iso && sub && eatDayKey(iso) !== eatDayKey(sub)) warn.style.display = 'block';
+    else warn.style.display = 'none';
+  }
+
+  async function sendIaInviteEmail(app, interviewAtIso) {
+    return sendInterviewInviteEmail({
+      toName: app.name, toEmail: app.email,
+      refNumber: app.id || activeRow.assessment.applicationId,
+      interviewAt: interviewAtIso,
+      meetingLink: document.getElementById('iaInviteLink').value.trim(),
+      details: document.getElementById('iaInviteDetails').value.trim(),
+      writtenPassed: true
+    });
+  }
+
+  document.getElementById('iaInviteWhen').addEventListener('change', refreshIaInviteWarn);
+
+  document.getElementById('iaInvitePreview').addEventListener('click', () => {
+    const iso = CKHInterviewFlow.eatLocalToIso(document.getElementById('iaInviteWhen').value);
+    const err = document.getElementById('iaInviteErr');
+    if (!iso) { err.textContent = 'Choose an interview date and time first.'; err.style.display = 'block'; return; }
+    err.style.display = 'none';
+    const built = buildInterviewInviteEmail({
+      toName: iaInviteApp.name, toEmail: iaInviteApp.email,
+      refNumber: iaInviteApp.id || activeRow.assessment.applicationId,
+      interviewAt: iso,
+      meetingLink: document.getElementById('iaInviteLink').value.trim(),
+      details: document.getElementById('iaInviteDetails').value.trim(),
+      writtenPassed: true
+    });
+    CKHInterviewFlow.showEmailPreview(built.subject, built.message);
+  });
+
+  document.getElementById('iaInviteSend').addEventListener('click', async () => {
+    const err = document.getElementById('iaInviteErr');
+    err.style.display = 'none';
+    const link = document.getElementById('iaInviteLink').value.trim();
+    if (link && !/^https:\/\//i.test(link)) {
+      err.textContent = 'The meeting link must start with https://';
+      err.style.display = 'block'; return;
+    }
+    const btn = document.getElementById('iaInviteSend');
+    btn.disabled = true;
+    try {
+      if (!iaInviteScheduled) {
+        const iso = CKHInterviewFlow.eatLocalToIso(document.getElementById('iaInviteWhen').value);
+        if (!iso || new Date(iso).getTime() <= Date.now()) {
+          err.textContent = 'Choose an interview date and time in the future (East Africa Time).';
+          err.style.display = 'block'; btn.disabled = false; return;
+        }
+        btn.textContent = 'Scheduling...';
+        const res = await CKHInterviewFlow.scheduleOneOnOne({
+          app: iaInviteApp, interviewAtIso: iso,
+          meetingLink: link, details: document.getElementById('iaInviteDetails').value.trim()
+        });
+        if (!res.ok) {
+          err.textContent = res.message || 'Could not schedule the interview.';
+          err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Schedule & send email'; return;
+        }
+        iaInviteScheduled = { app: res.application || iaInviteApp, iso };
+        // Reflect locally so the detail card shows the new stage/time.
+        if (activeRow.assessment) activeRow.assessment.stage = 'one_on_one';
+        if (activeRow.app) {
+          activeRow.app.interviewAt = iaInviteScheduled.app.interview_at || iaInviteScheduled.app.interviewAt || iso;
+          activeRow.app.interviewLink = iaInviteScheduled.app.interview_link || link;
+          activeRow.app.interviewDetails = iaInviteScheduled.app.interview_details || document.getElementById('iaInviteDetails').value.trim();
+        }
+      }
+      btn.textContent = 'Sending email...';
+      const mail = await sendIaInviteEmail(iaInviteScheduled.app, iaInviteScheduled.iso);
+      if (mail && mail.success) {
+        closeIaInviteModal();
+        closeIaModal();
+        await loadData(); render();
+        return;
+      }
+      err.textContent = `Interview scheduled, but Email not sent - Resend (${(mail && mail.message) || 'email failed'}).`;
+      err.style.display = 'block';
+      btn.disabled = false; btn.textContent = 'Resend email';
+    } catch (ex) {
+      console.error(ex);
+      err.textContent = (ex && ex.message) || 'Something went wrong.';
+      err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Schedule & send email';
+    }
+  });
+
+  // "Not proceeding" uses the existing reject flow unchanged (status ->
+  // rejected + admin_note; no new email is introduced by this path).
+  async function iaNotProceeding() {
+    if (!activeRow) return;
+    const appId = activeRow.assessment.applicationId;
+    const raw = prompt('Reason for not proceeding (optional - kept on the application file):');
+    if (raw === null) return;
+    const reason = raw || '';
+    const res = await rejectTeacherApplication(appId, reason);
+    if (res && res.success) {
+      closeIaModal();
+      await loadData(); render();
+    } else {
+      alert((res && res.message) || 'Could not update the application.');
+    }
+  }
 
   // search + filter
   const searchInput = document.getElementById('iaSearch');
