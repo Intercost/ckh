@@ -286,6 +286,7 @@ const ADMIN_SCOPE_PAGES = {
   'password-retrieval': ['full', 'operations', 'ceo'],
   'communication': ['full', 'operations', 'ceo'],
   'interviews': ['full', 'operations', 'ceo', 'people'],
+  'interview-answers': ['full', 'people', 'ceo'],
   'recommended': ['full', 'ceo'],
   'account': ['full', 'people', 'operations', 'ceo']
 };
@@ -1901,6 +1902,113 @@ async function trackTeacherApplication(ref, email) {
 
 async function getTeacherApplications() {
   return await getDB('teacher_applications');
+}
+
+// ---------------------------------------------------------------------
+// Teacher interview form (migration_56). Candidates reach everything
+// through security-definer RPCs that check ref + email; admins read the
+// table directly (RLS: people/ceo/full scopes) and use the admin RPCs.
+// ---------------------------------------------------------------------
+
+async function getInterviewAssessments() {
+  try {
+    const { data, error } = await sb.from('interview_assessments').select('*');
+    if (error) return [];
+    return (data || []).map(rowToCamel);
+  } catch (_) {
+    return [];
+  }
+}
+
+async function interviewLookup(ref, email) {
+  const { data, error } = await sb.rpc('interview_lookup', { p_ref: ref, p_email: email });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function interviewStart(ref, email) {
+  const { data, error } = await sb.rpc('interview_start', { p_ref: ref, p_email: email });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function interviewSaveAnswers(ref, email, answers) {
+  const { data, error } = await sb.rpc('interview_save', { p_ref: ref, p_email: email, p_answers: answers });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+// keepalive fetch straight to PostgREST so the leave is recorded even when
+// the page is being frozen/closed (visibilitychange hidden / pagehide).
+async function interviewRecordLeaveKeepalive(ref, email) {
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/rpc/interview_record_leave`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+      },
+      body: JSON.stringify({ p_ref: ref, p_email: email }),
+      keepalive: true
+    });
+  } catch (_) { /* best effort - the next lookup/save reconciles state */ }
+}
+
+async function interviewRecordLeave(ref, email) {
+  const { data, error } = await sb.rpc('interview_record_leave', { p_ref: ref, p_email: email });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function interviewRecordPaste(ref, email) {
+  const { data, error } = await sb.rpc('interview_record_paste', { p_ref: ref, p_email: email });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function interviewSubmit(ref, email, reason, answers) {
+  const { data, error } = await sb.rpc('interview_submit', {
+    p_ref: ref, p_email: email, p_reason: reason || 'manual', p_answers: answers || null
+  });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function interviewMarkEmailSent(ref, email) {
+  const { data, error } = await sb.rpc('interview_mark_email_sent', { p_ref: ref, p_email: email });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function adminOpenInterviewForm(applicationId) {
+  const { data, error } = await sb.rpc('admin_open_interview_form', { p_application_id: applicationId });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function adminSaveInterviewMarks(assessmentId, scores, notes, safeguarding, safeguardingNote) {
+  const { data, error } = await sb.rpc('admin_save_interview_marks', {
+    p_assessment_id: assessmentId,
+    p_scores: scores || {},
+    p_notes: notes || null,
+    p_safeguarding: !!safeguarding,
+    p_safeguarding_note: safeguardingNote || null
+  });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function adminMarkInterviewEmailsSent(assessmentId) {
+  const { data, error } = await sb.rpc('admin_mark_interview_emails_sent', { p_assessment_id: assessmentId });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+async function adminFinalizeExpiredInterviews() {
+  const { data, error } = await sb.rpc('admin_finalize_expired_interviews');
+  if (error) return { success: false, finalized: 0 };
+  return data || { success: false, finalized: 0 };
 }
 
 // "Replied with documents": the applicant answered a "more info" request

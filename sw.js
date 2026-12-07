@@ -1,7 +1,7 @@
 /* CKH App service worker - makes the portal installable and usable offline.
    Only same-origin GET requests are touched; Sup/EmailJS API calls are
    cross-origin and always go to the network. */
-const CACHE = 'ckh-app-v32';
+const CACHE = 'ckh-app-v34';
 const PRECACHE = [
   './',
   'index.html',
@@ -12,6 +12,7 @@ const PRECACHE = [
   'js/messaging.js',
   'js/password-strength.js',
   'js/emailservice.js',
+  'js/interview-questions.js',
   'js/parent-portal.js',
   'ckh-nobg.png',
   'manifest.webmanifest'

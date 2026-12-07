@@ -675,3 +675,60 @@ async function sendTeacherRecommendationEmail({ application, courses = [], docum
         return { success: false, message: (err && (err.text || err.message)) || 'The email could not be sent.' };
     }
 }
+
+/**
+ * Written teacher-interview submission notice (migration_56).
+ * Goes to BOTH the admissions lead (ADMIN_EMAIL) and the school owner
+ * (OWNER_EMAIL) every time a candidate submits the interview form - manual,
+ * time-expired or left-screen. Called from the candidate's browser after the
+ * submit RPC succeeds, and from admin/interview-answers.html for any
+ * submission whose email never went out (email_sent = false).
+ * Never throws. Returns { success, sent, failed }.
+ */
+async function sendInterviewAssessmentSubmittedEmail({ applicantName = '', refNumber = '', reason = 'manual', submittedAt = '', leaveCount = 0, pasteAttempts = 0 } = {}) {
+    const reasonText = {
+        manual: 'submitted by the candidate',
+        time_expired: 'submitted automatically when the time ran out',
+        left_screen: 'submitted automatically after leaving the exam screen twice'
+    }[reason] || reason;
+    const whenText = submittedAt
+        ? new Date(submittedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+        : '';
+    const answersUrl = `https://www.ckhinternationalschool.com/admin/interview-answers.html?focus=${encodeURIComponent(refNumber)}`;
+    const body =
+        `The written interview form for a teacher applicant has been submitted.\n\n` +
+        `Applicant: ${applicantName || 'Applicant'}\n` +
+        `Reference: ${refNumber}\n` +
+        `How it was submitted: ${reasonText}\n` +
+        (whenText ? `Submitted at: ${whenText}\n` : '') +
+        `Times the candidate left the screen: ${leaveCount}\n` +
+        `Blocked paste attempts: ${pasteAttempts}\n\n` +
+        `Read and mark the answers here: ${answersUrl}`;
+
+    const recipients = dedupeEmailRecipients([
+        { to_name: 'CKH Admissions Team', to_email: ADMIN_EMAIL },
+        { to_name: 'Mr. Ikwara',        to_email: OWNER_EMAIL }
+    ]);
+    let sent = 0, failed = 0;
+    for (const r of recipients) {
+        const params = {
+            to_name:          r.to_name,
+            to_email:         r.to_email,
+            ref_number:       refNumber,
+            application_type: 'Teacher Interview Form: Submitted',
+            subject:          `Interview form submitted: ${applicantName || 'Applicant'} (${refNumber})`,
+            message:          body,
+            extra_details:    `Reference: ${refNumber} | ${reasonText}`,
+            reply_to:         ADMIN_EMAIL
+        };
+        try {
+            await resendSend(params);
+            sent++;
+            console.log(`[Email] Interview submission notice sent to: ${r.to_email}`);
+        } catch (err) {
+            failed++;
+            console.error(`[Email] Failed to send interview submission notice to ${r.to_email}:`, err);
+        }
+    }
+    return { success: failed === 0, sent, failed };
+}

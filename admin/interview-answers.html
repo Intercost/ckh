@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Interview Answers - CKH Admin Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../js/supabaseClient.js"></script>
+  <script src="../js/db.js"></script>
+  <script src="../js/nav.js"></script>
+  <script src="../js/emailservice.js"></script>
+  <script src="../js/interview-questions.js"></script>
+  <link rel="icon" type="image/png" href="../ckh-nobg.png">
+  <style>
+    .ia-toolbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
+    .ia-search { position:relative; flex:1 1 260px; min-width:200px; max-width:420px; }
+    .ia-search input { width:100%; box-sizing:border-box; padding:9px 38px 9px 12px; border:1px solid var(--line,rgba(10,39,79,0.14)); border-radius:10px; font:inherit; font-size:13.5px; background:#fff; min-height:40px; }
+    .ia-search-clear { position:absolute; right:4px; top:50%; transform:translateY(-50%); width:34px; height:34px; border:none; background:none; font-size:17px; line-height:1; color:var(--ink-soft,#4a5674); cursor:pointer; border-radius:8px; display:none; align-items:center; justify-content:center; }
+    .ia-search-clear:hover { background:var(--ivory,#f8f4ea); }
+    .ia-search.has-value .ia-search-clear { display:inline-flex; }
+    .ia-filter select { padding:9px 12px; border:1px solid var(--line,rgba(10,39,79,0.14)); border-radius:10px; font:inherit; font-size:13.5px; background:#fff; min-height:40px; }
+    .ia-result-line { font-size:13px; color:var(--ink-soft); margin:-6px 0 14px; }
+    .ia-section { font-family:'Fraunces',serif; font-size:17px; color:var(--navy-900); margin:18px 0 -4px; display:flex; align-items:center; gap:8px; }
+    .ia-section .count { font-family:'Inter',sans-serif; font-size:12px; font-weight:700; background:var(--ivory-100,#f6f1e6); border:1px solid var(--line,#d9dee7); color:var(--ink-soft); border-radius:999px; padding:2px 10px; }
+    .ia-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:14px; }
+    .ia-card { background:#fff; border:1px solid var(--line,#d9dee7); border-radius:14px; padding:16px 18px; }
+    .ia-card h3 { margin:0 0 4px; font-size:15.5px; }
+    .ia-ref { font-size:12px; color:var(--ink-soft); margin-bottom:8px; }
+    .ia-row { font-size:13px; margin:4px 0; display:flex; gap:8px; flex-wrap:wrap; }
+    .ia-row .k { color:var(--ink-soft); min-width:88px; }
+    .ia-badges { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+    .ia-badge { display:inline-block; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:700; }
+    .ia-badge.submitted { background:#eaf6ef; color:#176b3a; }
+    .ia-badge.progress { background:#fff4d6; color:#8a6a1f; }
+    .ia-badge.opened { background:#eef1f6; color:#4a5674; }
+    .ia-badge.reason { background:#fdecea; color:#b3261e; }
+    .ia-score { font-weight:800; color:var(--navy-900); }
+    /* detail modal */
+    .ia-answers { margin-top:8px; }
+    .ia-part { margin-top:18px; }
+    .ia-part h4 { font-family:'Fraunces',serif; font-size:15px; color:var(--navy-900); margin:0 0 8px; }
+    .ia-q { border-top:1px solid var(--line,#d9dee7); padding:10px 0; }
+    .ia-q .qt { font-size:13px; font-weight:700; color:var(--ink); margin-bottom:4px; }
+    .ia-q .qa { font-size:13.5px; color:var(--ink-soft); white-space:pre-wrap; background:var(--ivory-100,#f6f1e6); border-radius:8px; padding:10px 12px; min-height:18px; }
+    .ia-q .qa.empty { color:#9aa3b5; font-style:italic; }
+    .score-grid { display:grid; grid-template-columns:1fr; gap:10px; margin-top:6px; }
+    .score-row { display:grid; grid-template-columns:1fr 92px; gap:10px; align-items:center; }
+    .score-row label { font-size:13px; font-weight:600; color:var(--ink); }
+    .score-row .max { font-size:11.5px; color:var(--ink-soft); }
+    .score-row input { width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid var(--line,#d9dee7); border-radius:8px; font:inherit; font-size:14px; text-align:center; }
+    .score-total { margin-top:14px; padding:12px 14px; border-radius:10px; background:var(--ivory-100,#f6f1e6); border:1px solid var(--line,#d9dee7); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+    .score-total .num { font-size:22px; font-weight:800; color:var(--navy-900); }
+    .score-total .interp { font-size:13px; font-weight:700; }
+    .interp.strong { color:#176b3a; } .interp.rec { color:#1d4ed8; } .interp.more { color:#8a6a1f; } .interp.no { color:#b3261e; }
+    .sg-box { margin-top:14px; padding:12px 14px; border:1px solid #f0b4b4; border-radius:10px; background:#fdf3f3; }
+    .sg-box label { display:flex; gap:8px; align-items:flex-start; font-size:13px; font-weight:700; color:#8a1c1c; }
+    .sg-box input[type=checkbox] { width:18px; height:18px; margin-top:2px; accent-color:#b3261e; }
+    .sg-box textarea { width:100%; box-sizing:border-box; margin-top:8px; padding:9px 11px; border:1px solid var(--line,#d9dee7); border-radius:8px; font:inherit; font-size:13px; }
+    .ia-marked { font-size:12px; color:var(--ink-soft); margin-top:10px; }
+    .modal-box { max-width: 860px; }
+    @media (max-width: 640px) {
+      .score-row { grid-template-columns:1fr 76px; }
+      .ia-grid { grid-template-columns:1fr; }
+    }
+  </style>
+
+  <!-- PWA: installable CKH App -->
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="../icons/icon-180.png">
+  <script src="../js/pwa.js" defer></script>
+</head>
+<body>
+
+<!-- Mobile Header -->
+<div class="mobile-header">
+  <button class="hamburger-btn" onclick="toggleSidebar()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M4 6h16M4 12h16M4 18h16"/>
+    </svg>
+  </button>
+  <div class="mobile-brand">
+    <img src="../ckh-nobg.png" alt="CKH Crest">
+    <span class="name">CKH Admin Portal</span>
+  </div>
+  <div style="width:40px;"></div>
+</div>
+
+<!-- Overlay -->
+<div class="overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+
+<div class="dash-shell">
+  <aside class="dash-sidebar" id="sidebar">
+    <div class="dash-brand">
+      <div class="dash-brand-mark">
+        <img src="../ckh-nobg.png" alt="CKH Crest">
+        <span class="name">CKH Admin Portal</span>
+      </div>
+      <button class="sidebar-close-btn" onclick="toggleSidebar()" aria-label="Close menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+    <div class="dash-nav-container">
+      </div>
+    <div class="dash-bottom-section">
+      <div class="dash-user-info">
+        <div class="dash-user-avatar" id="userAvatar">CA</div>
+        <div class="dash-user-details">
+          <p class="dash-user-name" id="userName">CKH Admin</p>
+          <p class="dash-user-role" id="userRole">Administrator</p>
+        </div>
+      </div>
+      <button class="dash-logout-btn" onclick="logout(event)">Sign Out</button>
+    </div>
+  </aside>
+
+  <main class="dash-main">
+    <div class="dash-topbar">
+      <div>
+        <h1>Interview answers</h1>
+        <div class="who">Written interview assessments for teacher applicants - read, mark and score</div>
+      </div>
+    </div>
+
+    <div class="ia-toolbar">
+      <div class="ia-search" id="iaSearchWrap">
+        <input type="search" id="iaSearch" placeholder="Search name, reference or subject" aria-label="Search interview answers">
+        <button type="button" class="ia-search-clear" id="iaSearchClear" aria-label="Clear search">&times;</button>
+      </div>
+      <div class="ia-filter">
+        <select id="iaStatusFilter" aria-label="Filter by status">
+          <option value="all" selected>All statuses</option>
+          <option value="submitted">Submitted</option>
+          <option value="in_progress">In progress</option>
+          <option value="opened">Opened, not started</option>
+        </select>
+      </div>
+    </div>
+    <div class="ia-result-line" id="iaResultLine"></div>
+    <div id="iaList"></div>
+    <div id="iaEmpty" class="empty-state" style="display:none;">No interview forms have been opened yet. Open one from a candidate's card on Scheduled Interviews.</div>
+  </main>
+</div>
+
+<!-- Detail / marking modal -->
+<div class="modal-overlay" id="iaModal">
+  <div class="modal-box">
+    <div class="modal-close"><button onclick="closeIaModal()">&#10005;</button></div>
+    <h2 id="iaModalTitle">Interview answers</h2>
+    <div id="iaModalBody"></div>
+  </div>
+</div>
+
+<script>
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const escAttr = esc;
+  const IQ = window.CKH_INTERVIEW;
+
+  function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('sidebarOverlay').classList.toggle('open');
+  }
+
+  async function logout(e) {
+    e.preventDefault();
+    await sb.auth.signOut();
+    window.location.href = '../index.html';
+  }
+
+  async function requireAdmin() {
+    const user = await getCurrentUser();
+    if (!user) { window.location.href = '../index.html'; return null; }
+    if (user.role !== 'admin') {
+      window.location.href = user.role === 'teacher' ? '../teacher/dashboard.html' : '../student/dashboard.html';
+      return null;
+    }
+    const nameParts = user.name.split(' ');
+    const initials = nameParts.length >= 2
+      ? nameParts[0][0].toUpperCase() + nameParts[1][0].toUpperCase()
+      : nameParts[0][0].toUpperCase();
+    document.getElementById('userAvatar').textContent = initials;
+    document.getElementById('userName').textContent = user.name;
+    document.getElementById('userRole').textContent = adminScopeLabel(user) || 'Administrator';
+    return user;
+  }
+
+  let rows = [];          // { assessment, app }
+  let appById = new Map();
+  let query = '';
+  let statusFilter = 'all';
+  let activeRow = null;
+
+  function fmtWhen(iso) {
+    if (!iso) return '';
+    return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+
+  // An in-progress attempt past its deadline (+grace) is treated as submitted.
+  function effectiveStatus(a) {
+    if (a.status === 'in_progress' && a.deadlineAt && new Date(a.deadlineAt).getTime() < Date.now() - 10000) {
+      return 'submitted';
+    }
+    return a.status || 'opened';
+  }
+  function effectiveReason(a) {
+    if (effectiveStatus(a) === 'submitted' && a.status === 'in_progress') return 'time_expired';
+    return a.submitReason || '';
+  }
+  const REASON_LABEL = { manual: 'Manual', time_expired: 'Time expired', left_screen: 'Left screen' };
+
+  function statusBadge(a) {
+    const s = effectiveStatus(a);
+    if (s === 'submitted') {
+      const r = effectiveReason(a);
+      return `<span class="ia-badge submitted">Submitted</span>` +
+        (r ? `<span class="ia-badge reason">${esc(REASON_LABEL[r] || r)}</span>` : '');
+    }
+    if (s === 'in_progress') return `<span class="ia-badge progress">In progress</span>`;
+    return `<span class="ia-badge opened">Opened</span>`;
+  }
+
+  function positionOf(app) {
+    return app && app.certCourseName ? app.certCourseName : 'General';
+  }
+
+  async function sendPendingEmails() {
+    // Any submission whose email never went out (leave-screen path can freeze
+    // the candidate's page) is sent from here, then stamped email_sent.
+    const pending = rows.filter(r => r.assessment.submittedAt && !r.assessment.emailSent);
+    for (const row of pending) {
+      const app = row.app || {};
+      try {
+        await sendInterviewAssessmentSubmittedEmail({
+          applicantName: app.name || '',
+          refNumber: row.assessment.applicationId,
+          reason: effectiveReason(row.assessment) || 'manual',
+          submittedAt: row.assessment.submittedAt,
+          leaveCount: row.assessment.leaveCount || 0,
+          pasteAttempts: row.assessment.pasteAttempts || 0
+        });
+        await adminMarkInterviewEmailsSent(row.assessment.id);
+        row.assessment.emailSent = true;
+      } catch (err) {
+        console.error('pending interview email failed', err);
+      }
+    }
+    return pending.length;
+  }
+
+  async function loadData() {
+    // Flip closed-browser expiries first so the list and emails are accurate.
+    try { await adminFinalizeExpiredInterviews(); } catch (_) { /* older DB */ }
+    const [assessments, apps] = await Promise.all([
+      getInterviewAssessments(),
+      getTeacherApplications().catch(() => [])
+    ]);
+    appById = new Map((apps || []).map(a => [String(a.id), a]));
+    rows = (assessments || [])
+      .map(a => ({ assessment: a, app: appById.get(String(a.applicationId)) }))
+      .filter(r => r.app)
+      .sort((a, b) => String(b.assessment.submittedAt || '').localeCompare(String(a.assessment.submittedAt || '')));
+    await sendPendingEmails();
+  }
+
+  function matches(row, q) {
+    if (!q) return true;
+    const a = row.assessment, app = row.app || {};
+    const hay = `${app.id || ''} ${app.name || ''} ${app.certCourseName || ''} ${a.applicationId || ''}`.toLowerCase();
+    return q.toLowerCase().split(/\s+/).every(w => hay.includes(w));
+  }
+
+  function render() {
+    const visible = rows.filter(r =>
+      (statusFilter === 'all' || effectiveStatus(r.assessment) === statusFilter) && matches(r, query));
+
+    // Rank within each position: highest total first (unmarked last).
+    const groups = new Map();
+    visible.forEach(r => {
+      const pos = positionOf(r.app);
+      if (!groups.has(pos)) groups.set(pos, []);
+      groups.get(pos).push(r);
+    });
+    const posNames = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+
+    let html = '';
+    posNames.forEach(pos => {
+      const list = groups.get(pos).slice().sort((a, b) => {
+        const ta = a.assessment.totalScore, tb = b.assessment.totalScore;
+        if (ta == null && tb == null) return 0;
+        if (ta == null) return 1;
+        if (tb == null) return -1;
+        return tb - ta;
+      });
+      html += `<div class="ia-section">${esc(pos)}<span class="count">${list.length}</span></div>`;
+      html += `<div class="ia-grid">` + list.map(cardHtml).join('') + `</div>`;
+    });
+    document.getElementById('iaList').innerHTML = html;
+
+    const el = document.getElementById('iaEmpty');
+    el.style.display = (rows.length && visible.length) ? 'none' : 'block';
+    if (rows.length && !visible.length) el.textContent = 'No interview answers match this search or filter.';
+    else if (!rows.length) el.textContent = 'No interview forms have been opened yet. Open one from a candidate\'s card on Scheduled Interviews.';
+    document.getElementById('iaResultLine').textContent = rows.length && (query || statusFilter !== 'all')
+      ? `Showing ${visible.length} of ${rows.length} assessments`
+      : (rows.length ? `${rows.length} assessment${rows.length === 1 ? '' : 's'}` : '');
+  }
+
+  function cardHtml(row) {
+    const a = row.assessment, app = row.app || {};
+    const s = effectiveStatus(a);
+    const total = a.totalScore;
+    return `<div class="ia-card" id="iaassess-${escAttr(a.applicationId)}">
+      <h3>${esc(app.name || 'Applicant')}</h3>
+      <div class="ia-ref">${esc(a.applicationId)} - opened ${esc(fmtWhen(a.formOpenedAt))}</div>
+      <div class="ia-row"><span class="k">Position</span><span>${esc(positionOf(app))}</span></div>
+      <div class="ia-row"><span class="k">Status</span><span>${statusBadge(a)}</span></div>
+      ${s === 'submitted' ? `<div class="ia-row"><span class="k">Submitted</span><span>${esc(fmtWhen(a.submittedAt || a.deadlineAt))}</span></div>` : ''}
+      <div class="ia-row"><span class="k">Leaves / pastes</span><span>${a.leaveCount || 0} / ${a.pasteAttempts || 0}</span></div>
+      <div class="ia-row"><span class="k">Total score</span><span class="ia-score">${total != null ? esc(total) + ' / 100' : 'Not marked'}</span></div>
+      <div class="ia-badges">
+        <button type="button" class="btn btn-gold btn-sm" onclick="openIaModal('${escAttr(a.applicationId)}')">${s === 'submitted' ? 'Read &amp; mark' : 'View'}</button>
+      </div>
+    </div>`;
+  }
+
+  function field(label, value, pre) {
+    return `<div class="profile-field"><label>${esc(label)}</label><div class="profile-value"${pre ? ' style="white-space:pre-line;"' : ''}>${esc(value || '-')}</div></div>`;
+  }
+
+  function openIaModal(applicationId) {
+    const row = rows.find(r => String(r.assessment.applicationId) === String(applicationId));
+    if (!row) return;
+    activeRow = row;
+    const a = row.assessment, app = row.app || {};
+    const answers = a.answers && typeof a.answers === 'object' ? a.answers : {};
+    const s = effectiveStatus(a);
+
+    const answerHtml = IQ.questionsByPart().map(part =>
+      `<div class="ia-part"><h4>${esc(part.title)} - ${esc(part.subtitle)}</h4>` +
+      part.questions.map(q => {
+        const text = String(answers[q.id] || '').trim();
+        return `<div class="ia-q"><div class="qt">${q.number}. ${esc(q.question)}</div>` +
+          `<div class="qa${text ? '' : ' empty'}">${text ? esc(text) : 'No answer given'}</div></div>`;
+      }).join('') + `</div>`).join('');
+
+    const scoreRows = IQ.SCORECARD.map(c =>
+      `<div class="score-row"><label>${esc(c.label)} <span class="max">(max ${c.max})</span></label>` +
+      `<input type="number" min="0" max="${c.max}" step="1" data-score="${c.key}" value="${a[camel(c.key)] != null ? a[camel(c.key)] : ''}" inputmode="numeric"></div>`).join('');
+
+    document.getElementById('iaModalTitle').textContent = `Interview answers - ${app.name || a.applicationId}`;
+    document.getElementById('iaModalBody').innerHTML = `
+      ${field('Candidate', app.name)}
+      ${field('Reference', a.applicationId)}
+      ${field('Email', app.email)}
+      ${field('Phone', app.phone)}
+      ${field('TSC number', app.tscNumber)}
+      ${field('Subjects applied for', app.certCourseName)}
+      ${field('Position', app.employmentType === 'full-time' ? 'Full-time' : app.employmentType === 'part-time' ? 'Part-time' : app.employmentType)}
+      ${field('Form opened', fmtWhen(a.formOpenedAt))}
+      ${field('Started', fmtWhen(a.startedAt))}
+      ${field('Deadline', fmtWhen(a.deadlineAt))}
+      ${field('Submitted', s === 'submitted' ? fmtWhen(a.submittedAt || a.deadlineAt) : 'Not yet')}
+      ${field('Submit reason', REASON_LABEL[effectiveReason(a)] || effectiveReason(a) || '-')}
+      ${field('Times left screen', a.leaveCount)}
+      ${field('Blocked paste attempts', a.pasteAttempts)}
+      ${a.markedAt ? `<div class="ia-marked">Marked ${esc(fmtWhen(a.markedAt))}</div>` : ''}
+      <div class="ia-answers">${answerHtml}</div>
+      <h3 style="margin-top:22px;">Scorecard - Staff Interview Guide</h3>
+      <div class="score-grid" id="iaScoreGrid">${scoreRows}</div>
+      <div class="score-total">
+        <div><span class="num" id="iaTotal">-</span> <span style="font-size:12px;color:var(--ink-soft);">/ 100</span></div>
+        <div class="interp" id="iaInterp"></div>
+      </div>
+      <div class="sg-box">
+        <label><input type="checkbox" id="iaSgCheck" ${a.safeguardingConcern ? 'checked' : ''}> Serious safeguarding or integrity concern</label>
+        <textarea id="iaSgNote" rows="2" placeholder="Explain the concern (kept separate from the numerical score)">${esc(a.safeguardingNote || '')}</textarea>
+      </div>
+      <div class="profile-field" style="margin-top:14px;"><label>Marker's notes</label>
+        <textarea id="iaNotes" rows="3" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line,#d9dee7);border-radius:8px;font:inherit;font-size:13.5px;" placeholder="Overall comments for the file...">${esc(a.markingNotes || '')}</textarea>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-gold btn-sm" id="iaSaveMarks">Save marks</button>
+        <span class="ia-marked" id="iaSaveMsg" style="align-self:center;"></span>
+      </div>`;
+
+    // live total + interpretation
+    const grid = document.getElementById('iaScoreGrid');
+    const totalEl = document.getElementById('iaTotal');
+    const interpEl = document.getElementById('iaInterp');
+    function recalc() {
+      let sum = 0, any = false;
+      grid.querySelectorAll('input[data-score]').forEach(inp => {
+        const v = parseInt(inp.value, 10);
+        if (!isNaN(v)) { sum += v; any = true; }
+      });
+      totalEl.textContent = any ? String(sum) : '-';
+      const t = any ? sum : null;
+      const label = IQ.interpretation(t);
+      interpEl.textContent = label || '';
+      interpEl.className = 'interp' + (t == null ? '' : t >= 85 ? ' strong' : t >= 75 ? ' rec' : t >= 60 ? ' more' : ' no');
+    }
+    grid.addEventListener('input', recalc);
+    recalc();
+
+    document.getElementById('iaModal').classList.add('open');
+  }
+
+  function camel(key) { return key.replace(/_([a-z])/g, (m, c) => c.toUpperCase()); }
+
+  window.closeIaModal = function() { document.getElementById('iaModal').classList.remove('open'); };
+  window.openIaModal = openIaModal;
+
+  // Save is delegated: the button lives inside the modal body, re-created each open.
+  document.getElementById('iaModalBody').addEventListener('click', async e => {
+    if (!e.target || e.target.id !== 'iaSaveMarks' || !activeRow) return;
+    const msg = document.getElementById('iaSaveMsg');
+    const scores = {};
+    let bad = null;
+    document.querySelectorAll('#iaScoreGrid input[data-score]').forEach(inp => {
+      const key = inp.getAttribute('data-score');
+      const raw = inp.value.trim();
+      if (raw === '') { scores[key] = null; return; }
+      const max = IQ.SCORECARD.find(c => c.key === key).max;
+      const v = parseInt(raw, 10);
+      if (isNaN(v) || v < 0 || v > max) bad = key;
+      scores[key] = isNaN(v) ? null : v;
+    });
+    if (bad) { msg.textContent = 'A score is outside its allowed range.'; msg.style.color = '#b3261e'; return; }
+    msg.textContent = 'Saving...'; msg.style.color = 'var(--ink-soft)';
+    const res = await adminSaveInterviewMarks(
+      activeRow.assessment.id, scores,
+      document.getElementById('iaNotes').value,
+      document.getElementById('iaSgCheck').checked,
+      document.getElementById('iaSgNote').value
+    );
+    if (res && res.ok) {
+      // reflect locally
+      IQ.SCORECARD.forEach(c => { activeRow.assessment[camel(c.key)] = scores[c.key]; });
+      activeRow.assessment.totalScore = res.total_score != null ? res.total_score : IQ.SCORECARD.reduce((s, c) => s + (scores[c.key] || 0), 0);
+      activeRow.assessment.markingNotes = document.getElementById('iaNotes').value;
+      activeRow.assessment.safeguardingConcern = document.getElementById('iaSgCheck').checked;
+      activeRow.assessment.safeguardingNote = document.getElementById('iaSgNote').value;
+      activeRow.assessment.markedAt = new Date().toISOString();
+      msg.textContent = 'Marks saved.'; msg.style.color = '#176b3a';
+      render();
+    } else {
+      msg.textContent = (res && res.message) || 'Could not save the marks.'; msg.style.color = '#b3261e';
+    }
+  });
+
+  // search + filter
+  const searchInput = document.getElementById('iaSearch');
+  const searchWrap = document.getElementById('iaSearchWrap');
+  const searchClear = document.getElementById('iaSearchClear');
+  searchInput.addEventListener('input', () => {
+    query = searchInput.value.trim();
+    searchWrap.classList.toggle('has-value', !!query);
+    render();
+  });
+  searchClear.addEventListener('click', () => { searchInput.value = ''; query = ''; searchWrap.classList.remove('has-value'); render(); searchInput.focus(); });
+  document.getElementById('iaStatusFilter').addEventListener('change', e => { statusFilter = e.target.value; render(); });
+
+  window.onload = async function() {
+    const user = await requireAdmin();
+    if (!user || !requireAdminScope(user, 'interview-answers')) return;
+    await loadData();
+    render();
+    // deep link: ?focus=JOB-1234 opens that candidate's answers
+    const f = new URLSearchParams(location.search).get('focus');
+    if (f) setTimeout(() => openIaModal(f), 300);
+  };
+</script>
+
+</body>
+</html>

@@ -28,6 +28,11 @@
     .iv-details { margin-top:10px; font-size:13px; color:var(--ink-soft); white-space:pre-wrap; }
     .iv-day { font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-soft); margin:22px 0 10px; }
     .iv-past-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:16px; }
+    .iv-form-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
+    .iv-form-badge { display:inline-block; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:700; background:#eef1f6; color:#4a5674; }
+    .iv-form-badge.opened { background:#eef1f6; color:#4a5674; }
+    .iv-form-badge.progress { background:#fff4d6; color:#8a6a1f; }
+    .iv-form-badge.submitted { background:#eaf6ef; color:#176b3a; }
   </style>
 
   <!-- PWA: installable CKH App -->
@@ -234,11 +239,60 @@
     }).catch(() => { window.prompt('Copy the meeting link:', link); });
   }
 
+  // Written interview form (migration_56): which candidates have had the form
+  // opened, and the admin scopes allowed to open/mark it.
+  let assessmentByApp = new Map();
+  let currentUser = null;
+  const FORM_SCOPES = ['full', 'people', 'ceo'];
+
+  function formStatusOf(appId) {
+    const a = assessmentByApp.get(String(appId));
+    if (!a || !a.formOpenedAt) return { cls: 'opened', label: 'Form: not opened' };
+    if (a.status === 'submitted') return { cls: 'submitted', label: 'Form: submitted' };
+    if (a.status === 'in_progress') {
+      const past = a.deadlineAt && new Date(a.deadlineAt).getTime() < Date.now();
+      return past
+        ? { cls: 'submitted', label: 'Form: submitted (time expired)' }
+        : { cls: 'progress', label: 'Form: in progress' };
+    }
+    return { cls: 'opened', label: 'Form: opened' };
+  }
+
+  async function openInterviewForm(ref, btn) {
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Opening...';
+    try {
+      const res = await adminOpenInterviewForm(ref);
+      if (res && res.ok) {
+        const link = `${location.origin}/interview-form.html?ref=${encodeURIComponent(ref)}`;
+        try {
+          await navigator.clipboard.writeText(link);
+          btn.textContent = 'Link copied';
+        } catch (_) {
+          window.prompt('Copy this interview form link and send it to the candidate:', link);
+          btn.textContent = 'Link ready';
+        }
+        await render();
+        return;
+      }
+      btn.textContent = (res && res.message) ? String(res.message).slice(0, 60) : 'Could not open';
+      setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 2500);
+    } catch (err) {
+      console.error(err);
+      btn.textContent = 'Could not open';
+      setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 2500);
+    }
+  }
+  window.openInterviewForm = openInterviewForm;
+
   function cardHtml(app, past) {
     const link = meetingLinkFor(app);
     const details = interviewInstructions(app);
     const waDigits = normalizePhoneForWhatsApp(app.phone);
     const waLink = waDigits ? `https://wa.me/${waDigits}` : null;
+    const fs = formStatusOf(app.id);
+    const canManageForm = currentUser && FORM_SCOPES.includes(adminScopeOf(currentUser));
     return `<div class="iv-card${past ? ' iv-past' : ''}">
       <h3>${esc(app.name)}</h3>
       <div class="iv-ref">${esc(app.id)}</div>
@@ -249,6 +303,10 @@
       <div class="iv-row"><span class="k">Phone</span><span>${waLink ? `<a href="${esc(waLink)}" target="_blank" rel="noopener">${esc(app.phone)}</a>` : esc(app.phone || '-')}</span></div>
       <div class="iv-row"><span class="k">Email</span><span>${esc(app.email || '-')}</span></div>
       <span class="iv-countdown">${esc(countdownText(app.interviewAt, past))}</span>
+      <div class="iv-form-row">
+        <span class="iv-form-badge ${fs.cls}">${esc(fs.label)}</span>
+        ${canManageForm ? `<button type="button" class="btn btn-outline btn-sm" onclick="openInterviewForm('${esc(app.id)}', this)">Open form and copy link</button>` : ''}
+      </div>
       ${link ? `<div class="iv-meeting"><a class="btn btn-gold" href="${esc(link)}" target="_blank" rel="noopener">Join meeting</a>
         <button type="button" class="btn btn-outline btn-sm" onclick="copyInterviewLink('${esc(link)}', this)">Copy link</button></div>` : ''}
       ${details ? `<div class="iv-details">${esc(details)}</div>` : ''}
@@ -279,10 +337,15 @@
   };
 
   async function render() {
-    const apps = (await getTeacherApplications())
+    const [apps, assessments] = await Promise.all([
+      getTeacherApplications(),
+      getInterviewAssessments().catch(() => [])
+    ]);
+    assessmentByApp = new Map((assessments || []).map(a => [String(a.applicationId), a]));
+    const interviewAppsList = apps
       .filter(a => a.status === 'interview' && a.interviewAt)
       .sort((a, b) => new Date(a.interviewAt) - new Date(b.interviewAt));
-    interviewApps = apps;
+    interviewApps = interviewAppsList;
     try {
       courseNameById = new Map((await getCertCourses()).map(c => [String(c.id), c.name]));
     } catch (_) { courseNameById = new Map(); }
@@ -290,9 +353,9 @@
     const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
     const startTomorrow = new Date(startToday.getTime() + 86400000);
 
-    const past = apps.filter(a => new Date(a.interviewAt).getTime() < now);
-    const today = apps.filter(a => { const t = new Date(a.interviewAt).getTime(); return t >= now && t < startTomorrow.getTime(); });
-    const upcoming = apps.filter(a => new Date(a.interviewAt).getTime() >= startTomorrow.getTime());
+    const past = interviewAppsList.filter(a => new Date(a.interviewAt).getTime() < now);
+    const today = interviewAppsList.filter(a => { const t = new Date(a.interviewAt).getTime(); return t >= now && t < startTomorrow.getTime(); });
+    const upcoming = interviewAppsList.filter(a => new Date(a.interviewAt).getTime() >= startTomorrow.getTime());
 
     document.getElementById('pastGrid').innerHTML = past.map(a => cardHtml(a, true)).join('');
     document.getElementById('pastEmpty').style.display = past.length ? 'none' : 'block';
@@ -312,6 +375,7 @@
   window.onload = async function() {
     const user = await requireAdmin();
     if (!user || !requireAdminScope(user, 'interviews')) return;
+    currentUser = user;
     await render();
   };
 </script>

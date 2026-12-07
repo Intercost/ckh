@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teacher Interview Form | CKH International School</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --navy-950: #071b3a;
+            --navy-900: #0a274f;
+            --gold-700: #8a6a1f;
+            --gold-600: #a97c22;
+            --gold-500: #c9a13a;
+            --gold-100: #f3e6c4;
+            --ivory: #f8f4ea;
+            --ink: #14213d;
+            --ink-soft: #4a5674;
+            --line: rgba(10,39,79,0.14);
+            --radius: 14px;
+            --error: #d32f2f;
+            --good: #1f7a45;
+            --warn: #b26a00;
+        }
+        * { box-sizing: border-box; }
+        body { font-family: 'Inter', sans-serif; background: var(--ivory); color: var(--ink); margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+        h1, h2, h3 { font-family: 'Fraunces', serif; color: var(--navy-950); margin-top: 0; }
+        .header { background: var(--navy-950); padding: 16px 12px; text-align: center; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .header img { height: 52px; margin-bottom: 8px; }
+        .header h1 { color: #fff; margin: 0; font-size: 20px; }
+        .container { max-width: 720px; margin: 28px auto; padding: 0 16px; width: 100%; flex-grow: 1; }
+        .card { background: #fff; border-radius: var(--radius); padding: 26px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .muted { color: var(--ink-soft); font-size: 14.5px; line-height: 1.55; }
+        .form-group { margin-bottom: 16px; }
+        label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+        input[type="text"], input[type="email"] { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: #fff; color: var(--ink); }
+        input:focus { outline: 2px solid var(--gold-500); outline-offset: 1px; }
+        .btn-primary { background: var(--navy-900); color: #fff; border: 0; border-radius: 10px; padding: 13px 22px; font: inherit; font-weight: 600; cursor: pointer; width: 100%; }
+        .btn-primary:hover { background: var(--navy-950); }
+        .btn-primary:disabled { opacity: 0.6; cursor: default; }
+        .btn-ghost { background: #fff; color: var(--navy-900); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; font: inherit; font-weight: 600; cursor: pointer; }
+        .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+        .btn-row .btn-primary, .btn-row .btn-ghost { width: auto; flex: 1 1 140px; }
+        .error { color: var(--error); font-size: 14px; margin-top: 12px; min-height: 18px; }
+        .banner { border-radius: 12px; padding: 16px 18px; margin-bottom: 18px; border: 1px solid var(--line); background: #fbf8ef; }
+        .banner h3 { margin: 0 0 6px; font-size: 18px; }
+        .banner p { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink-soft); }
+        .banner.good { background: #eef8f1; border-color: rgba(31,122,69,0.3); }
+        .banner.warn { background: #fff7e6; border-color: rgba(201,161,58,0.5); }
+        .banner.bad { background: #fbeeee; border-color: rgba(211,47,47,0.25); }
+        .detail-grid { display: grid; grid-template-columns: 1fr; gap: 8px 18px; margin: 12px 0 4px; }
+        .detail-item .k { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-soft); font-weight: 700; }
+        .detail-item .v { font-size: 14.5px; margin-top: 2px; }
+        .rules { margin: 14px 0 0; padding-left: 20px; }
+        .rules li { font-size: 14px; line-height: 1.6; color: var(--ink); margin-bottom: 6px; }
+        .agree-row { display: flex; gap: 10px; align-items: flex-start; margin: 18px 0 4px; font-size: 14.5px; }
+        .agree-row input { width: 20px; height: 20px; margin-top: 2px; flex: 0 0 20px; accent-color: var(--navy-900); }
+        /* ---------- exam screen ---------- */
+        .exam-bar { position: sticky; top: 0; z-index: 20; background: var(--navy-950); color: #fff; padding: 10px 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; box-shadow: 0 4px 10px rgba(0,0,0,0.25); }
+        .exam-timer { font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+        .exam-timer.warn { color: #ffd98a; }
+        .exam-timer.crit { color: #ff8d7a; animation: pulse 1s infinite; }
+        @keyframes pulse { 50% { opacity: .55; } }
+        .exam-count { font-size: 13px; color: #cfd8ea; }
+        .exam-warn { font-size: 12.5px; font-weight: 700; color: #ffd98a; }
+        .exam-warn.crit { color: #ff8d7a; }
+        .exam-part { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--gold-500); margin-left: auto; }
+        .exam-body { padding: 20px 0 30px; }
+        .q-block { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; user-select: none; }
+        .q-num { font-size: 12px; font-weight: 800; color: var(--gold-700); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; }
+        .q-text { font-size: 16.5px; font-weight: 600; line-height: 1.5; color: var(--navy-950); margin-bottom: 14px; user-select: none; }
+        .q-text mark.answered { background: rgba(201,161,58,0.18); }
+        textarea.answer { width: 100%; min-height: 180px; border: 1px solid var(--line); border-radius: 10px; padding: 14px; font: inherit; font-size: 16px; line-height: 1.55; color: var(--ink); background: #fff; resize: vertical; user-select: text; -webkit-user-select: text; }
+        textarea.answer:focus { outline: 2px solid var(--gold-500); outline-offset: 1px; }
+        .exam-nav { display: flex; gap: 10px; margin-top: 6px; }
+        .exam-nav .btn-primary, .exam-nav .btn-ghost { flex: 1 1 0; }
+        .part-title { font-family: 'Fraunces', serif; font-size: 22px; color: var(--navy-950); margin: 4px 0 2px; }
+        .part-sub { color: var(--ink-soft); font-size: 13.5px; margin-bottom: 16px; }
+        .review-q { border-top: 1px solid var(--line); padding: 14px 0; }
+        .review-q .rq { font-weight: 600; font-size: 14.5px; margin-bottom: 6px; }
+        .review-q .ra { font-size: 14px; color: var(--ink-soft); white-space: pre-wrap; background: #fbf8ef; border-radius: 8px; padding: 10px 12px; min-height: 20px; }
+        .review-q .ra.empty { color: #9aa3b5; font-style: italic; }
+        /* ---------- overlays ---------- */
+        .overlay-modal { position: fixed; inset: 0; background: rgba(7,27,58,0.72); display: flex; align-items: center; justify-content: center; padding: 18px; z-index: 60; }
+        .modal-card { background: #fff; border-radius: var(--radius); padding: 26px; max-width: 460px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+        .modal-card h2 { font-size: 20px; margin-bottom: 10px; }
+        .modal-card p { font-size: 14.5px; line-height: 1.6; color: var(--ink-soft); margin: 0 0 18px; }
+        .hidden { display: none !important; }
+        .submitted-icon { text-align: center; font-size: 44px; margin-bottom: 8px; }
+        .save-note { font-size: 12px; color: var(--ink-soft); text-align: center; margin-top: 10px; }
+        @media (max-width: 600px) {
+            .card { padding: 20px; }
+            .header h1 { font-size: 17px; }
+            textarea.answer { min-height: 150px; font-size: 16px; }
+            .exam-bar { padding: 8px 10px; gap: 6px; }
+            .exam-timer { font-size: 16px; }
+        }
+        @media print { body { display: none; } }
+    </style>
+
+  <!-- PWA: installable CKH App -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <script src="js/pwa.js" defer></script>
+</head>
+<body>
+
+    <header class="header">
+        <img src="ckh-nobg.png" alt="CKH Logo">
+        <h1>CKH International School &mdash; Teacher Interview Form</h1>
+    </header>
+
+    <main class="container">
+
+        <!-- 1. Lookup -->
+        <div class="card" id="screenLookup">
+            <h2>Verify your application</h2>
+            <p class="muted">Enter the email address you used when you applied. Your reference number is already filled in from your invitation link.</p>
+            <form id="lookupForm" novalidate>
+                <div class="form-group">
+                    <label for="refInput">Reference number</label>
+                    <input id="refInput" type="text" placeholder="e.g. JOB-4821" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label for="emailInput">Email address</label>
+                    <input id="emailInput" type="email" autocomplete="email" required>
+                </div>
+                <button class="btn-primary" id="lookupBtn" type="submit">Continue</button>
+                <div class="error" id="lookupError" role="alert"></div>
+            </form>
+        </div>
+
+        <!-- 2. Details + instructions -->
+        <div class="card hidden" id="screenBriefing">
+            <h2>Your application</h2>
+            <div class="detail-grid" id="appDetails"></div>
+
+            <h2 style="margin-top:26px;font-size:19px;">Before you start</h2>
+            <ul class="rules">
+                <li>You have <strong id="rulesMinutes"></strong> minutes to answer <strong>24 questions</strong> in three parts. The timer starts when you press Start and cannot be paused.</li>
+                <li>Answer in your own words, in the boxes provided. You can move between parts with Previous and Next, and review everything before submitting.</li>
+                <li>Your answers save automatically as you type. If you close the page or lose connection, reopen this link to continue the same attempt.</li>
+                <li><strong>Do not leave this screen.</strong> Leaving once shows a warning; leaving a second time submits your interview automatically.</li>
+                <li>Copying, pasting, printing and screen-capture shortcuts are disabled. Pasted text is detected and counted.</li>
+                <li>You have <strong>one attempt only</strong>. Once submitted, the interview cannot be reopened or retaken.</li>
+            </ul>
+            <p class="muted" style="margin-top:12px;">These checks are a deterrent, not a guarantee - please answer honestly and in your own words.</p>
+            <label class="agree-row">
+                <input type="checkbox" id="agreeBox">
+                <span>I understand the rules and am ready to start my timed interview.</span>
+            </label>
+            <div class="btn-row" style="margin-top:10px;">
+                <button class="btn-ghost" type="button" id="briefBackBtn">Back</button>
+                <button class="btn-primary" type="button" id="startBtn" disabled>Start interview</button>
+            </div>
+            <div class="error" id="briefError" role="alert"></div>
+        </div>
+
+        <!-- 3. Exam -->
+        <div id="screenExam" class="hidden">
+            <div class="exam-bar">
+                <span class="exam-timer" id="examTimer">30:00</span>
+                <span class="exam-count" id="examCount">Answered 0 of 24</span>
+                <span class="exam-warn hidden" id="examWarn"></span>
+                <span class="exam-part" id="examPart"></span>
+            </div>
+            <div class="container exam-body" style="margin-top:0;">
+                <div id="examContent"></div>
+                <div class="exam-nav">
+                    <button class="btn-ghost" type="button" id="prevBtn">Previous</button>
+                    <button class="btn-primary" type="button" id="nextBtn">Next</button>
+                </div>
+                <p class="save-note" id="saveNote">Answers save automatically.</p>
+            </div>
+        </div>
+
+        <!-- 4. Submitted -->
+        <div class="card hidden" id="screenSubmitted">
+            <div class="submitted-icon">&#10003;</div>
+            <h2 style="text-align:center;" id="submittedTitle">Interview submitted</h2>
+            <div class="banner good" style="margin-top:14px;">
+                <p id="submittedText">Thank you. Your written interview has been submitted and will be reviewed by the CKH team. You will hear from us about the next steps.</p>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Leave warning (blocking) -->
+    <div class="overlay-modal hidden" id="leaveOverlay">
+        <div class="modal-card">
+            <h2>Warning</h2>
+            <p>You left the exam screen. If you leave again, your interview will be submitted automatically with the answers you have typed so far.</p>
+            <button class="btn-primary" type="button" id="leaveOkBtn">I understand - continue</button>
+        </div>
+    </div>
+
+    <!-- Submit confirmation (in-page, no alert/confirm) -->
+    <div class="overlay-modal hidden" id="submitOverlay">
+        <div class="modal-card">
+            <h2>Submit your interview?</h2>
+            <p id="submitConfirmText">This submits all your answers. You cannot change them afterwards and the interview cannot be retaken.</p>
+            <div class="btn-row">
+                <button class="btn-ghost" type="button" id="submitCancelBtn">Keep writing</button>
+                <button class="btn-primary" type="button" id="submitConfirmBtn">Submit</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/supabaseClient.js"></script>
+    <script src="js/db.js"></script>
+    <script src="js/emailservice.js"></script>
+    <script src="js/interview-questions.js"></script>
+    <script>
+    (function () {
+        'use strict';
+
+        const QUESTIONS = window.CKH_INTERVIEW.questionsByPart(); // [{part,title,subtitle,questions:[{id,number,question}]}]
+        const TOTAL_Q = window.CKH_INTERVIEW.QUESTIONS.length;
+        const MINUTES = window.CKH_INTERVIEW.INTERVIEW_FORM_MINUTES;
+
+        const state = {
+            ref: '', email: '',
+            app: null, assessment: null,
+            view: 0,               // 0..2 = parts, 3 = review
+            submitted: false,
+            saving: false,
+            dirty: false
+        };
+        const answers = {};       // qid -> text (live)
+        const prevValues = {};    // qid -> last accepted value (paste guard)
+        let timerId = null;
+        let autosaveId = null;
+        let lastAutoSubmit = 0;
+        let examShownAt = 0;
+        let lastLeaveAt = 0;
+        let leavePending = false; // a leave was recorded but not yet confirmed by a lookup
+        const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
+        const $ = id => document.getElementById(id);
+        const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+        // ---------------------------------------------------------------
+        // Screen helpers
+        // ---------------------------------------------------------------
+        function show(id) {
+            ['screenLookup', 'screenBriefing', 'screenExam', 'screenSubmitted'].forEach(s => $(s).classList.add('hidden'));
+            $(id).classList.remove('hidden');
+        }
+
+        function fmtClock(ms) {
+            ms = Math.max(0, ms);
+            const s = Math.ceil(ms / 1000);
+            const m = Math.floor(s / 60), r = s % 60;
+            return m + ':' + String(r).padStart(2, '0');
+        }
+
+        // ---------------------------------------------------------------
+        // Lookup
+        // ---------------------------------------------------------------
+        const params = new URLSearchParams(location.search);
+        const refParam = (params.get('ref') || '').trim();
+        if (refParam) $('refInput').value = refParam;
+
+        $('lookupForm').addEventListener('submit', async e => {
+            e.preventDefault();
+            const err = $('lookupError');
+            err.textContent = '';
+            state.ref = $('refInput').value.trim();
+            state.email = $('emailInput').value.trim();
+            if (!state.ref || !state.email) { err.textContent = 'Please enter both your reference number and your email address.'; return; }
+            const btn = $('lookupBtn');
+            btn.disabled = true; btn.textContent = 'Checking...';
+            try {
+                const res = await interviewLookup(state.ref, state.email);
+                if (!res || !res.ok) {
+                    const code = res && res.error;
+                    err.textContent = code === 'not_open'
+                        ? 'Your interview form has not been opened yet. Please wait for the school to share it with you.'
+                        : code === 'not_eligible'
+                            ? 'This application is not at the interview stage, so the written form is not available for it.'
+                            : 'We could not find an application with that reference number and email. Please check both and try again.';
+                    return;
+                }
+                state.app = res.application;
+                state.assessment = res.assessment;
+                routeToState();
+            } catch (ex) {
+                console.error(ex);
+                err.textContent = 'Something went wrong while checking your application. Please try again in a moment.';
+            } finally {
+                btn.disabled = false; btn.textContent = 'Continue';
+            }
+        });
+
+        function routeToState() {
+            const a = state.assessment || {};
+            if (a.status === 'submitted') { showSubmitted(a); return; }
+            if (a.status === 'in_progress') { enterExam(true); return; }
+            showBriefing();
+        }
+
+        function showBriefing() {
+            const app = state.app || {};
+            const items = [
+                ['Name', app.name], ['Reference', app.id],
+                ['TSC number', app.tsc_number || 'Not provided'],
+                ['Position', app.position === 'full-time' ? 'Full-time' : app.position === 'part-time' ? 'Part-time' : (app.position || 'Not specified')],
+                ['Subjects applied for', app.subjects],
+                ['Teaching levels', app.levels_summary]
+            ];
+            $('appDetails').innerHTML = items.map(([k, v]) =>
+                `<div class="detail-item"><div class="k">${esc(k)}</div><div class="v">${esc(v || '-')}</div></div>`).join('');
+            $('rulesMinutes').textContent = String(MINUTES);
+            $('agreeBox').checked = false;
+            $('startBtn').disabled = true;
+            $('briefError').textContent = '';
+            show('screenBriefing');
+        }
+
+        $('agreeBox').addEventListener('change', e => { $('startBtn').disabled = !e.target.checked; });
+        $('briefBackBtn').addEventListener('click', () => show('screenLookup'));
+
+        $('startBtn').addEventListener('click', async () => {
+            const err = $('briefError');
+            err.textContent = '';
+            $('startBtn').disabled = true;
+            try {
+                const res = await interviewStart(state.ref, state.email);
+                if (!res || !res.ok) {
+                    err.textContent = 'Could not start the interview. Please try again.';
+                    $('startBtn').disabled = false;
+                    return;
+                }
+                state.assessment = res.assessment;
+                enterExam(false);
+            } catch (ex) {
+                console.error(ex);
+                err.textContent = 'Could not start the interview. Please try again.';
+                $('startBtn').disabled = false;
+            }
+        });
+
+        // ---------------------------------------------------------------
+        // Exam screen
+        // ---------------------------------------------------------------
+        function enterExam(resume) {
+            show('screenExam');
+            examShownAt = Date.now();
+            state.view = resume && state.assessment && state.assessment.status === 'in_progress' ? clampView() : 0;
+            // Restore saved answers (snake_case keys from the RPC jsonb).
+            const saved = (state.assessment && state.assessment.answers) || {};
+            Object.keys(saved).forEach(k => { answers[k] = saved[k]; });
+            renderExam();
+            startClock();
+            startAutosave();
+            installAntiCheat();
+        }
+
+        function clampView() { return Math.min(state.view, QUESTIONS.length); }
+
+        function currentPart() { return state.view < QUESTIONS.length ? QUESTIONS[state.view] : null; }
+
+        function renderExam() {
+            const part = currentPart();
+            const content = $('examContent');
+            if (!part) { renderReview(); return; }
+            $('examPart').textContent = part.title + (part.subtitle ? ' - ' + part.subtitle : '');
+            content.innerHTML =
+                `<div class="part-title">${esc(part.title)}</div>` +
+                `<div class="part-sub">${esc(part.subtitle || '')} - answer each question in the box provided.</div>` +
+                part.questions.map(q =>
+                    `<div class="q-block" data-qid="${esc(q.id)}">` +
+                    `<div class="q-num">Question ${q.number} of ${part.questions.length}</div>` +
+                    `<div class="q-text">${esc(q.question)}</div>` +
+                    `<textarea class="answer" data-qid="${esc(q.id)}" maxlength="8000" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="Type your answer here..."></textarea>` +
+                    `</div>`).join('');
+            // restore values
+            content.querySelectorAll('textarea.answer').forEach(ta => {
+                const id = ta.getAttribute('data-qid');
+                ta.value = answers[id] || '';
+                prevValues[id] = ta.value;
+                ta.addEventListener('input', onAnswerInput);
+                ta.addEventListener('paste', onPasteBlocked);
+                ta.addEventListener('drop', onPasteBlocked);
+                ta.addEventListener('dragover', e => e.preventDefault());
+                ta.addEventListener('dragstart', e => e.preventDefault());
+            });
+            updateCount();
+            $('prevBtn').style.visibility = state.view === 0 ? 'hidden' : 'visible';
+            $('nextBtn').textContent = state.view === QUESTIONS.length - 1 ? 'Review answers' : 'Next';
+            window.scrollTo({ top: 0 });
+        }
+
+        function renderReview() {
+            $('examPart').textContent = 'Review';
+            const groups = QUESTIONS.map(p => {
+                const rows = p.questions.map(q => {
+                    const text = (answers[q.id] || '').trim();
+                    return `<div class="review-q"><div class="rq">${esc(p.title)} - Question ${q.number}: ${esc(q.question)}</div>` +
+                        `<div class="ra${text ? '' : ' empty'}">${text ? esc(text) : 'No answer given'}</div></div>`;
+                }).join('');
+                return `<div class="part-title" style="margin-top:14px;">${esc(p.title)}</div><div class="part-sub">${esc(p.subtitle || '')}</div>` + rows;
+            }).join('');
+            $('examContent').innerHTML =
+                `<div class="part-title">Review your answers</div>` +
+                `<div class="part-sub">Check everything once. When you are ready, submit below - this cannot be undone.</div>` + groups;
+            $('prevBtn').style.visibility = 'visible';
+            $('nextBtn').textContent = 'Submit interview';
+            $('nextBtn').dataset.mode = 'submit';
+            window.scrollTo({ top: 0 });
+        }
+
+        function updateCount() {
+            const done = Object.keys(answers).filter(k => String(answers[k] || '').trim()).length;
+            $('examCount').textContent = `Answered ${done} of ${TOTAL_Q}`;
+        }
+
+        // ---------------------------------------------------------------
+        // Answers + autosave
+        // ---------------------------------------------------------------
+        function onAnswerInput(e) {
+            const ta = e.target;
+            const id = ta.getAttribute('data-qid');
+            const prev = prevValues[id] != null ? prevValues[id] : '';
+            const val = ta.value;
+            const it = e.inputType || '';
+            // Paste/drop input types, or a single edit that inserts >30 chars,
+            // are treated as pasted text: revert and count the attempt.
+            const grew = val.length - prev.length;
+            if (it === 'insertFromPaste' || it === 'insertFromDrop' || grew > 30) {
+                ta.value = prev;
+                registerPasteAttempt();
+                return;
+            }
+            prevValues[id] = val;
+            answers[id] = val;
+            state.dirty = true;
+            updateCount();
+        }
+
+        let pasteFlushAt = 0;
+        function registerPasteAttempt() {
+            const now = Date.now();
+            if (now - pasteFlushAt < 2000) return; // debounce bursts
+            pasteFlushAt = now;
+            interviewRecordPaste(state.ref, state.email).catch(() => {});
+        }
+
+        function collectAnswers() {
+            // Only the current part's textareas exist in the DOM; merge them
+            // over the full answers map so every part is saved each time.
+            const out = Object.assign({}, answers);
+            document.querySelectorAll('#examContent textarea.answer').forEach(ta => {
+                out[ta.getAttribute('data-qid')] = ta.value;
+            });
+            return out;
+        }
+
+        async function saveAnswers() {
+            if (state.saving || state.submitted) return;
+            state.saving = true;
+            try {
+                const payload = collectAnswers();
+                Object.assign(answers, payload);
+                const res = await interviewSaveAnswers(state.ref, state.email, payload);
+                if (res && res.ok) { state.dirty = false; $('saveNote').textContent = 'All answers saved.'; }
+                else if (res && (res.error === 'expired' || res.error === 'not_in_progress')) {
+                    // Server says the attempt is over - reconcile via lookup.
+                    await reconcileState();
+                }
+            } catch (_) { /* autosave is best effort */ }
+            state.saving = false;
+        }
+
+        function startAutosave() {
+            clearInterval(autosaveId);
+            autosaveId = setInterval(() => { if (state.dirty) saveAnswers(); }, 10000);
+        }
+
+        // ---------------------------------------------------------------
+        // Clock
+        // ---------------------------------------------------------------
+        function startClock() {
+            clearInterval(timerId);
+            const tick = () => {
+                const dl = state.assessment && state.assessment.deadline_at;
+                if (!dl) { $('examTimer').textContent = '--:--'; return; }
+                const remain = new Date(dl).getTime() - Date.now();
+                if (remain <= 0) {
+                    $('examTimer').textContent = '0:00';
+                    $('examTimer').className = 'exam-timer crit';
+                    $('examWarn').classList.remove('hidden');
+                    $('examWarn').className = 'exam-warn crit';
+                    $('examWarn').textContent = 'Time is up - submitting your answers...';
+                    // Retry at most every 10s if the submit call fails.
+                    if (!state.submitted && Date.now() - lastAutoSubmit > 10000) {
+                        lastAutoSubmit = Date.now();
+                        autoSubmit('time_expired');
+                    }
+                    return;
+                }
+                $('examTimer').textContent = fmtClock(remain);
+                $('examTimer').className = 'exam-timer' + (remain <= 60000 ? ' crit' : remain <= 300000 ? ' warn' : '');
+                if (remain <= 300000) {
+                    $('examWarn').classList.remove('hidden');
+                    $('examWarn').className = 'exam-warn' + (remain <= 60000 ? ' crit' : '');
+                    $('examWarn').textContent = remain <= 60000 ? 'Less than 1 minute left!' : 'Less than 5 minutes left';
+                } else {
+                    $('examWarn').classList.add('hidden');
+                }
+            };
+            tick();
+            timerId = setInterval(tick, 500);
+        }
+
+        // ---------------------------------------------------------------
+        // Navigation
+        // ---------------------------------------------------------------
+        $('prevBtn').addEventListener('click', () => {
+            if (state.view === QUESTIONS.length) { state.view = QUESTIONS.length - 1; }
+            else if (state.view > 0) { state.view--; }
+            delete $('nextBtn').dataset.mode;
+            saveAnswers();
+            renderExam();
+        });
+
+        $('nextBtn').addEventListener('click', () => {
+            if ($('nextBtn').dataset.mode === 'submit') { openSubmitConfirm(); return; }
+            if (state.view < QUESTIONS.length) state.view++;
+            saveAnswers();
+            renderExam();
+        });
+
+        // ---------------------------------------------------------------
+        // Submit
+        // ---------------------------------------------------------------
+        function openSubmitConfirm() {
+            const unanswered = TOTAL_Q - Object.keys(answers).filter(k => String(answers[k] || '').trim()).length;
+            $('submitConfirmText').textContent = unanswered > 0
+                ? `You have ${unanswered} unanswered question${unanswered === 1 ? '' : 's'}. Submit all your answers now? This cannot be undone.`
+                : 'This submits all your answers. You cannot change them afterwards and the interview cannot be retaken.';
+            $('submitOverlay').classList.remove('hidden');
+        }
+
+        $('submitCancelBtn').addEventListener('click', () => $('submitOverlay').classList.add('hidden'));
+
+        $('submitConfirmBtn').addEventListener('click', async () => {
+            $('submitOverlay').classList.add('hidden');
+            await doSubmit('manual');
+        });
+
+        async function autoSubmit(reason) {
+            if (state.submitted) return;
+            await doSubmit(reason);
+        }
+
+        async function doSubmit(reason) {
+            if (state.submitted) return;
+            state.submitted = true;
+            clearInterval(timerId); clearInterval(autosaveId);
+            $('saveNote').textContent = 'Submitting...';
+            try {
+                const payload = collectAnswers();
+                Object.assign(answers, payload);
+                const res = await interviewSubmit(state.ref, state.email, reason, payload);
+                if (res && res.ok && res.assessment) {
+                    state.assessment = res.assessment;
+                    await maybeSendEmails(res.assessment);
+                    showSubmitted(res.assessment);
+                } else {
+                    // Could not submit - let them keep trying manually.
+                    state.submitted = false;
+                    startClock(); startAutosave();
+                    $('saveNote').textContent = 'Could not submit - please try again.';
+                }
+            } catch (ex) {
+                console.error(ex);
+                state.submitted = false;
+                startClock(); startAutosave();
+                $('saveNote').textContent = 'Could not submit - please try again.';
+            }
+        }
+
+        async function maybeSendEmails(assessment) {
+            // The leave-screen path can freeze the page, so admins also sweep
+            // for email_sent = false. Here we send immediately when we can.
+            if (assessment && assessment.email_sent) return;
+            try {
+                await sendInterviewAssessmentSubmittedEmail({
+                    applicantName: state.app && state.app.name,
+                    refNumber: state.ref,
+                    reason: assessment && assessment.submit_reason || 'manual',
+                    submittedAt: assessment && assessment.submitted_at,
+                    leaveCount: assessment && assessment.leave_count || 0,
+                    pasteAttempts: assessment && assessment.paste_attempts || 0
+                });
+                await interviewMarkEmailSent(state.ref, state.email);
+            } catch (ex) { console.error('submission email failed', ex); }
+        }
+
+        function showSubmitted(assessment) {
+            const reason = assessment && assessment.submit_reason;
+            $('submittedTitle').textContent = reason === 'time_expired' ? 'Time expired - interview submitted'
+                : reason === 'left_screen' ? 'Interview submitted'
+                : 'Interview submitted';
+            $('submittedText').textContent = reason === 'time_expired'
+                ? 'Your time ran out, so the interview was submitted automatically with the answers you had typed. Thank you - the CKH team will review it.'
+                : reason === 'left_screen'
+                    ? 'Because the exam screen was left twice, your interview was submitted automatically with the answers you had typed. Thank you - the CKH team will review it.'
+                    : 'Thank you. Your written interview has been submitted and will be reviewed by the CKH team. You will hear from us about the next steps.';
+            show('screenSubmitted');
+            window.scrollTo({ top: 0 });
+        }
+
+        // ---------------------------------------------------------------
+        // Anti-cheat
+        // ---------------------------------------------------------------
+        function onPasteBlocked(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            registerPasteAttempt();
+        }
+
+        function blockedShortcut(e) {
+            const k = (e.key || '').toLowerCase();
+            const mod = e.ctrlKey || e.metaKey;
+            if (e.key === 'F12') return true;
+            if (mod && ['c', 'v', 'x', 'a', 'p', 's', 'u'].includes(k)) return true;
+            if (mod && e.shiftKey && ['i', 'j'].includes(k)) return true;
+            return false;
+        }
+
+        function onKeyDown(e) {
+            if (blockedShortcut(e)) { e.preventDefault(); e.stopPropagation(); }
+        }
+
+        function onContextMenu(e) { e.preventDefault(); }
+
+        function onSelectStart(e) {
+            // Allow text selection inside answer boxes only.
+            if (!(e.target && e.target.tagName === 'TEXTAREA')) e.preventDefault();
+        }
+
+        function onDragStart(e) { e.preventDefault(); }
+
+        function installAntiCheat() {
+            const root = $('screenExam');
+            root.addEventListener('contextmenu', onContextMenu, true);
+            root.addEventListener('copy', onPasteBlocked, true);
+            root.addEventListener('cut', onPasteBlocked, true);
+            root.addEventListener('paste', onPasteBlocked, true);
+            root.addEventListener('drop', onPasteBlocked, true);
+            root.addEventListener('dragstart', onDragStart, true);
+            root.addEventListener('selectstart', onSelectStart, true);
+            document.addEventListener('keydown', onKeyDown, true);
+        }
+
+        // ---------------------------------------------------------------
+        // Leave detection (server-side counter via keepalive fetch)
+        // ---------------------------------------------------------------
+        function examActive() {
+            return !state.submitted && !$('screenExam').classList.contains('hidden');
+        }
+
+        function recordLeave() {
+            if (!examActive()) return;
+            const now = Date.now();
+            if (now - examShownAt < 2000) return;          // ignore the first 2s
+            if (now - lastLeaveAt < 800) return;           // debounce one episode
+            lastLeaveAt = now;
+            leavePending = true;
+            interviewRecordLeaveKeepalive(state.ref, state.email);
+        }
+
+        async function handleReturn() {
+            if (!examActive()) return;
+            // Give the keepalive POST a moment to land, then read the
+            // authoritative count (lookup never increments).
+            setTimeout(async () => {
+                if (!examActive()) return;
+                try {
+                    const res = await interviewLookup(state.ref, state.email);
+                    if (!res || !res.ok || !res.assessment) return;
+                    const a = res.assessment;
+                    state.assessment = a;
+                    if (a.status === 'submitted') {
+                        leavePending = false;
+                        state.submitted = true;
+                        clearInterval(timerId); clearInterval(autosaveId);
+                        await maybeSendEmails(a);
+                        showSubmitted(a);
+                        return;
+                    }
+                    if ((a.leave_count || 0) >= 1 || leavePending) {
+                        $('leaveOverlay').classList.remove('hidden');
+                    }
+                } catch (_) { /* stay on the exam; next event reconciles */ }
+            }, 400);
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) recordLeave(); else handleReturn();
+        });
+        // pagehide is only a backup for browsers that skip visibilitychange:
+        // it fires on reload too, so it counts ONLY when the page was already
+        // hidden (a refresh has document.hidden === false and must not count).
+        window.addEventListener('pagehide', () => { if (document.hidden) recordLeave(); });
+        window.addEventListener('blur', () => { if (!isTouch) recordLeave(); });
+        window.addEventListener('focus', () => { if (!isTouch) handleReturn(); });
+
+        $('leaveOkBtn').addEventListener('click', () => {
+            $('leaveOverlay').classList.add('hidden');
+            leavePending = false;
+        });
+
+        // ---------------------------------------------------------------
+        // State reconciliation (e.g. autosave said 'expired')
+        // ---------------------------------------------------------------
+        async function reconcileState() {
+            try {
+                const res = await interviewLookup(state.ref, state.email);
+                if (res && res.ok && res.assessment) {
+                    state.assessment = res.assessment;
+                    if (res.assessment.status === 'submitted') {
+                        state.submitted = true;
+                        clearInterval(timerId); clearInterval(autosaveId);
+                        await maybeSendEmails(res.assessment);
+                        showSubmitted(res.assessment);
+                    }
+                }
+            } catch (_) { /* ignore */ }
+        }
+    })();
+    </script>
+</body>
+</html>

@@ -43,6 +43,7 @@
     messages: '<path d="M4 5h16v11H8l-4 4V5Z"/>',
     interviews: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15" r="2.2"/>',
     recommended: '<path d="M12 2l2.4 6.9H21l-5.3 4.1 2 7L12 16l-5.7 4 2-7L3 8.9h6.6z"/>',
+    answers: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/>',
     help: '<path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20.5l1.7-5.2A8.5 8.5 0 1 1 21 11.5Z"/>',
     fees: '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M2 10h20M6 15h4"/>',
     announcements: '<path d="M4 6h16v10H4zM8 20h8M12 16v4"/>'
@@ -92,6 +93,7 @@
       item('password-retrieval.html', 'Password Retrieval', ICON.password),
       item('communication.html', 'Messages', ICON.messages),
       item('interviews.html', 'Scheduled Interviews', ICON.interviews),
+      item('interview-answers.html', 'Interview Answers', ICON.answers),
       item('recommended.html', 'Recommended Applicants', ICON.recommended),
       item('account.html', 'My Account', ICON.account)
     ]
