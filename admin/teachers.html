@@ -279,7 +279,7 @@
       <div id="teacherEmpty" class="empty-state" style="display:none;">No teacher accounts yet. Add your first teacher above.</div>
     </div>
 
-    <div class="section-head" style="margin-top:32px;">
+    <div class="section-head" id="jobAppsSectionHead" style="margin-top:32px;">
       <h2>Teaching job applications</h2>
       <span class="more" id="jobPendingCountTag"></span>
     </div>
@@ -2007,19 +2007,51 @@
     // Deep link from admin/interviews.html: ?app=<reference> opens that application.
     const appParam = new URLSearchParams(window.location.search).get('app');
     if (appParam) openJobApplicationModal(appParam);
-    // Deep link from a bell notification: ?focus=<reference> scrolls to that
-    // application (the ?ceo= param has already set the right filter chip).
-    const focusParam = new URLSearchParams(window.location.search).get('focus');
-    if (focusParam) {
-      setTimeout(() => {
-        const el = document.getElementById('jobapp-' + focusParam);
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          el.classList.add('job-app-focus');
-        }
-      }, 350);
-    }
+    // Deep links from bell notifications:
+    //   ?ceo=<status> / ?filter=<chip>  -> filter chip is already set, scroll to the applications section
+    //   &focus=<reference>              -> additionally scroll to and highlight that person
+    const dl = new URLSearchParams(window.location.search);
+    if (dl.get('focus')) await focusJobApplication(dl.get('focus'));
+    else if (dl.get('ceo') || dl.get('filter')) scrollToJobApplicationsSection();
   };
+
+  // The table (desktop) and the cards (phone) both render every application,
+  // but only one of them is visible, so pick the visible one.
+  function findVisibleJobApp(ref) {
+    const els = Array.from(document.querySelectorAll('#jobApplicationRows tr, #jobAppCards .jac-card'))
+      .filter(el => el.id === 'jobapp-' + ref);
+    return els.find(el => el.offsetParent !== null) || null;
+  }
+
+  function scrollToJobApplicationsSection() {
+    const target = document.getElementById('jobAppsSectionHead') || document.getElementById('jobFilterPills');
+    if (!target) return;
+    requestAnimationFrame(() => target.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
+  // Scroll to one application and highlight it. Makes sure it is actually on
+  // screen first: shows every row (not just the first page of 20) and, if the
+  // active filter/search hides it, falls back to "All".
+  async function focusJobApplication(ref) {
+    jobAppsLimit = 100000;
+    await renderJobApplications();
+    let el = findVisibleJobApp(ref);
+    if (!el) {
+      jobAppFilter = 'all';
+      jobAppQuery = '';
+      const search = document.getElementById('jobAppSearch');
+      if (search) search.value = '';
+      document.getElementById('jobSearchWrap').classList.remove('has-value');
+      await renderJobApplications();
+      el = findVisibleJobApp(ref);
+    }
+    if (!el) { scrollToJobApplicationsSection(); return; }
+    const go = () => el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    requestAnimationFrame(go);
+    setTimeout(go, 600);   // once avatars/fonts finish and the layout settles
+    el.classList.add('job-app-focus');
+    setTimeout(() => el.classList.remove('job-app-focus'), 8000);
+  }
 
 </script>
 

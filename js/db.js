@@ -372,11 +372,34 @@ async function getStoredNotificationItems(user) {
       id: `ntf-${n.dedupe_key || n.id}`,
       title: n.title,
       detail: n.detail || '',
-      href: n.href || ''
+      href: resolveStoredNotificationHref(n)
     }));
   } catch (_) {
     return [];
   }
+}
+
+// Stored notifications were saved with a plain page link (e.g. assignments.html).
+// Work out the exact spot to open from the kind + dedupe key, so tapping one
+// scrolls to that assignment / the submissions list. Old and new rows both work.
+function resolveStoredNotificationHref(n) {
+  const href = n.href || '';
+  const key = String(n.dedupe_key || '');
+  const plainAssignments = /^assignments\.html$/i.test(href);
+  if (n.kind === 'submission' && plainAssignments) return 'assignments.html#submissions-review';
+  if (n.kind === 'assignment' && plainAssignments) {
+    const id = key.replace(/^assignment-/, '');
+    if (id && id !== key) return `assignments.html#asg-${id}`;
+  }
+  if (n.kind === 'assignment_due' && plainAssignments) {
+    const m = key.match(/^assignment-due-(.+)-(?:\d{4}-\d{2}-\d{2}|none)$/);
+    if (m) return `assignments.html#asg-${m[1]}`;
+  }
+  if (n.kind === 'submission_graded' && plainAssignments) {
+    const m = key.match(/^submission-graded-([0-9a-f-]{36})-/i);
+    if (m) return `assignments.html#sub-${m[1]}`;
+  }
+  return href;
 }
 
 async function getPortalNotificationItems(user) {
@@ -394,7 +417,7 @@ async function getPortalNotificationItems(user) {
     const assigned = new Set(enrollments.filter(enrollment => { const course = courseById.get(enrollment.courseId); return course && course.teacherId; }).map(enrollment => enrollment.studentId));
     const approvedIds = new Set(admissions.filter(app => app.status === 'approved' && app.studentId && String(app.learningType || '').toLowerCase() === 'full-time').map(app => app.studentId));
     const missing = students.filter(student => approvedIds.has(student.id) && !assigned.has(student.id)).length;
-    if (missing) add(`students-no-teacher-${missing}`, `${missing} approved student${missing === 1 ? '' : 's'} have no teacher-linked class`, 'Open Academics and assign their classes.', 'academics.html');
+    if (missing) add(`students-no-teacher-${missing}`, `${missing} approved student${missing === 1 ? '' : 's'} have no teacher-linked class`, 'Open Academics and assign their classes.', 'academics.html#academics-students');
     const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
     const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
     const interviewsToday = jobs.filter(item => item.status === 'interview' && item.interviewAt && new Date(item.interviewAt) >= todayStart && new Date(item.interviewAt) <= todayEnd).length;
@@ -421,14 +444,14 @@ async function getPortalNotificationItems(user) {
       const { data: vacancyCountData, error: vacancyCountError } = await sb.rpc('my_vacancy_count');
       if (!vacancyCountError) {
         const vacancyCount = Number(vacancyCountData) || 0;
-        if (vacancyCount) add(`vacancies-open-${vacancyCount}`, `${vacancyCount} open teaching vacanc${vacancyCount === 1 ? 'y' : 'ies'}`, 'Review and apply for open vacancies.', 'vacancies.html');
+        if (vacancyCount) add(`vacancies-open-${vacancyCount}`, `${vacancyCount} open teaching vacanc${vacancyCount === 1 ? 'y' : 'ies'}`, 'Review and apply for open vacancies.', 'vacancies.html#open-vacancies');
       }
     } catch (_) { /* migration_32 not run yet */ }
     try {
       const apps = await getTeacherApplications();
       const mine = apps.filter(a => a.status === 'more_info'
         && String(a.email || '').toLowerCase() === String(user.email || '').toLowerCase());
-      mine.forEach(a => add(`teacher-info-needed-${a.id}`, `${a.id}: the school needs more information`, a.adminNote || 'Open Job Vacancies to see what is needed and reply.', 'vacancies.html'));
+      mine.forEach(a => add(`teacher-info-needed-${a.id}`, `${a.id}: the school needs more information`, a.adminNote || 'Open Job Vacancies to see what is needed and reply.', 'vacancies.html#moreInfoTitle'));
     } catch (_) { /* teacher_applications unavailable */ }
     // Tuition bookings on this teacher's slots.
     try {
@@ -450,9 +473,9 @@ async function getPortalNotificationItems(user) {
           // cancellation is a NEW notification while dismissed ones stay hidden.
           const stamp = Date.parse(b.updatedAt || b.createdAt || '') || 0;
           if (b.status === 'booked') {
-            add(`booking-${b.id}-booked-${stamp}`, `New tuition booking: ${studentName(b.studentId)}, ${when}${b.isDemo ? ' (free demo)' : ''}`, course, 'timetable.html');
+            add(`booking-${b.id}-booked-${stamp}`, `New tuition booking: ${studentName(b.studentId)}, ${when}${b.isDemo ? ' (free demo)' : ''}`, course, 'timetable.html#scheduled-lessons');
           } else {
-            add(`booking-${b.id}-cancelled-${stamp}`, `Booking cancelled: ${studentName(b.studentId)}, ${when}`, course, 'timetable.html');
+            add(`booking-${b.id}-cancelled-${stamp}`, `Booking cancelled: ${studentName(b.studentId)}, ${when}`, course, 'timetable.html#scheduled-lessons');
           }
         });
       }
@@ -2715,3 +2738,55 @@ async function provisionParentAccounts(applicationId) {
   }));
   return { success: true, studentName: data.studentName, parents };
 }
+
+
+// ---------------------------------------------------------------------------
+// Notification deep links, every portal.
+// A bell notification opens page.html#some-id. Once the element with that id
+// is actually visible (many sections only appear after their data loads), the
+// page scrolls to it and highlights it. It re-checks the position a couple of
+// times afterwards because content above it can still be growing.
+// ---------------------------------------------------------------------------
+(function initDeepLinkScroll() {
+  function injectStyle() {
+    if (document.getElementById('deeplinkFocusStyle')) return;
+    const st = document.createElement('style');
+    st.id = 'deeplinkFocusStyle';
+    st.textContent = '.deeplink-focus{outline:2px solid #c9a13a;outline-offset:3px;border-radius:10px;animation:dlPulse 1.4s ease-out 4}' +
+      '@keyframes dlPulse{0%{box-shadow:0 0 0 6px rgba(201,161,58,.45)}100%{box-shadow:0 0 0 0 rgba(201,161,58,0)}}';
+    document.head.appendChild(st);
+  }
+
+  function run() {
+    let id = '';
+    try { id = decodeURIComponent((location.hash || '').slice(1)); } catch (_) { return; }
+    if (!id || !/^[A-Za-z][\w:.-]*$/.test(id)) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      const el = document.getElementById(id);
+      const visible = el && (el.offsetParent !== null || el.getClientRects().length > 0);
+      if (visible) {
+        clearInterval(timer);
+        injectStyle();
+        let hl = el;
+        if (el.getBoundingClientRect().height < 4) hl = el.closest('.card, tr, section') || null;
+        if (el.matches('.section-head, h1, h2, h3')) hl = null;
+        const go = () => el.scrollIntoView({ behavior: 'smooth', block: hl ? 'center' : 'start' });
+        go();
+        setTimeout(go, 700);
+        setTimeout(go, 1600);
+        if (hl) {
+          hl.classList.add('deeplink-focus');
+          setTimeout(() => hl.classList.remove('deeplink-focus'), 7000);
+        }
+      } else if (tries >= 40) {
+        clearInterval(timer);   // gave up after about 10 seconds
+      }
+    }, 250);
+  }
+
+  if (document.readyState === 'complete') run();
+  else window.addEventListener('load', run);
+  window.addEventListener('hashchange', run);
+})();

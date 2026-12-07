@@ -504,25 +504,24 @@
     await loadData();
     render();
     if (focusParam) {
-      setTimeout(() => {
-        const el = document.getElementById('recapp-' + focusParam);
-        if (el) {
-          // Clear any active filter/search so the card is guaranteed visible.
-          recFilter = 'all';
-          document.getElementById('recStatusFilter').value = 'all';
-          document.getElementById('recSearch').value = '';
-          recQuery = '';
-          render();
-          requestAnimationFrame(() => {
-            const card = document.getElementById('recapp-' + focusParam);
-            if (card) {
-              card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              card.classList.add('rec-focus');
-              setTimeout(() => card.classList.remove('rec-focus'), 6000);
-            }
-          });
-        }
-      }, 350);
+      // Make sure the card is on screen (the preset status filter or a search may
+      // hide it), then scroll to it and highlight it.
+      let card = document.getElementById('recapp-' + focusParam);
+      if (!card) {
+        recFilter = 'all';
+        document.getElementById('recStatusFilter').value = 'all';
+        document.getElementById('recSearch').value = '';
+        recQuery = '';
+        render();
+        card = document.getElementById('recapp-' + focusParam);
+      }
+      if (card) {
+        const go = () => card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        requestAnimationFrame(go);
+        setTimeout(go, 600);   // again once the layout has settled
+        card.classList.add('rec-focus');
+        setTimeout(() => card.classList.remove('rec-focus'), 8000);
+      }
     }
   };
 </script>
