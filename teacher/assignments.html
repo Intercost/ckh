@@ -27,6 +27,9 @@
     /* Lighter state tint on submission rows (also the mobile card). */
     .data-table tr.sub-pending{background:#fffaf0;box-shadow:inset 4px 0 0 #d97706}
     .data-table tr.sub-graded{background:#f2faf5;box-shadow:inset 4px 0 0 #16a34a}
+    /* Tall submission rows (several files): label cells stay level with
+       the first file instead of centring against the whole row. */
+    #submissionRows td{vertical-align:top}
     @media (max-width:720px){
       .data-table td.work-cell{display:block;text-align:left}
       .data-table td.work-cell::before{display:block;margin-bottom:6px}
@@ -156,7 +159,7 @@
         <h1>Assignments management</h1>
         <div class="who">Create assignments, review submissions and give feedback</div>
       </div>
-      <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
+      
     </div>
 
 
@@ -167,7 +170,7 @@
     <div class="card" style="margin-bottom:24px;">
       <div style="overflow-x:auto;">
         <table class="data-table">
-          <thead><tr><th>Title</th><th>Course</th><th>Due date</th><th>Attachment</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Title</th><th>Course</th><th>Due date</th><th>Attachment</th><th>Actions</th></tr></thead>
           <tbody id="assignmentRows"></tbody>
         </table>
       </div>
@@ -404,9 +407,8 @@
           attachment = `<button class="doc-view-btn" data-p="${escapeHtml(a.attachmentPath)}" data-n="${escapeHtml(a.attachmentName || 'file')}" onclick="viewTeacherContentFile(this)">View ${escapeHtml(a.attachmentName || 'file')}</button>`;
         }
         const archived = a.status === 'archived';
-        const statusLabel = archived ? 'Archived' : (a.status || 'upcoming').replace('-', ' ');
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td data-label="Title">${escapeHtml(a.title)}</td><td data-label="Course">${escapeHtml(a.course)}</td><td data-label="Due date">${escapeHtml(a.dueDate || '-')}</td><td data-label="Attachment">${attachment}</td><td data-label="Status"><span class="status-pill ${statusPillClass(a.status)}">${escapeHtml(statusLabel)}</span></td>` +
+        tr.innerHTML = `<td data-label="Title">${escapeHtml(a.title)}${archived ? ' <span class="status-pill bad">Archived</span>' : ''}</td><td data-label="Course">${escapeHtml(a.course)}</td><td data-label="Due date">${escapeHtml(a.dueDate || '-')}</td><td data-label="Attachment">${attachment}</td>` +
           `<td class="table-actions" data-label="Actions" style="white-space:nowrap;">
             <button class="btn btn-outline btn-sm" onclick="openEditAssignmentModal('${a.id}')">Edit</button>
             <button class="btn btn-outline btn-sm" onclick="toggleArchiveAssignment('${a.id}', ${archived})">${archived ? 'Restore' : 'Archive'}</button>
@@ -703,7 +705,9 @@
     btn.disabled = true;
     btn.textContent = 'Opening...';
     try {
-      await openDocumentViewer(teacherContentFileViewer(btn.dataset.p, btn.dataset.n || 'file'));
+      const opening = openDocumentViewer(teacherContentFileViewer(btn.dataset.p, btn.dataset.n || 'file'));
+      opening.catch(() => {});
+      await Promise.race([opening, new Promise(resolve => setTimeout(resolve, 25000))]);
     } finally {
       btn.disabled = false;
       btn.textContent = label;

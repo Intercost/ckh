@@ -133,7 +133,7 @@
         <h1>Assignments</h1>
         <div class="who">Your pending and submitted assignments</div>
       </div>
-      <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
+      
     </div>
 
     <div id="assignmentsContainer">
@@ -551,7 +551,9 @@
     btn.disabled = true;
     btn.textContent = 'Opening...';
     try {
-      await openDocumentViewer(teacherContentFileViewer(btn.dataset.p, btn.dataset.n || 'file'));
+      const opening = openDocumentViewer(teacherContentFileViewer(btn.dataset.p, btn.dataset.n || 'file'));
+      opening.catch(() => {});
+      await Promise.race([opening, new Promise(resolve => setTimeout(resolve, 25000))]);
     } finally {
       btn.disabled = false;
       btn.textContent = label;

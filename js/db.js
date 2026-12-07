@@ -248,6 +248,7 @@ async function getCurrentUser() {
   }
   if (user.role === 'teacher') setTimeout(() => initVacancyBadge(user), 0);
   if (user.role === 'admin') setTimeout(() => initAdminInterviewBadge(user), 0);
+  setTimeout(() => initMobilePortalHeader(user), 80);
   return user;
 }
 
@@ -647,8 +648,8 @@ async function initPortalNotificationBell(user) {
     if (open) {
       // On phones the panel is position:fixed - pin its top just under the
       // topbar however tall the wrapped header currently is.
-      if (window.innerWidth <= 620) {
-        const bar = document.querySelector('.dash-topbar');
+      if (window.innerWidth <= 980) {
+        const bar = document.querySelector('.mobile-header') || document.querySelector('.dash-topbar');
         const bottom = bar ? bar.getBoundingClientRect().bottom : 64;
         panel.style.top = Math.max(8, bottom + 8) + 'px';
       } else {
@@ -661,6 +662,7 @@ async function initPortalNotificationBell(user) {
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !panel.hidden) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); } });
   await render();
   setInterval(() => render(), 60000);
+  syncMobileChrome();
 }
 
 // ---------------------------------------------------------------------
@@ -700,7 +702,123 @@ function initVacancyBadge(user) {
   refreshVacancyBadge();
   clearInterval(vacancyBadgeTimer);
   vacancyBadgeTimer = setInterval(() => { if (!document.hidden) refreshVacancyBadge(); }, 60000);
+  syncMobileChrome();
 }
+
+// ---------------------------------------------------------------------
+// Mobile portal header (<=980px): the sticky .mobile-header shows the
+// current page title plus the notification bell (and, for teachers, the
+// vacancies icon) which are MOVED here from .dash-topbar at runtime -
+// never duplicated, so their handlers/badges keep working. On desktop
+// everything moves back and the layout is unchanged. The in-page title
+// block (h1 + .who) is hidden by CSS on mobile and ".exit-link" elements
+// are removed everywhere (Sign Out in the sidebar remains).
+// ---------------------------------------------------------------------
+const PORTAL_MOBILE_MQ = '(max-width: 980px)';
+let portalHeaderObserver = null;
+let portalHeaderMqBound = false;
+
+function portalPageTitle() {
+  const h1 = document.querySelector('.dash-topbar h1');
+  if (h1 && h1.textContent.trim()) return h1.textContent.trim();
+  const dt = document.querySelector('[data-page-title]');
+  const dtTitle = dt && dt.getAttribute('data-page-title');
+  if (dtTitle && dtTitle.trim()) return dtTitle.trim();
+  return String(document.title || '')
+    .replace(/\s*[-|–—]\s*CKH[^-|–—]*$/i, '')
+    .trim() || 'Portal';
+}
+
+function syncMobileChrome() {
+  const isMobile = window.matchMedia(PORTAL_MOBILE_MQ).matches;
+  const topbar = document.querySelector('.dash-topbar');
+  const header = document.querySelector('.mobile-header');
+
+  // Remove "Exit to school site" / duplicate sign-out links everywhere.
+  // NOTE: a few pages reuse .exit-link for a "<- Dashboard" back link -
+  // only links that actually say exit/sign-out are removed.
+  document.querySelectorAll('.exit-link').forEach(el => {
+    if (/exit to school|sign out/i.test(el.textContent || '')) el.remove();
+  });
+
+  // Collapse the topbar on mobile once only the (CSS-hidden) title block
+  // and moved icons remain, so no empty gap is left behind.
+  if (topbar) {
+    const hasVisibleContent = [...topbar.children].some(el => {
+      if (el.classList.contains('portal-notification-wrap') || el.classList.contains('portal-vacancy-link')) return false;
+      const cs = getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().height > 0;
+    });
+    topbar.classList.toggle('mh-collapsed', isMobile && !hasVisibleContent);
+  }
+  if (!header) return;
+
+  let titleEl = header.querySelector('.mh-title');
+  if (!titleEl) {
+    titleEl = document.createElement('span');
+    titleEl.className = 'mh-title';
+    const burger = header.querySelector('.hamburger-btn');
+    if (burger) burger.after(titleEl); else header.prepend(titleEl);
+  }
+  const title = portalPageTitle();
+  if (titleEl.textContent !== title) titleEl.textContent = title;
+  titleEl.title = title;
+
+  let actions = header.querySelector('.mh-actions');
+  if (!actions) {
+    actions = document.createElement('div');
+    actions.className = 'mh-actions';
+    header.appendChild(actions);
+  }
+  // Brand block and the fixed-width spacer are replaced by title + icons.
+  header.querySelectorAll('.mobile-brand').forEach(el => el.remove());
+  [...header.children].forEach(el => {
+    if (el !== titleEl && el !== actions && el.tagName === 'DIV' && !el.className && el.style.width) el.remove();
+  });
+
+  const wrap = document.querySelector('.portal-notification-wrap');
+  const vac = document.querySelector('.portal-vacancy-link');
+  if (isMobile) {
+    if (wrap && wrap.parentElement !== actions) actions.appendChild(wrap);
+    if (vac && vac.parentElement !== actions) actions.appendChild(vac);
+  } else if (topbar) {
+    // Desktop: icons stay in the topbar, bell before vacancies, right side.
+    const misplaced = (wrap && wrap.parentElement !== topbar)
+      || (vac && vac.parentElement !== topbar)
+      || (wrap && vac && (wrap.compareDocumentPosition(vac) & Node.DOCUMENT_POSITION_PRECEDING));
+    if (misplaced) {
+      // Keep the icons ahead of any remaining topbar link (e.g. the
+      // "<- Dashboard" back link on timetable pages).
+      const anchor = topbar.querySelector('.exit-link');
+      if (wrap) { if (anchor) anchor.before(wrap); else topbar.appendChild(wrap); }
+      if (vac) { if (anchor) anchor.before(vac); else topbar.appendChild(vac); }
+    }
+  }
+}
+
+function initMobilePortalHeader(user) {
+  syncMobileChrome();
+  if (!portalHeaderMqBound) {
+    portalHeaderMqBound = true;
+    const mq = window.matchMedia(PORTAL_MOBILE_MQ);
+    const onChange = () => syncMobileChrome();
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+  }
+  if (!portalHeaderObserver) portalHeaderObserver = new MutationObserver(() => syncMobileChrome());
+  // The bell/vacancy icons and the h1 title are injected asynchronously and
+  // the parent portal rebuilds its shell - (re)observe whenever a topbar or
+  // mobile header exists. Safe to call more than once.
+  const observe = () => {
+    const target = document.querySelector('.dash-topbar') || document.querySelector('.mobile-header');
+    if (target) portalHeaderObserver.observe(target, { childList: true, subtree: true, characterData: true });
+  };
+  observe();
+  setTimeout(observe, 400);
+  setTimeout(observe, 1500);
+  setTimeout(observe, 4000);
+}
+window.syncMobileChrome = syncMobileChrome;
 
 // ---------------------------------------------------------------------
 // Admin "Scheduled Interviews" sidebar badge - counts teacher applications

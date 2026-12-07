@@ -108,7 +108,6 @@
   <main class="dash-main">
     <div class="dash-topbar">
       <div><h1 id="pageTitle"></h1><div class="who" id="pageSub"></div></div>
-      <a href="#" class="exit-link" onclick="ParentPortal.logout(event)">&larr; Sign out</a>
     </div>
     <div class="pp-childbar" id="childBar" style="display:none;"></div>
     <div id="pageContent"></div>
@@ -192,6 +191,12 @@
     style.textContent = CSS;
     document.head.appendChild(style);
     $('app').innerHTML = shellHtml(pageKey);
+    // The shell (topbar + mobile header) only exists now, so the shared
+    // notification bell and mobile-header chrome start here.
+    setTimeout(() => {
+      if (typeof initPortalNotificationBell === 'function') initPortalNotificationBell(state.user || user);
+      if (typeof initMobilePortalHeader === 'function') initMobilePortalHeader(state.user || user);
+    }, 0);
     startUnreadBadge();
 
     const parts = String(user.name || 'Parent').trim().split(/\s+/);

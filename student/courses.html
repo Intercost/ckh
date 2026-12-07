@@ -156,7 +156,7 @@
         <h1>My Courses</h1>
         <div class="who">Your enrolled courses for this semester</div>
       </div>
-      <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
+      
     </div>
 
     <div id="pendingBanner" style="display:none;background:#fff8e6;border:1px solid #f0d78c;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;color:var(--navy-900);"></div>
@@ -249,11 +249,11 @@
     const courseCards = await Promise.all(courses.map(async c => {
       const materials = Array.isArray(c.materials) ? c.materials : [];
       const materialRows = await Promise.all(materials.map(async material => {
-        let fileContent = '';
+        const meta = [material.type].filter(Boolean);
         if (material.path) {
-          fileContent = ` · <button class="doc-view-btn" data-p="${escapeHtml(material.path)}" data-n="${escapeHtml(material.fileName || 'file')}" onclick="viewCourseMaterial(this)">View ${escapeHtml(material.fileName || 'file')}</button>`;
+          meta.push(`<button class="doc-view-btn" data-p="${escapeHtml(material.path)}" data-n="${escapeHtml(material.fileName || 'file')}" onclick="viewCourseMaterial(this)">View ${escapeHtml(material.fileName || 'file')}</button>`);
         }
-        return `<div style="padding:10px 0;border-top:1px solid var(--line);"><strong>${escapeHtml(material.title)}</strong><div style="font-size:12px;color:var(--ink-soft);">${escapeHtml(material.type)}${fileContent ? ` · ${fileContent}` : ''}</div></div>`;
+        return `<div style="padding:10px 0;border-top:1px solid var(--line);"><strong>${escapeHtml(material.title)}</strong><div style="font-size:12px;color:var(--ink-soft);">${meta.join(' · ')}</div></div>`;
       }));
       return `
       <div class="course-card">
@@ -278,7 +278,11 @@
     btn.disabled = true;
     btn.textContent = 'Opening...';
     try {
-      await openDocumentViewer(teacherContentFileViewer(path, name));
+      // Race the viewer against a timeout: if the render hangs the button
+      // still returns to normal and the modal's own error state offers Retry.
+      const opening = openDocumentViewer(teacherContentFileViewer(path, name));
+      opening.catch(() => {});
+      await Promise.race([opening, new Promise(resolve => setTimeout(resolve, 25000))]);
     } finally {
       btn.disabled = false;
       btn.textContent = label;

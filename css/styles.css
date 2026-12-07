@@ -539,6 +539,10 @@ nav.links a:hover, nav.links a:focus-visible {
   align-items: center;
 }
 
+/* "Exit to school site" is removed from every portal by js/db.js
+   (Sign Out in the sidebar is the only way out). .exit-link is also
+   reused for "<- Dashboard" back links, so it is NOT hidden globally. */
+
 /* Cards and Layout */
 .badge-row {
   display: flex;
@@ -1657,4 +1661,67 @@ nav.links a:hover, nav.links a:focus-visible {
 @media(min-width:721px){
   .ckh-toast{left:auto;right:24px;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translate(0,16px)}
   .ckh-toast.show{transform:translate(0,0)}
+}
+
+/* ===== Mobile portal header (max-width: 980px) =====
+   Hamburger + current page title + notification bell (+ teacher
+   vacancies icon). js/db.js moves .portal-notification-wrap and
+   .portal-vacancy-link into .mh-actions on mobile and back into
+   .dash-topbar on desktop; the in-page h1/.who title block is hidden
+   here so it is not duplicated. */
+@media (max-width: 980px) {
+  .mobile-header {
+    display: flex;
+    gap: 10px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-top, 0px)) 12px;
+  }
+  .mobile-header .mobile-brand { display: none; }
+  .mh-title {
+    flex: 1;
+    min-width: 0;
+    font-family: 'Fraunces', serif;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ivory-100);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mh-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+  .mh-actions .portal-notification-wrap { margin: 0; flex: none; }
+  .mh-actions .portal-vacancy-link { margin-left: 0; }
+  /* 44px touch targets, readable on the navy header, badges unclipped */
+  .mh-actions .portal-notification-bell {
+    width: 44px;
+    height: 44px;
+    padding: 10px;
+    border-color: rgba(255, 255, 255, 0.22);
+    background: transparent;
+    color: var(--ivory-100);
+  }
+  .mh-actions .portal-notification-count {
+    border: 2px solid var(--navy-950);
+    box-sizing: content-box;
+  }
+  /* The in-page title block duplicates the header title - hide it. */
+  .dash-topbar h1,
+  .dash-topbar .who { display: none; }
+  .dash-topbar { margin-bottom: 16px; }
+  .dash-topbar.mh-collapsed { display: none; }
+  /* Bell panel: full width just under the header, viewport-height capped. */
+  .portal-notification-wrap { margin-left: 0; margin-right: 0; }
+  .portal-notification-panel {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 140px);
+    z-index: 3000;
+  }
 }

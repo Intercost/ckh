@@ -136,7 +136,7 @@
         <h1>Course management</h1>
         <div class="who">View your assigned courses and upload learning materials</div>
       </div>
-      <a href="#" class="exit-link" onclick="logout(event)">← Exit to school site</a>
+      
     </div>
 
 
@@ -273,7 +273,9 @@
     btn.disabled = true;
     btn.textContent = 'Opening...';
     try {
-      await openDocumentViewer(teacherContentFileViewer(path, name));
+      const opening = openDocumentViewer(teacherContentFileViewer(path, name));
+      opening.catch(() => {});
+      await Promise.race([opening, new Promise(resolve => setTimeout(resolve, 25000))]);
     } finally {
       btn.disabled = false;
       btn.textContent = label;

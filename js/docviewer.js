@@ -38,13 +38,24 @@
     });
   }
 
+  // pdf.js can leave a promise pending forever on corrupt files or a dead
+  // worker; without a timeout open() never settles and callers' busy
+  // states get stuck on "Opening...".
+  function withTimeout(promise, ms, label) {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(label + ' timed out')), ms))
+    ]);
+  }
+
   function loadPdfJs() {
     if (window.pdfjsLib) { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; return Promise.resolve(window.pdfjsLib); }
     if (!pdfjsPromise) {
-      pdfjsPromise = loadScript(PDFJS_LIB).then(() => {
+      pdfjsPromise = withTimeout(loadScript(PDFJS_LIB), 25000, 'PDF library').then(() => {
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
         return window.pdfjsLib;
       });
+      pdfjsPromise.catch(() => { pdfjsPromise = null; });
     }
     return pdfjsPromise;
   }
@@ -186,7 +197,7 @@
     // document, then "Rendering page X of N" with a progress bar.
     const status = statusBox();
     status.innerHTML = `<span class="ckh-dv-spin" aria-hidden="true"></span><span id="ckhDvPdfMsg">Loading...</span><div class="ckh-dv-progress"><i id="ckhDvPdfBar"></i></div>`;
-    const doc = await pdfjs.getDocument({ url }).promise;
+    const doc = await withTimeout(pdfjs.getDocument({ url }).promise, 45000, 'PDF document');
     const wrap = document.createElement('div');
     wrap.className = 'ckh-dv-pages';
     body().appendChild(wrap);
@@ -208,16 +219,18 @@
       wrap.innerHTML = '';
       status.style.display = '';
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const renderDeadline = Date.now() + 120000;
       for (let i = 1; i <= doc.numPages; i++) {
+        if (Date.now() > renderDeadline) throw new Error('PDF rendering timed out');
         setPdfProgress(`Rendering page ${i} of ${doc.numPages}`, (i - 1) / doc.numPages * 100);
-        const page = await doc.getPage(i);
+        const page = await withTimeout(doc.getPage(i), 30000, 'PDF page ' + i);
         const vp0 = page.getViewport({ scale: 1 });
         const scale = (baseWidth * zoom) / vp0.width;
         const vp = page.getViewport({ scale: scale * dpr });
         const canvas = document.createElement('canvas');
         canvas.width = vp.width; canvas.height = vp.height;
         const ctx = canvas.getContext('2d');
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        await withTimeout(page.render({ canvasContext: ctx, viewport: vp }).promise, 45000, 'PDF page ' + i);
         const holder = document.createElement('div');
         holder.className = 'ckh-dv-page';
         holder.dataset.page = i;
@@ -244,11 +257,15 @@
     // counter lives inside body so it scrolls with content
     body().appendChild(counter);
 
+    const rerender = () => renderAll().catch(err => {
+      console.error('PDF re-render failed', err);
+      showLoadError(opts, 'This file could not be previewed.');
+    });
     zoomBar.style.display = 'flex';
     zoomVal.textContent = Math.round(zoom * 100) + '%';
-    modal.querySelector('.ckh-dv-zoomin').onclick = () => { zoom = Math.min(zoom + 0.25, 4); zoomVal.textContent = Math.round(zoom * 100) + '%'; renderAll(); };
-    modal.querySelector('.ckh-dv-zoomout').onclick = () => { zoom = Math.max(zoom - 0.25, 0.25); zoomVal.textContent = Math.round(zoom * 100) + '%'; renderAll(); };
-    modal.querySelector('[data-fit]').onclick = () => { zoom = 1; zoomVal.textContent = '100%'; renderAll(); };
+    modal.querySelector('.ckh-dv-zoomin').onclick = () => { zoom = Math.min(zoom + 0.25, 4); zoomVal.textContent = Math.round(zoom * 100) + '%'; rerender(); };
+    modal.querySelector('.ckh-dv-zoomout').onclick = () => { zoom = Math.max(zoom - 0.25, 0.25); zoomVal.textContent = Math.round(zoom * 100) + '%'; rerender(); };
+    modal.querySelector('[data-fit]').onclick = () => { zoom = 1; zoomVal.textContent = '100%'; rerender(); };
 
     await renderAll();
     return () => { try { doc.destroy(); } catch (e) {} modal.removeEventListener('scroll', updateCounter); window.removeEventListener('scroll', updateCounter); };
