@@ -156,7 +156,7 @@
     <div class="card">
       <div style="overflow-x:auto;">
         <table class="data-table">
-          <thead><tr><th>Student</th><th>Assignment</th><th>Course</th><th>Submitted</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Student</th><th>Assignment</th><th>Course</th><th>Submitted</th><th>Work</th><th>Status</th><th></th></tr></thead>
           <tbody id="submissionRows"></tbody>
         </table>
       </div>
@@ -387,7 +387,16 @@
         const actionCell = s.status === 'pending'
           ? `<button class="btn btn-outline btn-sm" onclick="openFeedbackModal('${s.id}')">Grade & give feedback</button>`
           : `<span style="font-size:12.5px;color:var(--ink-soft);">Graded: ${s.grade}%</span>`;
-        tr.innerHTML = `<td data-label="Student">${s.student}</td><td data-label="Assignment">${s.assignment}</td><td data-label="Course">${s.course}</td><td data-label="Submitted">${s.submittedAt}</td><td data-label="Status"><span class="status-pill ${statusPillClass(s.status)}">${s.status}</span></td><td class="table-actions" data-label="Actions">${actionCell}</td>`;
+        let workCell = '<span style="color:var(--ink-soft);">—</span>';
+        const parts = [];
+        if (s.attachmentPath) {
+          parts.push(`<button class="doc-view-btn" data-p="${escapeHtml(s.attachmentPath)}" data-n="${escapeHtml(s.attachmentName || 'student file')}" onclick="viewTeacherContentFile(this)">View ${escapeHtml(s.attachmentName || 'student file')}</button>`);
+        }
+        if (s.answer) {
+          parts.push(`<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12.5px;color:var(--navy-900,#0a274f);">Student's answer</summary><p style="font-size:13px;white-space:pre-wrap;margin:6px 0 0;">${escapeHtml(s.answer)}</p></details>`);
+        }
+        if (parts.length) workCell = parts.join('');
+        tr.innerHTML = `<td data-label="Student">${s.student}</td><td data-label="Assignment">${s.assignment}</td><td data-label="Course">${s.course}</td><td data-label="Submitted">${s.submittedAt}</td><td data-label="Work">${workCell}</td><td data-label="Status"><span class="status-pill ${statusPillClass(s.status)}">${s.status}</span></td><td class="table-actions" data-label="Actions">${actionCell}</td>`;
         subRows.appendChild(tr);
       });
     }

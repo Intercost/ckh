@@ -1339,7 +1339,7 @@ async function uploadTeacherContentFile(courseId, category, file) {
   if (file.size > TEACHER_CONTENT_MAX_BYTES) {
     return { success: false, message: 'Files must be 50 MB or smaller.' };
   }
-  if (!['materials', 'assignments'].includes(category)) {
+  if (!['materials', 'assignments', 'submissions'].includes(category)) {
     return { success: false, message: 'Invalid upload type.' };
   }
 
@@ -1385,6 +1385,21 @@ function friendlyUploadError(err) {
     return 'The upload could not reach the server. Check your internet connection and try again. If it keeps failing, choose the file again or try a smaller file.';
   }
   return msg || 'The upload failed. Please try again.';
+}
+
+// Student assignment submission (migration_45). The RPC validates course
+// visibility, requires an answer and/or attachment, and updates the pending
+// submission in place so double submits cannot create duplicates.
+async function submitAssignmentWork({ assignmentId, answer, attachmentPath, attachmentName }) {
+  const { data, error } = await sb.rpc('submit_assignment', {
+    p_assignment_id: assignmentId,
+    p_answer: answer || null,
+    p_attachment_path: attachmentPath || null,
+    p_attachment_name: attachmentName || null
+  });
+  if (error) return { success: false, message: error.message };
+  if (data && data.success === false) return { success: false, message: data.message || 'The submission could not be saved.' };
+  return { success: true, submissionId: data && data.submission_id };
 }
 
 async function getTeacherContentFileUrl(path, expiresInSeconds = 3600) {

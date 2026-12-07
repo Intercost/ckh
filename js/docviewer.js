@@ -129,10 +129,10 @@
   function kindOf(name, type) {
     const t = String(type || '').toLowerCase();
     const n = String(name || '').toLowerCase();
-    if (t === 'application/pdf' || /\.pdf$/.test(n)) return 'pdf';
-    if (t.startsWith('image/') || /\.(jpe?g|png|gif|webp|bmp|svg)$/.test(n)) return 'image';
-    if (t.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/.test(n)) return 'video';
-    if (t.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac)$/.test(n)) return 'audio';
+    if (t === 'application/pdf' || /\.pdf$/i.test(n)) return 'pdf';
+    if (t.startsWith('image/') || /\.(jpe?g|png|gif|webp|bmp|svg|avif)$/i.test(n)) return 'image';
+    if (t.startsWith('video/') || /\.(mp4|mov|webm|m4v|3gp)$/i.test(n)) return 'video';
+    if (t.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|opus)$/i.test(n)) return 'audio';
     return 'other';
   }
 
@@ -216,12 +216,25 @@
     return () => { try { doc.destroy(); } catch (e) {} modal.removeEventListener('scroll', updateCounter); window.removeEventListener('scroll', updateCounter); };
   }
 
-  function renderImage(url) {
+  function renderImage(url, name, opts) {
     const wrap = document.createElement('div');
     wrap.className = 'ckh-dv-imgwrap';
     const img = document.createElement('img');
-    img.alt = current.name || 'Document image';
+    img.alt = name || 'Document image';
     img.src = url;
+    // Tap the image to open it full size in a new tab (fresh URL, so an
+    // expired signature is re-created).
+    img.style.cursor = 'zoom-in';
+    img.title = 'Tap to open full size';
+    img.addEventListener('click', () => {
+      const openFull = async () => {
+        try {
+          const fresh = opts && typeof opts.getUrl === 'function' ? await resolveUrl(opts) : url;
+          window.open(fresh || url, '_blank', 'noopener');
+        } catch (e) { window.open(url, '_blank', 'noopener'); }
+      };
+      openFull();
+    });
     wrap.appendChild(img);
     body().appendChild(wrap);
     const zoomBar = modal.querySelector('.ckh-dv-zoom');
@@ -252,11 +265,22 @@
     return () => { el.pause(); el.removeAttribute('src'); el.load(); };
   }
 
+  function formatSize(bytes) {
+    const n = Number(bytes);
+    if (!isFinite(n) || n <= 0) return '';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+    return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
   function renderOther(opts) {
     const note = document.createElement('div');
     note.className = 'ckh-dv-note';
-    const ext = String(opts.name || '').split('.').pop();
-    note.innerHTML = `This file type${ext ? ` (.${escapeHtml(ext)})` : ''} can't be previewed inside the portal.<br>Use the <strong>Download</strong> button to open it on your device.`;
+    const name = String(opts.name || 'this file');
+    const ext = name.includes('.') ? name.split('.').pop() : '';
+    const size = formatSize(opts.size);
+    note.innerHTML = `<strong>${escapeHtml(name)}</strong>${size ? `<br><span style="font-size:12.5px">${escapeHtml(size)}</span>` : ''}<br><br>` +
+      `This file type${ext ? ` (.${escapeHtml(ext)})` : ''} can't be previewed inside the portal.<br>Use the <strong>Download</strong> button to open it on your device.`;
     body().appendChild(note);
     return () => {};
   }
@@ -291,7 +315,7 @@
           const pct = Math.min(99, Math.round((received / total) * 100));
           setBtn(`Downloading ${pct}%`, true);
         }
-        blob = new Blob(chunks);
+        blob = new Blob(chunks, { type: res.headers.get('content-type') || opts.type || '' });
       } else {
         blob = await res.blob();
       }
@@ -355,7 +379,7 @@
     } else {
       try {
         if (kind === 'pdf') current = { name, destroy: await renderPdf(url, opts) };
-        else if (kind === 'image') current = { name, destroy: renderImage(url) };
+        else if (kind === 'image') current = { name, destroy: renderImage(url, name, opts) };
         else if (kind === 'video' || kind === 'audio') current = { name, destroy: renderMedia(url, kind) };
         else current = { name, destroy: renderOther(opts) };
       } catch (e) {

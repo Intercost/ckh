@@ -166,13 +166,28 @@
     document.getElementById('userRole').textContent = user.role;
 
     const container = document.getElementById('assignmentsContainer');
-    const [coursesResult, assignmentsResult, enrollment] = await Promise.all([
+    currentStudent = user;
+    await loadAssignments(container, user);
+  };
+
+  let assignmentLookup = new Map();
+  let currentStudent = null;
+
+  function courseIdForAssignment(assignment, visibleCourses) {
+    if (assignment.courseId) return assignment.courseId;
+    const match = visibleCourses.find(course => course.name === assignment.course);
+    return match ? match.id : null;
+  }
+
+  async function loadAssignments(container, user) {
+    const [coursesResult, assignmentsResult, enrollment, submissionsResult] = await Promise.all([
       getDBResult(DB_KEYS.COURSES),
       getDBResult(DB_KEYS.ASSIGNMENTS),
-      getMyEnrolledCourseIds(user.id)
+      getMyEnrolledCourseIds(user.id),
+      getDBResult(DB_KEYS.SUBMISSIONS)
     ]);
-    if (!coursesResult.success || !assignmentsResult.success || !enrollment.success) {
-      container.textContent = `Could not load assignments: ${coursesResult.message || assignmentsResult.message || enrollment.message}`;
+    if (!coursesResult.success || !assignmentsResult.success || !enrollment.success || !submissionsResult.success) {
+      container.textContent = `Could not load assignments: ${coursesResult.message || assignmentsResult.message || enrollment.message || submissionsResult.message}`;
       return;
     }
 
@@ -195,26 +210,112 @@
       )
     );
 
+    // This student's submissions only (the read policy also limits this
+    // server-side; the name check covers rows without student_id yet).
+    const mySubmissions = submissionsResult.data.filter(s =>
+      s.studentId === user.id || (!s.studentId && s.student === user.name)
+    );
+    const subByAssignment = new Map();
+    mySubmissions.forEach(s => {
+      const key = s.assignmentId ? String(s.assignmentId) : `${s.course}|${s.assignment}`;
+      subByAssignment.set(key, s);
+    });
+    const subFor = a => subByAssignment.get(a.id ? String(a.id) : `${a.course}|${a.title}`) || null;
+
     if (!assignments.length) {
       container.innerHTML = '<p style="color:var(--ink-soft);font-size:13.5px;">No assignments have been posted for your courses yet.</p>';
       return;
     }
 
-    const assignmentCards = await Promise.all(assignments.map(async assignment => {
+    assignmentLookup = new Map();
+    const assignmentCards = assignments.map(assignment => {
       const course = assignment.courseId ? courseById.get(assignment.courseId) : null;
+      assignmentLookup.set(String(assignment.id), { assignment, courseId: courseIdForAssignment(assignment, visibleCourses) });
       let attachment = '';
       if (assignment.attachmentPath) {
         attachment = `<button class="doc-view-btn" data-p="${escapeHtml(assignment.attachmentPath)}" data-n="${escapeHtml(assignment.attachmentName || 'assignment file')}" onclick="viewTeacherContentFile(this)">View ${escapeHtml(assignment.attachmentName || 'assignment file')}</button>`;
+      }
+      const sub = subFor(assignment);
+      const aid = escapeHtml(assignment.id);
+      let work = '';
+      if (sub && sub.status === 'graded') {
+        work = `<div class="submission-status good" style="margin-top:12px;">
+          <strong>Graded: ${escapeHtml(sub.grade != null ? sub.grade + '%' : 'done')}</strong>
+          ${sub.feedback ? `<div style="font-size:13px;color:var(--ink-soft);margin-top:4px;">${escapeHtml(sub.feedback)}</div>` : ''}
+          ${sub.attachmentPath ? `<div style="margin-top:6px;"><button class="doc-view-btn" data-p="${escapeHtml(sub.attachmentPath)}" data-n="${escapeHtml(sub.attachmentName || 'your file')}" onclick="viewTeacherContentFile(this)">View ${escapeHtml(sub.attachmentName || 'your file')}</button></div>` : ''}
+        </div>`;
+      } else {
+        const pendingNote = sub && sub.status === 'pending'
+          ? '<p class="schedule-note" style="margin:8px 0 0;">You already submitted this - sending again updates your work.</p>' : '';
+        const ownFile = sub && sub.attachmentPath
+          ? `<div style="margin-top:6px;"><button class="doc-view-btn" data-p="${escapeHtml(sub.attachmentPath)}" data-n="${escapeHtml(sub.attachmentName || 'your file')}" onclick="viewTeacherContentFile(this)">View ${escapeHtml(sub.attachmentName || 'your file')}</button></div>` : '';
+        work = `<div class="submission-box" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px;">
+          ${pendingNote}
+          <label for="ans_${aid}" style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;">Your answer</label>
+          <textarea id="ans_${aid}" rows="3" maxlength="4000" placeholder="Type your answer here (optional if you attach a file)" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;box-sizing:border-box;"></textarea>
+          <label for="file_${aid}" style="display:block;font-size:13px;font-weight:600;margin:10px 0 6px;">Attach a file (optional)</label>
+          <input id="file_${aid}" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.mp3,.m4a,.wav,.zip">
+          <small style="color:var(--ink-soft);">Images, PDF, documents, audio, video or zip - 50 MB at most.</small>
+          ${ownFile}
+          <div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="btn btn-gold btn-sm" onclick="submitWork('${aid}', this)">${sub ? 'Update submission' : 'Submit work'}</button>
+            <span id="stat_${aid}" role="status" style="font-size:13px;"></span>
+          </div>
+        </div>`;
       }
       return `<div class="card" style="margin-bottom:14px;">
         <h2 style="margin-top:0;">${escapeHtml(assignment.title)}</h2>
         <p style="color:var(--ink-soft);margin:0 0 10px;">${escapeHtml(course ? course.name : assignment.course)}${assignment.dueDate ? ` · Due ${escapeHtml(assignment.dueDate)}` : ''}</p>
         ${assignment.instructions ? `<p>${escapeHtml(assignment.instructions)}</p>` : ''}
         ${attachment ? `<div style="margin-top:12px;">${attachment}</div>` : ''}
+        ${work}
       </div>`;
-    }));
+    });
     container.innerHTML = assignmentCards.join('');
-  };
+  }
+
+  async function submitWork(assignmentId, btn) {
+    const entry = assignmentLookup.get(String(assignmentId));
+    const statusEl = document.getElementById('stat_' + assignmentId);
+    if (!entry) { if (statusEl) statusEl.textContent = 'Assignment not found - refresh and try again.'; return; }
+    const answerEl = document.getElementById('ans_' + assignmentId);
+    const fileEl = document.getElementById('file_' + assignmentId);
+    const answer = answerEl ? answerEl.value.trim() : '';
+    const file = fileEl && fileEl.files ? fileEl.files[0] : null;
+    const say = (msg, isErr) => { if (statusEl) { statusEl.textContent = msg; statusEl.style.color = isErr ? '#b3261e' : '#176b3a'; } };
+    if (!answer && !file) { say('Write an answer or attach a file first.', true); return; }
+    btn.disabled = true;
+    const oldLabel = btn.textContent;
+    btn.textContent = 'Submitting…';
+    let attachmentPath = null;
+    let attachmentName = null;
+    if (file) {
+      if (!entry.courseId) {
+        say('This assignment is not linked to one of your courses, so files cannot be attached. Send your answer as text instead.', true);
+        btn.disabled = false; btn.textContent = oldLabel; return;
+      }
+      const upload = await uploadTeacherContentFile(entry.courseId, 'submissions', file);
+      if (!upload.success) {
+        say(upload.message, true);
+        btn.disabled = false; btn.textContent = oldLabel; return;
+      }
+      attachmentPath = upload.path;
+      attachmentName = file.name;
+    }
+    const res = await submitAssignmentWork({
+      assignmentId: entry.assignment.id,
+      answer,
+      attachmentPath,
+      attachmentName
+    });
+    if (!res.success) {
+      if (attachmentPath) await removeTeacherContentFile(attachmentPath);
+      say(res.message || 'The submission could not be saved. Please try again.', true);
+      btn.disabled = false; btn.textContent = oldLabel; return;
+    }
+    say('Submitted - your teacher will review it.', false);
+    await loadAssignments(document.getElementById('assignmentsContainer'), currentStudent);
+  }
 
   function viewTeacherContentFile(btn) {
     const path = btn.dataset.p;
