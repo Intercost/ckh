@@ -8,6 +8,19 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    /* Assignment card states: colour + left border + text pill (never colour alone). */
+    .card.asg-card{border-left:4px solid var(--gold-500,#c9a13a);background:#fffdf6}
+    .card.asg-card.pending{border-left-color:#2563eb;background:#f2f7ff}
+    .card.asg-card.graded{border-left-color:#16a34a;background:#f1faf3}
+    .card.asg-card.overdue{border-left-color:#dc2626}
+    .asg-pill{display:inline-block;font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;vertical-align:middle;margin-left:8px;letter-spacing:.02em}
+    .asg-pill.todo{background:#f0e6cc;color:#7a5a17}
+    .asg-pill.overdue{background:#fee2e2;color:#b91c1c}
+    .asg-pill.pending{background:#dbeafe;color:#1d4ed8}
+    .asg-pill.graded{background:#dcfce7;color:#15803d}
+    .asg-new{display:inline-block;background:#b3261e;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;vertical-align:middle}
+  </style>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
@@ -179,21 +192,36 @@
     return match ? match.id : null;
   }
 
-  // Assignments the student has actually opened (attachment view, note field
-  // or file picker). Drives the "NEW" badge together with the 3-day window.
-  function openedAssignmentsKey() {
-    return 'ckh_opened_assignments_' + (currentStudent ? currentStudent.id : 'anon');
+  // "Seen" assignments drive the NEW badge. Persisted per student in the
+  // assignment_views table (migration_47); localStorage is only an instant
+  // cache so the badge is right before the DB read finishes and offline.
+  // Submitted/graded assignments count as seen too.
+  let seenAssignments = new Set();
+  function seenCacheKey() {
+    return 'ckh_seen_assignments_' + (currentStudent ? currentStudent.id : 'anon');
   }
-  function getOpenedAssignments() {
-    try { return new Set(JSON.parse(localStorage.getItem(openedAssignmentsKey()) || '[]')); }
-    catch (_) { return new Set(); }
+  function getSeenCache() {
+    try { return JSON.parse(localStorage.getItem(seenCacheKey()) || '[]'); }
+    catch (_) { return []; }
   }
-  function markAssignmentOpened(id) {
+  function addSeenCache(id) {
+    const list = getSeenCache();
+    const key = String(id);
+    if (list.includes(key)) return;
+    list.push(key);
+    try { localStorage.setItem(seenCacheKey(), JSON.stringify(list.slice(-1000))); } catch (_) {}
+  }
+  function markAssignmentSeen(id) {
     if (!id) return;
-    const opened = getOpenedAssignments();
-    opened.add(String(id));
-    try { localStorage.setItem(openedAssignmentsKey(), JSON.stringify([...opened].slice(-500))); } catch (_) {}
+    const key = String(id);
+    if (seenAssignments.has(key)) return;
+    seenAssignments.add(key);
+    addSeenCache(key);
+    document.querySelectorAll(`.asg-new[data-aid="${key}"]`).forEach(el => el.remove());
+    if (currentStudent) markAssignmentSeenRemote(currentStudent.id, key);
   }
+  // Backwards-compatible name used by the View/Download/focus handlers.
+  function markAssignmentOpened(id) { markAssignmentSeen(id); }
   function fmtDate(value) {
     const d = new Date(value || 0);
     return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -210,7 +238,7 @@
     if (!items.length) return '';
     return `<div style="margin:8px 0;display:flex;flex-direction:column;gap:6px;">` + items.map((item, i) => {
       const sizeMb = (item.size / (1024 * 1024)).toFixed(1);
-      const status = item.status === 'uploading' ? ' - uploading…'
+      const status = item.status === 'uploading' ? ' - uploading...'
         : item.status === 'error' ? ' - failed'
         : item.status === 'done' ? ' - done' : '';
       return `<div style="display:flex;align-items:center;gap:8px;font-size:13px;background:var(--paper,#fff);border:1px solid var(--line);border-radius:8px;padding:6px 10px;">
@@ -251,12 +279,13 @@
   }
 
   async function loadAssignments(container, user) {
-    const [coursesResult, assignmentsResult, enrollment, submissionsResult, filesResult] = await Promise.all([
+    const [coursesResult, assignmentsResult, enrollment, submissionsResult, filesResult, seenIds] = await Promise.all([
       getDBResult(DB_KEYS.COURSES),
       getDBResult(DB_KEYS.ASSIGNMENTS),
       getMyEnrolledCourseIds(user.id),
       getDBResult(DB_KEYS.SUBMISSIONS),
-      getDBResult(DB_KEYS.SUBMISSION_FILES).catch(() => ({ success: false, data: [] }))
+      getDBResult(DB_KEYS.SUBMISSION_FILES).catch(() => ({ success: false, data: [] })),
+      getAssignmentSeenIds(user.id).catch(() => [])
     ]);
     if (!coursesResult.success || !assignmentsResult.success || !enrollment.success || !submissionsResult.success) {
       container.textContent = `Could not load assignments: ${coursesResult.message || assignmentsResult.message || enrollment.message || submissionsResult.message}`;
@@ -311,6 +340,11 @@
       s.files = list;
     });
 
+    // Seen set = DB rows (assignment_views) + localStorage cache + anything
+    // already submitted/graded (those count as seen without a row).
+    seenAssignments = new Set([...(seenIds || []), ...getSeenCache()]);
+    mySubmissions.forEach(s => { if (s.assignmentId) seenAssignments.add(String(s.assignmentId)); });
+
     if (!assignments.length) {
       container.innerHTML = '<p style="color:var(--ink-soft);font-size:13.5px;">No assignments have been posted for your courses yet.</p>';
       return;
@@ -318,8 +352,6 @@
 
     // Not-yet-submitted first, then submitted/graded; newest posted first
     // inside each group.
-    const openedSet = getOpenedAssignments();
-    const threeDaysAgo = Date.now() - 3 * 86400000;
     const sorted = [...assignments].sort((x, y) => {
       const sx = subFor(x) ? 1 : 0;
       const sy = subFor(y) ? 1 : 0;
@@ -327,11 +359,36 @@
       return new Date(y.createdAt || 0) - new Date(x.createdAt || 0);
     });
 
+    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
     assignmentLookup = new Map();
     const assignmentCards = sorted.map(assignment => {
       const course = assignment.courseId ? courseById.get(assignment.courseId) : null;
       assignmentLookup.set(String(assignment.id), { assignment, courseId: courseIdForAssignment(assignment, visibleCourses) });
       const aid = escapeHtml(assignment.id);
+      const sub = subFor(assignment);
+
+      // Card state: todo / overdue / pending / graded - colour + border +
+      // a text pill, so the state never relies on colour alone.
+      let stateCls = 'todo';
+      let pillHtml = '<span class="asg-pill todo">To do</span>';
+      if (sub && sub.status === 'graded') {
+        stateCls = 'graded';
+        pillHtml = `<span class="asg-pill graded">Graded: ${escapeHtml(sub.grade != null ? sub.grade + '%' : 'done')}</span>`;
+      } else if (sub) {
+        stateCls = 'pending';
+        const fileCount = (sub.files || []).length;
+        const subMeta = [sub.submittedAt ? `Submitted ${escapeHtml(fmtDate(sub.submittedAt) || sub.submittedAt)}` : '',
+          fileCount ? `${fileCount} file${fileCount === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+        pillHtml = `<span class="asg-pill pending">Submitted - awaiting grading</span>${subMeta ? `<span style="font-size:12px;color:var(--ink-soft);margin-left:8px;">${subMeta}</span>` : ''}`;
+      } else if (assignment.dueDate && new Date(assignment.dueDate) < todayStart) {
+        stateCls = 'overdue';
+        pillHtml = '<span class="asg-pill overdue">Overdue</span>';
+      }
+      // NEW only while this student has not opened the assignment; a
+      // submission (pending or graded) counts as seen.
+      const isNew = !sub && !seenAssignments.has(String(assignment.id));
+      const newBadge = isNew ? `<span class="asg-new" data-aid="${aid}">NEW</span>` : '';
+
       let attachment = '';
       if (assignment.attachmentPath) {
         attachment = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -339,10 +396,7 @@
           <button class="doc-view-btn" data-p="${escapeHtml(assignment.attachmentPath)}" data-n="${escapeHtml(assignment.attachmentName || 'assignment file')}" onclick="downloadAssignmentFile(this)">Download</button>
         </div>`;
       }
-      const sub = subFor(assignment);
       const postedAt = new Date(assignment.createdAt || 0).getTime();
-      const isNew = postedAt && (Date.now() - postedAt < threeDaysAgo || !openedSet.has(String(assignment.id)));
-      const newBadge = isNew ? ' <span style="display:inline-block;background:#b3261e;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;vertical-align:middle;">NEW</span>' : '';
       const dates = `<p style="color:var(--ink-soft);margin:0 0 10px;">${escapeHtml(course ? course.name : assignment.course)}${postedAt ? ` · Posted ${escapeHtml(fmtDate(assignment.createdAt))}` : ''}${assignment.dueDate ? ` · Due ${escapeHtml(fmtDate(assignment.dueDate) || assignment.dueDate)}` : ''}</p>`;
 
       const fileLinks = files => (files && files.length)
@@ -380,8 +434,8 @@
           </div>
         </div>`;
       }
-      return `<div class="card" style="margin-bottom:14px;">
-        <h2 style="margin-top:0;">${escapeHtml(assignment.title)}${newBadge}</h2>
+      return `<div class="card asg-card ${stateCls}" data-aid="${aid}" style="margin-bottom:14px;">
+        <h2 style="margin-top:0;">${escapeHtml(assignment.title)}${newBadge}${pillHtml}</h2>
         ${dates}
         ${assignment.instructions ? `<p>${escapeHtml(assignment.instructions)}</p>` : ''}
         ${attachment ? `<div style="margin-top:12px;">${attachment}</div>` : ''}
@@ -390,6 +444,43 @@
     });
     container.innerHTML = assignmentCards.join('');
     sorted.forEach(a => renderFileChips(String(a.id)));
+    warmDownloadUrls(container);
+    armSeenObserver(container);
+  }
+
+  // Kick off Content-Disposition URL signing for every file button on the
+  // page so taps never wait on a signature request.
+  function warmDownloadUrls(root) {
+    root.querySelectorAll('.doc-view-btn[onclick*="downloadAssignmentFile"]').forEach(btn => {
+      prefetchTeacherContentDownload(btn.dataset.p, btn.dataset.n || 'file');
+    });
+  }
+
+  // Mark an assignment as seen after its card has been on screen ~2s.
+  function armSeenObserver(root) {
+    if (!('IntersectionObserver' in window)) return;
+    const cards = [...root.querySelectorAll('.asg-card[data-aid]')]
+      .filter(el => !seenAssignments.has(el.dataset.aid));
+    if (!cards.length) return;
+    const timers = new Map();
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        const id = en.target.dataset.aid;
+        if (en.isIntersecting) {
+          if (!timers.has(id)) {
+            timers.set(id, setTimeout(() => {
+              timers.delete(id);
+              markAssignmentSeen(id);
+              io.unobserve(en.target);
+            }, 2000));
+          }
+        } else if (timers.has(id)) {
+          clearTimeout(timers.get(id));
+          timers.delete(id);
+        }
+      });
+    }, { threshold: 0.4 });
+    cards.forEach(el => io.observe(el));
   }
 
   async function submitWork(assignmentId, btn) {
@@ -408,7 +499,7 @@
     }
     btn.disabled = true;
     const oldLabel = btn.textContent;
-    btn.textContent = 'Submitting…';
+    btn.textContent = 'Submitting...';
 
     // Upload each chosen file into the submissions folder, one at a time so
     // the per-file status on the chips stays accurate.
@@ -454,14 +545,22 @@
     await loadAssignments(document.getElementById('assignmentsContainer'), currentStudent);
   }
 
-  function viewTeacherContentFile(btn) {
+  async function viewTeacherContentFile(btn) {
     markAssignmentOpened(btn.dataset.aid);
-    openDocumentViewer(teacherContentFileViewer(btn.dataset.p, btn.dataset.n || 'file'));
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Opening...';
+    try {
+      await openDocumentViewer(teacherContentFileViewer(btn.dataset.p, btn.dataset.n || 'file'));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
   }
 
   function downloadAssignmentFile(btn) {
     markAssignmentOpened(btn.dataset.aid);
-    downloadTeacherContentFile(btn.dataset.p, btn.dataset.n || 'file');
+    clickTeacherContentDownload(btn.dataset.p, btn.dataset.n || 'file', btn);
   }
 
   function escapeHtml(value) {

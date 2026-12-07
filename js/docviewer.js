@@ -83,7 +83,12 @@
       '.ckh-dv-media audio{padding:14px;background:#111}',
       '.ckh-dv-imgwrap{display:flex;justify-content:center;overflow:auto;max-height:70vh;background:repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0 0/16px 16px;border-radius:10px}',
       '.ckh-dv-imgwrap img{display:block;transition:width .15s ease}',
-      '.ckh-dv-status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ink-soft,#4a5674);font-size:14px;background:rgba(255,255,255,.7)}',
+      '.ckh-dv-status{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--ink-soft,#4a5674);font-size:14px;background:rgba(255,255,255,.7);text-align:center;padding:16px}',
+      '.ckh-dv-progress{width:min(320px,80%);height:5px;background:rgba(10,39,79,.12);border-radius:3px;overflow:hidden}',
+      '.ckh-dv-progress>i{display:block;height:100%;width:0;background:var(--gold-500,#c9a13a);border-radius:3px;transition:width .2s ease}',
+      '.ckh-dv-dlmsg{display:none;margin:0 0 10px;padding:8px 12px;border:1px solid #f0c9c4;background:#fdf1ef;color:#8f2d22;border-radius:8px;font-size:13px;align-items:center;gap:8px;flex-wrap:wrap}',
+      '.ckh-dv-dlmsg.show{display:flex}',
+      '.ckh-dv-dlmsg .ckh-dv-btn{padding:4px 10px;min-height:30px;font-size:12px}',
       '.ckh-dv-download[disabled]{opacity:.65;cursor:default}',
       '.ckh-dv-spin{display:inline-block;width:11px;height:11px;margin-right:6px;border:2px solid rgba(10,39,79,.25);border-top-color:#0a274f;border-radius:50%;animation:ckh-dv-rot .7s linear infinite;vertical-align:-1px}',
       '@keyframes ckh-dv-rot{to{transform:rotate(360deg)}}',
@@ -109,6 +114,7 @@
         <h2 class="ckh-dv-title"></h2>
         <div class="ckh-dv-actions"><button type="button" class="ckh-dv-btn ckh-dv-download">Download</button></div>
       </div>
+      <div class="ckh-dv-dlmsg" role="alert"></div>
       <div class="ckh-dv-zoom" style="display:none;">
         <button type="button" class="ckh-dv-btn ckh-dv-zoomout" aria-label="Zoom out">&minus;</button>
         <span class="ckh-dv-zoomval"></span>
@@ -137,11 +143,36 @@
   }
 
   function body() { return modal.querySelector('.ckh-dv-body'); }
-  function setStatus(html) {
-    const b = body();
-    b.innerHTML = `<div class="ckh-dv-status">${html}</div>`;
+  // One persistent status overlay per open: renderers reuse it so the
+  // spinner can show real progress and is hidden the moment content is up.
+  function statusBox() {
+    let el = body().querySelector('.ckh-dv-status');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'ckh-dv-status';
+      body().appendChild(el);
+    }
+    el.style.display = '';
+    return el;
+  }
+  function hideStatus() {
+    const el = body().querySelector('.ckh-dv-status');
+    if (el) el.style.display = 'none';
+  }
+  function setOpeningStatus(text) {
+    statusBox().innerHTML = `<span class="ckh-dv-spin" aria-hidden="true"></span><span>${text || 'Opening document...'}</span>`;
   }
   function clearBody() { body().innerHTML = ''; }
+  function dlMsg() { return modal ? modal.querySelector('.ckh-dv-dlmsg') : null; }
+  function clearDlMsg() { const el = dlMsg(); if (el) { el.className = 'ckh-dv-dlmsg'; el.innerHTML = ''; } }
+  function showDownloadError(message) {
+    const el = dlMsg();
+    if (!el) return;
+    el.innerHTML = `<span>${escapeHtml(message || 'The download failed.')}</span><button type="button" class="ckh-dv-btn" id="ckhDvDlRetry">Retry</button>`;
+    el.className = 'ckh-dv-dlmsg show';
+    const retry = el.querySelector('#ckhDvDlRetry');
+    if (retry) retry.addEventListener('click', () => { clearDlMsg(); if (current) download(current.opts || current); });
+  }
 
   async function resolveUrl(opts) {
     if (typeof opts.getUrl === 'function') return await opts.getUrl();
@@ -151,14 +182,20 @@
   // ---------- renderers ----------
   async function renderPdf(url, opts) {
     const pdfjs = await loadPdfJs();
+    // Reuse the opening spinner: "Loading..." while pdf.js fetches the
+    // document, then "Rendering page X of N" with a progress bar.
+    const status = statusBox();
+    status.innerHTML = `<span class="ckh-dv-spin" aria-hidden="true"></span><span id="ckhDvPdfMsg">Loading...</span><div class="ckh-dv-progress"><i id="ckhDvPdfBar"></i></div>`;
     const doc = await pdfjs.getDocument({ url }).promise;
     const wrap = document.createElement('div');
     wrap.className = 'ckh-dv-pages';
-    const status = document.createElement('div');
-    status.className = 'ckh-dv-status';
-    status.textContent = 'Rendering pages…';
-    body().appendChild(status);
     body().appendChild(wrap);
+    const pdfMsg = () => status.querySelector('#ckhDvPdfMsg');
+    const pdfBar = () => status.querySelector('#ckhDvPdfBar');
+    const setPdfProgress = (text, pct) => {
+      const m = pdfMsg(); if (m) m.textContent = text;
+      const b = pdfBar(); if (b) b.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    };
 
     let zoom = 1;
     const baseWidth = Math.min(modal.querySelector('.ckh-modal-box').clientWidth - 28, 860);
@@ -170,9 +207,9 @@
     async function renderAll() {
       wrap.innerHTML = '';
       status.style.display = '';
-      status.textContent = 'Rendering pages…';
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       for (let i = 1; i <= doc.numPages; i++) {
+        setPdfProgress(`Rendering page ${i} of ${doc.numPages}`, (i - 1) / doc.numPages * 100);
         const page = await doc.getPage(i);
         const vp0 = page.getViewport({ scale: 1 });
         const scale = (baseWidth * zoom) / vp0.width;
@@ -188,6 +225,7 @@
         canvas.style.height = 'auto';
         holder.appendChild(canvas);
         wrap.appendChild(holder);
+        setPdfProgress(`Rendering page ${i} of ${doc.numPages}`, i / doc.numPages * 100);
       }
       status.style.display = 'none';
       updateCounter();
@@ -245,7 +283,7 @@
     zoomVal.textContent = pct + '%';
     function apply() { img.style.width = (baseImgWidth * pct / 100) + 'px'; img.style.maxWidth = 'none'; zoomVal.textContent = pct + '%'; }
     const baseImgWidth = Math.min(modal.querySelector('.ckh-modal-box').clientWidth - 28, 900);
-    img.onload = () => { img.style.maxWidth = '100%'; img.style.width = 'auto'; };
+    img.onload = () => { img.style.maxWidth = '100%'; img.style.width = 'auto'; hideStatus(); };
     modal.querySelector('.ckh-dv-zoomin').onclick = () => { pct = Math.min(pct + 25, 400); apply(); };
     modal.querySelector('.ckh-dv-zoomout').onclick = () => { pct = Math.max(pct - 25, 25); apply(); };
     modal.querySelector('[data-fit]').onclick = () => { pct = 100; apply(); };
@@ -261,6 +299,7 @@
     el.preload = 'metadata';
     el.src = url;
     el.onerror = () => showLoadError(opts, 'The media file could not be loaded.');
+    el.addEventListener('loadedmetadata', hideStatus, { once: true });
     if (kind === 'video') el.style.maxHeight = '68vh';
     wrap.appendChild(el);
     body().appendChild(wrap);
@@ -284,110 +323,153 @@
     note.innerHTML = `<strong>${escapeHtml(name)}</strong>${size ? `<br><span style="font-size:12.5px">${escapeHtml(size)}</span>` : ''}<br><br>` +
       `This file type${ext ? ` (.${escapeHtml(ext)})` : ''} can't be previewed inside the portal.<br>Use the <strong>Download</strong> button to open it on your device.`;
     body().appendChild(note);
+    hideStatus();
     return () => {};
   }
 
   function escapeHtml(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
-  function markDownloaded(btn, setBtn) {
-    setBtn('Downloaded ✓', false);
-    setTimeout(() => { if (btn && btn.textContent === 'Downloaded ✓') setBtn('Download', false); }, 2000);
+  const DL_URL_FRESH_MS = 45 * 60 * 1000;
+
+  function anchorDownloadClick(url, name) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name || 'document';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   }
 
-  async function download(opts) {
-    const btn = modal ? modal.querySelector('.ckh-dv-download') : null;
-    const setBtn = (label, busy) => {
-      if (!btn) return;
-      btn.disabled = !!busy;
-      btn.innerHTML = busy ? `<span class="ckh-dv-spin" aria-hidden="true"></span>${label}` : label;
-    };
-    setBtn('Downloading…', true);
+  // Pre-generate the Content-Disposition signed URL when the viewer opens so
+  // the Download click can fire synchronously inside the user gesture.
+  function prepareViewerDownload(opts) {
+    const o = (opts && opts.opts) || opts || {};
+    if (!current) return;
+    current.dlUrl = null;
+    current.dlAt = 0;
+    current.dlPromise = null;
+    if (typeof o.getDownloadUrl !== 'function') { setDownloadBtn('Download', false); return; }
+    setDownloadBtn('Preparing...', true);
+    current.dlPromise = Promise.resolve()
+      .then(() => o.getDownloadUrl())
+      .then(u => {
+        if (u) { current.dlUrl = u; current.dlAt = Date.now(); }
+      })
+      .catch(() => {})
+      .finally(() => {
+        // Ready (or failed - the click will retry / fall back to blob).
+        if (current && current.opts === o) setDownloadBtn('Download', false);
+      });
+  }
 
-    // 1) Preferred path: a signed URL created with the `download` option
-    //    (response-content-disposition: attachment). A plain anchor click
-    //    then makes the browser SAVE the file with the right name - no
-    //    blob, no popup, works in Android WebViews. A cheap HEAD request
-    //    first confirms the link is alive so a bad signature cannot
-    //    navigate the tab to an error page.
+  function setDownloadBtn(label, busy) {
+    const btn = modal ? modal.querySelector('.ckh-dv-download') : null;
+    if (!btn) return;
+    btn.disabled = !!busy;
+    btn.innerHTML = busy ? `<span class="ckh-dv-spin" aria-hidden="true"></span>${label}` : label;
+  }
+
+  async function download(rawOpts) {
+    // Accept either the stored viewer options (current.opts) or a plain
+    // options object - current itself only carries {name, opts, destroy}.
+    const opts = (rawOpts && rawOpts.opts) || rawOpts || {};
+    const name = opts.name || (current && current.name) || 'document';
+    clearDlMsg();
+
+    // 1) Fast path: a fresh pre-generated Content-Disposition URL -> plain
+    //    anchor click, fully synchronous inside the tap. No await, so no
+    //    popup/gesture blocking in Chrome or in-app WebViews.
+    if (current && current.dlUrl && Date.now() - (current.dlAt || 0) < DL_URL_FRESH_MS) {
+      anchorDownloadClick(current.dlUrl, name);
+      setDownloadBtn('Downloaded', false);
+      setTimeout(() => setDownloadBtn('Download', false), 2000);
+      return;
+    }
+
+    // 2) No fresh URL: generate one now (button shows Preparing...), then
+    //    click. If generation fails, fall through to the blob path.
+    setDownloadBtn('Preparing...', true);
     if (typeof opts.getDownloadUrl === 'function') {
       try {
         const url = await opts.getDownloadUrl();
         if (url) {
-          const head = await fetch(url, { method: 'HEAD' }).catch(() => null);
-          if (head && head.ok) {
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = opts.name || 'document';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            markDownloaded(btn, setBtn);
-            return;
-          }
+          if (current) { current.dlUrl = url; current.dlAt = Date.now(); }
+          anchorDownloadClick(url, name);
+          setDownloadBtn('Downloaded', false);
+          setTimeout(() => setDownloadBtn('Download', false), 2000);
+          return;
         }
-      } catch (e) { /* fall through to the blob path */ }
+      } catch (e) { /* fall through to blob */ }
     }
 
-    // 2) Blob fallback: fetch the file and hand the browser an object URL.
-    //    Progress is shown when Content-Length is known.
-    let httpError = false;
+    // 3) Blob fallback: fetch the preview URL and hand the browser an
+    //    object URL with progress when Content-Length is known.
+    setDownloadBtn('Downloading...', true);
+    let fetched = null;
     try {
-      const url = await resolveUrl(opts);
-      if (!url) throw new Error('no url');
-      const res = await fetch(url);
-      if (!res.ok) { httpError = true; throw new Error('HTTP ' + res.status); }
-      const total = parseInt(res.headers.get('content-length') || '0', 10) || 0;
-      let blob;
-      if (total > 0 && res.body && typeof res.body.getReader === 'function') {
-        const reader = res.body.getReader();
-        const chunks = [];
-        let received = 0;
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          received += value.length;
-          const pct = Math.min(99, Math.round((received / total) * 100));
-          setBtn(`Downloading ${pct}%`, true);
-        }
-        blob = new Blob(chunks, { type: res.headers.get('content-type') || opts.type || '' });
-      } else {
-        blob = await res.blob();
-      }
-      const obj = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = obj;
-      a.download = opts.name || 'document';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(obj), 10000);
-      markDownloaded(btn, setBtn);
+      const view = await resolveUrl(opts);
+      if (!view) throw new Error('no url');
+      const res = await fetch(view);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      fetched = res;
     } catch (e) {
-      // Last resort: open the signed URL in a new tab. fetch can fail on
-      // CORS while a plain navigation still works; an HTTP error means the
-      // link itself is bad, so say so either way.
-      try {
-        const url = await resolveUrl(opts);
-        if (url) {
-          const a = document.createElement('a');
-          a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = opts.name || 'document';
-          document.body.appendChild(a); a.click(); a.remove();
-          setBtn(httpError ? 'Download failed - tap to retry' : 'Download', false);
-        } else {
-          alert('The file could not be loaded. Please close this window and try again.');
-          setBtn('Download failed - tap to retry', false);
-        }
-      } catch (e2) {
-        alert('The file could not be downloaded. Please try again.');
-        setBtn('Download failed - tap to retry', false);
-      }
+      fetched = null;
     }
+    if (fetched) {
+      try {
+        const res = fetched;
+        const total = parseInt(res.headers.get('content-length') || '0', 10) || 0;
+        let blob;
+        if (total > 0 && res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          const chunks = [];
+          let received = 0;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.length;
+            const pct = Math.min(99, Math.round((received / total) * 100));
+            setDownloadBtn(`Downloading ${pct}%`, true);
+          }
+          blob = new Blob(chunks, { type: res.headers.get('content-type') || opts.type || '' });
+        } else {
+          blob = await res.blob();
+        }
+        const obj = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = obj;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(obj), 10000);
+        setDownloadBtn('Downloaded', false);
+        setTimeout(() => setDownloadBtn('Download', false), 2000);
+        return;
+      } catch (e) { /* fall through to last resort */ }
+    }
+
+    // 4) Last resort: open the signed URL in a new tab. fetch can fail on
+    //    CORS while a plain navigation still works; the click may be
+    //    popup-blocked after the awaits, so show an inline retry either way.
+    try {
+      const view = await resolveUrl(opts);
+      if (view) {
+        const a = document.createElement('a');
+        a.href = view; a.target = '_blank'; a.rel = 'noopener'; a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+      }
+    } catch (e) { /* ignore - inline error below */ }
+    showDownloadError('The download could not be completed. Check your connection and try again.');
+    setDownloadBtn('Download', false);
   }
 
   function close() {
     if (!modal || modal.style.display === 'none') return;
     clearWatchdog();
+    clearDlMsg();
+    setDownloadBtn('Download', false);
     if (current && current.destroy) { try { current.destroy(); } catch (e) {} }
     if (current && current.api) { try { current.api.exitTheatre(); } catch (e) {} }
     modal.style.display = 'none';
@@ -408,16 +490,19 @@
   }
 
   // If nothing but the loading spinner is left after a generous timeout,
-  // show the error state instead of an endless "Loading document…".
+  // show the error state instead of an endless "Opening document...".
   function armWatchdog(opts) {
     clearWatchdog();
     watchdogTimer = setTimeout(() => {
       watchdogTimer = null;
       if (!modal || modal.style.display === 'none') return;
       const b = body();
-      // Real content only - the .ckh-dv-pages/.ckh-dv-imgwrap/.ckh-dv-media
-      // wrappers are appended before their content finishes loading.
-      const hasContent = b.querySelector('.ckh-dv-page, canvas, img, video, audio, .ckh-dv-note');
+      // Real content only: rendered PDF pages, the "other" note, or media
+      // that has actually loaded (a bare <img>/<video> still fetching does
+      // NOT count - its spinner must not hang forever).
+      const mediaReady = [...b.querySelectorAll('img, video, audio')]
+        .some(el => el.tagName === 'IMG' ? (el.complete && el.naturalWidth > 0) : el.readyState > 0);
+      const hasContent = !!b.querySelector('.ckh-dv-page, canvas, .ckh-dv-note') || mediaReady;
       const stillLoading = [...b.querySelectorAll('.ckh-dv-status')]
         .some(el => el.style.display !== 'none');
       if (!hasContent && (stillLoading || !b.firstElementChild)) {
@@ -435,7 +520,9 @@
     m.querySelector('.ckh-dv-title').textContent = opts.title || name;
     m.querySelector('.ckh-dv-zoom').style.display = 'none';
     clearBody();
-    setStatus('Loading document…');
+    clearDlMsg();
+    setDownloadBtn('Download', false);
+    setOpeningStatus('Opening document...');
     m.style.display = 'flex';
 
     const kind = opts.kind || kindOf(name, opts.type);
@@ -445,8 +532,9 @@
       showLoadError(opts, 'The file could not be loaded.');
       return;
     }
-    // The loading overlay must never sit on top of rendered content.
-    clearBody();
+    // The opening spinner stays up while the renderer takes over - each
+    // renderer hides it the moment its first content is visible, so it can
+    // never overlap rendered content.
     // Arm the watchdog BEFORE rendering: a hung pdfjs.getDocument() or a
     // media element that never fires load/error must still end in the
     // error state rather than an endless spinner.
@@ -464,6 +552,9 @@
     current = current || { name, destroy: () => {} };
     current.name = name;
     current.opts = opts;
+    // Start signing the download URL in the background so the Download
+    // button is ready ("Preparing..." -> "Download") by the time it is tapped.
+    prepareViewerDownload(opts);
 
     // Expand/Theatre controls (same behaviour as the recording player).
     const box = m.firstElementChild;

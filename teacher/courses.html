@@ -266,10 +266,18 @@
     }
   }
 
-  function viewCourseMaterial(btn) {
+  async function viewCourseMaterial(btn) {
     const path = btn.dataset.p;
     const name = btn.dataset.n || 'file';
-    openDocumentViewer(teacherContentFileViewer(path, name));
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Opening...';
+    try {
+      await openDocumentViewer(teacherContentFileViewer(path, name));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
   }
 
   function escapeHtml(value) {

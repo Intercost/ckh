@@ -1443,29 +1443,111 @@ async function getTeacherContentFileUrl(path, expiresInSeconds = 3600, downloadN
 // Ready-made openDocumentViewer() options for a teacher-uploads file.
 // getDownloadUrl signs with response-content-disposition so the viewer's
 // Download button saves the file with the right name on any browser.
+// Download URLs are cached (keyed by path+name) so card buttons and the
+// viewer can click a pre-signed URL without awaiting first - browsers and
+// in-app WebViews drop downloads that only start after an await.
+const _teacherDlCache = new Map(); // 'path|name' -> { url, at }
+const TEACHER_DL_TTL_MS = 45 * 60 * 1000;
+
+async function prepareTeacherContentDownload(path, name) {
+  const key = String(path) + '|' + String(name || '');
+  const hit = _teacherDlCache.get(key);
+  if (hit && Date.now() - hit.at < TEACHER_DL_TTL_MS) return hit.url;
+  const r = await getTeacherContentFileUrl(path, 3600, name || 'file');
+  if (!r.success) return null;
+  _teacherDlCache.set(key, { url: r.url, at: Date.now() });
+  return r.url;
+}
+
+function teacherDlCacheEntry(path, name) {
+  const hit = _teacherDlCache.get(String(path) + '|' + String(name || ''));
+  return hit && Date.now() - hit.at < TEACHER_DL_TTL_MS ? hit : null;
+}
+
+function anchorDownloadClick(url, name) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name || 'file';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+// Download a teacher-uploads file. Uses the cached/pre-generated
+// Content-Disposition URL when ready (synchronous click inside the user
+// gesture); otherwise prepares it first, then clicks. Returns a promise
+// resolving to true when a download was triggered.
+async function clickTeacherContentDownload(path, name, btn) {
+  const label = btn ? btn.textContent : '';
+  const setBtn = (text, busy) => {
+    if (!btn) return;
+    btn.disabled = !!busy;
+    btn.textContent = text;
+  };
+  const cached = teacherDlCacheEntry(path, name);
+  if (cached) {
+    anchorDownloadClick(cached.url, name || 'file');
+    if (btn) {
+      setBtn('Downloaded', false);
+      setTimeout(() => { if (btn.textContent === 'Downloaded') setBtn(label || 'Download', false); }, 2000);
+    }
+    return true;
+  }
+  setBtn('Preparing...', true);
+  const url = await prepareTeacherContentDownload(path, name);
+  if (url) {
+    anchorDownloadClick(url, name || 'file');
+    setBtn('Downloaded', false);
+    setTimeout(() => { if (btn && btn.textContent === 'Downloaded') setBtn(label || 'Download', false); }, 2000);
+    return true;
+  }
+  setBtn('Download failed - tap to retry', false);
+  showPortalToast('The download link could not be prepared. Please try again.', 'error');
+  return false;
+}
+
+// Warm the download-URL cache for a file (call on render / hover so the
+// click itself never has to wait for a signature).
+function prefetchTeacherContentDownload(path, name) {
+  prepareTeacherContentDownload(path, name).catch(() => {});
+}
+
 function teacherContentFileViewer(path, name) {
   const optsFor = download => async () => {
-    const r = await getTeacherContentFileUrl(path, 3600, download ? name : null);
+    if (download) {
+      const url = await prepareTeacherContentDownload(path, name);
+      if (!url) throw new Error('unavailable');
+      return url;
+    }
+    const r = await getTeacherContentFileUrl(path, 3600);
     if (!r.success) throw new Error(r.message || 'unavailable');
     return r.url;
   };
   return { title: name, name, getUrl: optsFor(false), getDownloadUrl: optsFor(true) };
 }
 
-// Direct download of a teacher-uploads file with a plain anchor click on a
-// Content-Disposition signed URL - no viewer needed.
-async function downloadTeacherContentFile(path, name) {
-  const r = await getTeacherContentFileUrl(path, 3600, name || 'file');
-  if (!r.success) { showPortalToast(r.message || 'The file could not be downloaded.', 'error'); return false; }
-  const head = await fetch(r.url, { method: 'HEAD' }).catch(() => null);
-  if (!head || !head.ok) { showPortalToast('The download link could not be prepared. Please try again.', 'error'); return false; }
-  const a = document.createElement('a');
-  a.href = r.url;
-  a.download = name || 'file';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  return true;
+// Assignment "seen" markers (migration_47.assignment_views). The NEW badge
+// on the student Assignments page is driven by these; localStorage is only
+// an instant cache handled by the page.
+async function getAssignmentSeenIds(studentId) {
+  try {
+    const { data, error } = await sb.from('assignment_views')
+      .select('assignment_id')
+      .eq('student_id', studentId);
+    if (error || !data) return [];
+    return data.map(r => String(r.assignment_id));
+  } catch (_) {
+    return [];
+  }
+}
+
+async function markAssignmentSeenRemote(studentId, assignmentId) {
+  try {
+    await sb.from('assignment_views').upsert(
+      { assignment_id: assignmentId, student_id: studentId },
+      { onConflict: 'assignment_id,student_id', ignoreDuplicates: true }
+    );
+  } catch (_) { /* table may not exist yet - localStorage cache still applies */ }
 }
 
 async function removeTeacherContentFile(path) {

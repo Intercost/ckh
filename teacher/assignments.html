@@ -8,6 +8,30 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    /* "Submissions to review" Work cell: one block per file (name, then a
+       View/Download button row), files stacked with dividers, and the
+       student's note as a full-width collapsible below them. */
+    .sub-work{display:flex;flex-direction:column;gap:10px;min-width:0;text-align:left}
+    .sub-file{padding-top:10px;border-top:1px solid var(--line)}
+    .sub-file:first-child{padding-top:0;border-top:none}
+    .sub-file-name{font-size:13px;font-weight:600;color:var(--navy-900,#0a274f);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .sub-file-btns{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+    .sub-file-btns .doc-view-btn{flex:1 1 80px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;font-size:13px}
+    .sub-note{border-top:1px solid var(--line);padding-top:4px}
+    .sub-note>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--navy-900,#0a274f);min-height:44px;user-select:none}
+    .sub-note>summary::-webkit-details-marker{display:none}
+    .sub-note-chev{display:inline-block;transition:transform .15s ease;font-size:11px}
+    .sub-note[open] .sub-note-chev{transform:rotate(90deg)}
+    .sub-note-body{font-size:13px;white-space:pre-wrap;background:var(--ivory-100,#f7f4ec);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:4px 0 8px}
+    /* Lighter state tint on submission rows (also the mobile card). */
+    .data-table tr.sub-pending{background:#fffaf0;box-shadow:inset 4px 0 0 #d97706}
+    .data-table tr.sub-graded{background:#f2faf5;box-shadow:inset 4px 0 0 #16a34a}
+    @media (max-width:720px){
+      .data-table td.work-cell{display:block;text-align:left}
+      .data-table td.work-cell::before{display:block;margin-bottom:6px}
+    }
+  </style>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
@@ -401,23 +425,32 @@
       subEmpty.style.display = 'none';
       submissions.forEach(s => {
         const tr = document.createElement('tr');
+        tr.className = s.status === 'graded' ? 'sub-graded' : 'sub-pending';
         const actionCell = s.status === 'pending'
           ? `<button class="btn btn-outline btn-sm" onclick="openFeedbackModal('${s.id}')">Grade & give feedback</button>`
           : `<span style="font-size:12.5px;color:var(--ink-soft);">Graded: ${s.grade}%</span>`;
-        let workCell = '<span style="color:var(--ink-soft);">—</span>';
-        const parts = [];
+        // Work cell: one block per attached file (name + View/Download row),
+        // then the student's note as a full-width collapsible underneath.
+        const workParts = [];
         (s.files || []).forEach(f => {
-          parts.push(`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;">
-            <button class="doc-view-btn" data-p="${escapeHtml(f.path)}" data-n="${escapeHtml(f.name)}" onclick="viewTeacherContentFile(this)">View ${escapeHtml(f.name)}</button>
-            <button class="doc-view-btn" data-p="${escapeHtml(f.path)}" data-n="${escapeHtml(f.name)}" onclick="downloadTeacherFile(this)">Download</button>
+          workParts.push(`<div class="sub-file">
+            <div class="sub-file-name" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
+            <div class="sub-file-btns">
+              <button class="doc-view-btn" data-p="${escapeHtml(f.path)}" data-n="${escapeHtml(f.name)}" onclick="viewTeacherContentFile(this)">View</button>
+              <button class="doc-view-btn" data-p="${escapeHtml(f.path)}" data-n="${escapeHtml(f.name)}" onclick="downloadTeacherFile(this)">Download</button>
+            </div>
           </div>`);
         });
         if (s.answer) {
-          parts.push(`<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12.5px;color:var(--navy-900,#0a274f);">Student's note</summary><p style="font-size:13px;white-space:pre-wrap;margin:6px 0 0;">${escapeHtml(s.answer)}</p></details>`);
+          workParts.push(`<details class="sub-note"><summary><span class="sub-note-chev">&#9656;</span>Student's note</summary><div class="sub-note-body">${escapeHtml(s.answer)}</div></details>`);
         }
-        if (parts.length) workCell = parts.join('');
-        tr.innerHTML = `<td data-label="Student">${s.student}</td><td data-label="Assignment">${s.assignment}</td><td data-label="Course">${s.course}</td><td data-label="Submitted">${s.submittedAt}</td><td data-label="Work">${workCell}</td><td data-label="Status"><span class="status-pill ${statusPillClass(s.status)}">${s.status}</span></td><td class="table-actions" data-label="Actions">${actionCell}</td>`;
+        const workCell = workParts.length ? `<div class="sub-work">${workParts.join('')}</div>` : '<span style="color:var(--ink-soft);">-</span>';
+        tr.innerHTML = `<td data-label="Student">${s.student}</td><td data-label="Assignment">${s.assignment}</td><td data-label="Course">${s.course}</td><td data-label="Submitted">${s.submittedAt}</td><td data-label="Work" class="work-cell">${workCell}</td><td data-label="Status"><span class="status-pill ${statusPillClass(s.status)}">${s.status}</span></td><td class="table-actions" data-label="Actions">${actionCell}</td>`;
         subRows.appendChild(tr);
+      });
+      // Warm the download-URL cache for every file button just rendered.
+      subRows.querySelectorAll('.doc-view-btn[onclick*="downloadTeacherFile"]').forEach(btn => {
+        prefetchTeacherContentDownload(btn.dataset.p, btn.dataset.n || 'file');
       });
     }
   }
@@ -656,7 +689,7 @@
     }
     const btn = document.getElementById('deleteAssignBtn');
     btn.disabled = true;
-    btn.textContent = 'Deleting…';
+    btn.textContent = 'Deleting...';
     const res = await deleteAssignmentCascade(a);
     btn.disabled = false;
     btn.textContent = 'Delete assignment';
@@ -665,12 +698,20 @@
     await renderAssignments();
   }
 
-  function viewTeacherContentFile(btn) {
-    openDocumentViewer(teacherContentFileViewer(btn.dataset.p, btn.dataset.n || 'file'));
+  async function viewTeacherContentFile(btn) {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Opening...';
+    try {
+      await openDocumentViewer(teacherContentFileViewer(btn.dataset.p, btn.dataset.n || 'file'));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
   }
 
   function downloadTeacherFile(btn) {
-    downloadTeacherContentFile(btn.dataset.p, btn.dataset.n || 'file');
+    clickTeacherContentDownload(btn.dataset.p, btn.dataset.n || 'file', btn);
   }
 
   function escapeHtml(value) {

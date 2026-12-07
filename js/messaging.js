@@ -259,7 +259,7 @@
       btn.disabled = true;
       try {
         await rpc('send_office_message', { p_body: text });
-        btn.textContent = 'Reported ✓';
+        btn.textContent = 'Reported';
         if (typeof showPortalToast === 'function') showPortalToast('Thanks - the school office has been told.', 'success');
       } catch (e) {
         btn.disabled = false;
