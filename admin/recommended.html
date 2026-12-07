@@ -40,6 +40,9 @@
     .rec-search.has-value .rec-search-clear { display:inline-flex; }
     .rec-filter select { padding:9px 12px; border:1px solid var(--line,rgba(10,39,79,0.14)); border-radius:10px; font:inherit; font-size:13.5px; background:#fff; min-height:40px; }
     .rec-result-line { font-size:13px; color:var(--ink-soft); margin:-6px 0 14px; }
+    .rec-section { grid-column:1 / -1; font-family:'Fraunces',serif; font-size:17px; color:var(--navy-900); margin:10px 0 -4px; display:flex; align-items:center; gap:8px; }
+    .rec-section .count { font-family:'Inter',sans-serif; font-size:12px; font-weight:700; background:var(--ivory-100,#f6f1e6); border:1px solid var(--line,#d9dee7); color:var(--ink-soft); border-radius:999px; padding:2px 10px; }
+    .rec-section:first-child { margin-top:0; }
   </style>
 
   <!-- PWA: installable CKH App -->
@@ -249,17 +252,29 @@
 
   function render() {
     const visible = recRows.filter(r => recMatchesFilter(r) && recMatchesQuery(r, recQuery));
-    document.getElementById('recGrid').innerHTML = visible.map(cardHtml).join('');
-    document.getElementById('recEmpty').style.display = recRows.length ? 'none' : 'block';
+    // Split into "still to review" and "already reviewed" so the CEO always
+    // knows what is left. A specific status filter collapses to one section.
+    const isPending = r => (r.rec.ceoStatus || 'pending') === 'pending';
+    const showBoth = recFilter === 'all';
+    const pending = visible.filter(isPending);
+    const reviewed = visible.filter(r => !isPending(r));
+    let html = '';
+    if (showBoth) {
+      if (pending.length) html += `<div class="rec-section">Awaiting your review<span class="count">${pending.length}</span></div>` + pending.map(cardHtml).join('');
+      if (reviewed.length) html += `<div class="rec-section">Already reviewed<span class="count">${reviewed.length}</span></div>` + reviewed.map(cardHtml).join('');
+    } else {
+      html = visible.map(cardHtml).join('');
+    }
+    document.getElementById('recGrid').innerHTML = html;
+    document.getElementById('recEmpty').style.display = (recRows.length && visible.length) ? 'none' : 'block';
     if (recRows.length && !visible.length) {
-      document.getElementById('recEmpty').style.display = 'block';
       document.getElementById('recEmpty').textContent = 'No recommended applicants match this search or filter.';
-    } else if (recRows.length) {
+    } else if (!recRows.length) {
       document.getElementById('recEmpty').textContent = 'No applicants have been recommended yet. The admissions team sends recommendations from Teacher Management.';
     }
     document.getElementById('recResultLine').textContent = recRows.length && (recQuery || recFilter !== 'all')
       ? `Showing ${visible.length} of ${recRows.length} recommended applicants`
-      : '';
+      : (recRows.length ? `${pending.length} awaiting your review, ${reviewed.length} already reviewed` : '');
   }
 
   function field(label, value, pre) {
