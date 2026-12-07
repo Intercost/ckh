@@ -8,6 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/nav.js"></script>
   <style>
     .schedule-controls{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:16px}
     .schedule-controls label{display:flex;flex-direction:column;gap:6px;color:var(--ink-soft);font-size:13px}
@@ -55,10 +56,6 @@
     <aside class="dash-sidebar" id="sidebar">
       <div class="dash-brand"><div class="dash-brand-mark"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">CKH Student Portal</span></div><button class="sidebar-close-btn" onclick="toggleSidebar()" aria-label="Close menu">×</button></div>
       <div class="dash-nav-container">
-        <a href="dashboard.html" class="dash-nav-item">Dashboard</a>
-        <a href="courses.html" class="dash-nav-item">My Courses</a>
-        <a href="timetable.html" class="dash-nav-item active">Timetable</a>
-        <a href="live.html" class="dash-nav-item">Live Classes</a>
       </div>
       <div class="dash-bottom-section"><div class="dash-user-info"><div class="dash-user-avatar" id="userAvatar">S</div><div class="dash-user-details"><p class="dash-user-name" id="userName">Student</p><p class="dash-user-role">Student</p></div></div><button class="dash-logout-btn" onclick="logout()">Sign Out</button></div>
     </aside>
