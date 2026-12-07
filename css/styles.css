@@ -211,6 +211,37 @@ nav.links a:hover, nav.links a:focus-visible {
   color: var(--navy-900);
 }
 
+/* Highlighted nav item (e.g. newly launched programme) */
+nav.links a.nav-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--gold-500);
+  color: var(--navy-950);
+  font-weight: 700;
+  box-shadow: 0 4px 14px -4px rgba(197, 160, 89, 0.55);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+
+nav.links a.nav-new:hover, nav.links a.nav-new:focus-visible {
+  color: var(--navy-950);
+  transform: translateY(-1px);
+  box-shadow: 0 7px 18px -4px rgba(197, 160, 89, 0.65);
+}
+
+nav.links a.nav-new .nav-new-tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: var(--navy-950);
+  color: var(--gold-500);
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+
 .nav-burger {
   display: none;
   align-items: center;
