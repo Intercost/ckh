@@ -351,6 +351,14 @@
         : '<option value="">No teacher-assigned subject</option>';
       renderOpenSlots();
     }
+    // Bell-notification deep links (e.g. #bookingsSection, #bookingSection)
+    // scroll to that card once everything has rendered.
+    if (location.hash) {
+      setTimeout(() => {
+        const t = document.querySelector(location.hash);
+        if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 400);
+    }
   }
   window.onload = init;
 </script>

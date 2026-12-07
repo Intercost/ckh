@@ -416,7 +416,7 @@ async function getPortalNotificationItems(user) {
     const [courses, submissions] = await Promise.all([getDB(DB_KEYS.COURSES), getDB(DB_KEYS.SUBMISSIONS)]);
     const names = new Set(getTeacherCourses(courses, user).map(course => course.name));
     const pending = submissions.filter(item => names.has(item.course) && item.status === 'pending').length;
-    if (pending) add(`submissions-pending-${pending}`, `${pending} student submission${pending === 1 ? '' : 's'} need review`, 'Review and give feedback.', 'assignments.html');
+    if (pending) add(`submissions-pending-${pending}`, `${pending} student submission${pending === 1 ? '' : 's'} need review`, 'Review and give feedback.', 'assignments.html#submissions-review');
     try {
       const { data: vacancyCountData, error: vacancyCountError } = await sb.rpc('my_vacancy_count');
       if (!vacancyCountError) {
@@ -462,7 +462,7 @@ async function getPortalNotificationItems(user) {
     if (access.approved && !access.unlocked) {
       add(`payment-needed-${access.semester.academicYearStart}-${access.semester.semester}`, access.tuition ? 'Five prepaid lessons are needed to continue' : `${access.semester.label} payment needs school confirmation`, 'View your payment instructions.', 'dashboard.html');
     } else if (access.tuition && access.lessonCreditsRemaining > 0) {
-      add(`tuition-credit-${access.lessonCreditsRemaining}`, `${access.lessonCreditsRemaining} prepaid lesson${access.lessonCreditsRemaining === 1 ? '' : 's'} remain`, 'Book a tuition lesson from your timetable.', 'timetable.html');
+      add(`tuition-credit-${access.lessonCreditsRemaining}`, `${access.lessonCreditsRemaining} prepaid lesson${access.lessonCreditsRemaining === 1 ? '' : 's'} remain`, 'Book a tuition lesson from your timetable.', 'timetable.html#bookingSection');
     }
     // The student's own tuition bookings (confirmations + recent cancellations).
     try {
@@ -482,9 +482,9 @@ async function getPortalNotificationItems(user) {
           const course = courseName(b.courseId);
           const stamp = Date.parse(b.updatedAt || b.createdAt || '') || 0;
           if (b.status === 'booked') {
-            add(`my-booking-${b.id}-booked-${stamp}`, `Booking confirmed: ${when}${b.isDemo ? ' (free demo)' : ''}`, course, 'timetable.html');
+            add(`my-booking-${b.id}-booked-${stamp}`, `Booking confirmed: ${when}${b.isDemo ? ' (free demo)' : ''}`, course, 'timetable.html#bookingsSection');
           } else {
-            add(`my-booking-${b.id}-cancelled-${stamp}`, `Booking cancelled: ${when}`, course, 'timetable.html');
+            add(`my-booking-${b.id}-cancelled-${stamp}`, `Booking cancelled: ${when}`, course, 'timetable.html#bookingsSection');
           }
         });
       }
@@ -492,6 +492,29 @@ async function getPortalNotificationItems(user) {
     const announcements = await getDB(DB_KEYS.ANNOUNCEMENTS);
     const recent = announcements.filter(item => { const date = new Date(item.date || item.createdAt || 0).getTime(); return date && Date.now() - date < 7 * 86400000; });
     if (recent.length) add('announcements-recent', `${recent.length} recent school announcement${recent.length === 1 ? '' : 's'}`, 'Open your communication page.', 'communication.html');
+  } else if (user.role === 'parent') {
+    // Parents get the same fee/lesson reminders as their children, phrased
+    // per child and deep-linked into the parent portal pages.
+    try {
+      const { data: links } = await sb.from('parent_students').select('student_id');
+      const ids = (links || []).map(l => l.student_id);
+      if (ids.length) {
+        const { data: kids } = await sb.from('profiles').select('*').in('id', ids);
+        for (const kid of (kids || []).map(rowToCamel)) {
+          const access = await getMyAdmissionAccess(kid);
+          const who = String(kid.name || 'Your child').trim().split(/\s+/)[0] || 'Your child';
+          if (access.approved && !access.unlocked) {
+            add(`parent-fees-${kid.id}-${access.semester.academicYearStart}-${access.semester.semester}`,
+              `${who}: ${access.tuition ? 'prepaid lessons are needed to continue' : access.semester.label + ' payment needs school confirmation'}`,
+              'View fees and payment instructions.', 'fees.html');
+          } else if (access.tuition && access.lessonCreditsRemaining > 0) {
+            add(`parent-lessons-${kid.id}-${access.lessonCreditsRemaining}`,
+              `${who}: ${access.lessonCreditsRemaining} prepaid lesson${access.lessonCreditsRemaining === 1 ? '' : 's'} left`,
+              'View lessons and recordings.', 'lessons.html');
+          }
+        }
+      }
+    } catch (_) { /* parent tables not migrated yet */ }
   }
   if (user.role === 'admin') {
     // Scoped admins only see notifications for sections they manage:
