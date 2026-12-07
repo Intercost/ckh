@@ -272,7 +272,8 @@ const ADMIN_SCOPE_LABELS = {
 //   ceo        - dashboard, finance, reports, password retrieval, messages,
 //                scheduled interviews, recommended applicants, account
 //   people     - the admissions team: dashboard, teacher management,
-//                admissions, academics, lesson recordings, account
+//                admissions, academics, lesson recordings, scheduled
+//                interviews, account
 //   operations - finance & operations admin (keeps its original sections)
 const ADMIN_SCOPE_PAGES = {
   'dashboard': ['full', 'people', 'operations', 'ceo'],
@@ -284,7 +285,7 @@ const ADMIN_SCOPE_PAGES = {
   'reports': ['full', 'operations', 'ceo'],
   'password-retrieval': ['full', 'operations', 'ceo'],
   'communication': ['full', 'operations', 'ceo'],
-  'interviews': ['full', 'operations', 'ceo'],
+  'interviews': ['full', 'operations', 'ceo', 'people'],
   'recommended': ['full', 'ceo'],
   'account': ['full', 'people', 'operations', 'ceo']
 };
@@ -503,7 +504,9 @@ async function getPortalNotificationItems(user) {
       return items.filter(item => item.id.startsWith('ntf-') || item.id.startsWith('ceo-recommended') || item.id.startsWith('interviews-today'));
     }
     if (scope === 'people') {
-      return items.filter(item => !item.id.startsWith('interviews-today') && !item.id.startsWith('ceo-recommended'));
+      // Admissions sees everything except the CEO queue - including
+      // interviews-today now that they share the Scheduled Interviews page.
+      return items.filter(item => !item.id.startsWith('ceo-recommended'));
     }
     if (scope === 'operations') {
       return items.filter(item => item.id.startsWith('interviews-today') || item.id.startsWith('ntf-'));
