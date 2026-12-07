@@ -12,6 +12,11 @@
   const ROLE_LABEL = { admin: 'Administration', teacher: 'Teacher', student: 'Student', parent: 'Parent' };
   const GROUP_LABEL = { admin: 'Administration', teacher: 'Teachers', student: 'Students', parent: 'Parents' };
   const GROUP_ORDER = ['admin', 'teacher', 'student', 'parent'];
+  // Non-admin portals offer ONE "School Office" entry instead of listing each
+  // admin. Its option value routes the send through send_office_message().
+  const OFFICE_VALUE = '__office__';
+  const MISSING_RPC = 'Messaging is being updated, please try again soon';
+  const missingRpc = e => e && /could not find the function|pgrst202|42883|does not exist/i.test(String(e.message || e.code || ''));
 
   const MODES = {
     teacher: [['direct', 'One person'], ['class', 'A class'], ['broadcast', 'Everyone I teach']],
@@ -146,7 +151,9 @@
       const q = st.query.trim();
       clearEl.hidden = !q;
       if (!q) { show(st.tab); return; }
-      const people = st.contacts.filter(c => matches(c.name, q) || matches(c.detail, q));
+      const people = st.contacts.filter(c =>
+        (role === 'admin' || c.role !== 'admin')
+        && (matches(c.name, q) || matches(c.detail, q)));
       const inboxHits = st.inbox.filter(m => matches(m.sender_name, q) || matches(m.body, q));
       if (!st.sentLoaded) {
         try { st.sent = (await rpc('my_sent', { p_limit: 150 })) || []; st.sentLoaded = true; } catch (e) { console.error('sent:', e.message); }
@@ -215,15 +222,23 @@
     function drawInbox() {
       if (!st.inbox.length) { pane.innerHTML = `<div class="msg-card"><p class="msg-empty">No messages yet. When someone writes to you, it will show up here.</p></div>`; return; }
       const reachable = new Set(st.contacts.map(c => c.id));
-      pane.innerHTML = `<div class="msg-card">${st.inbox.map(m => `
+      pane.innerHTML = `<div class="msg-card">${st.inbox.map((m, i) => `
         <div class="msg-item${m.read_at ? '' : ' unread'}">
           <div class="msg-head"><div><span class="msg-who">${typeof avatarCircleHtml === 'function' ? avatarCircleHtml(m.sender_id) : ''}${esc(m.sender_name)}</span><span class="msg-tag">${esc(ROLE_LABEL[m.sender_role] || m.sender_role)}</span><span class="msg-tag">${esc(scopeLabel(m))}</span></div><div class="msg-meta">${esc(when(m.created_at))}</div></div>
           <p class="msg-body">${esc(m.body)}</p>
-          ${reachable.has(m.sender_id) ? `<div class="msg-actions"><button type="button" class="btn btn-outline btn-sm" data-reply="${esc(m.sender_id)}">Reply</button></div>` : ''}
+          <div class="msg-actions">
+            ${reachable.has(m.sender_id) ? `<button type="button" class="btn btn-outline btn-sm" data-reply="${esc(m.sender_id)}" data-srole="${esc(m.sender_role)}">Reply</button>` : ''}
+            ${role === 'student' && m.sender_role === 'student' ? `<button type="button" class="btn btn-outline btn-sm" data-report="${i}" title="Send this message to the school office">Report</button>` : ''}
+          </div>
         </div>`).join('')}</div>`;
       pane.querySelectorAll('[data-reply]').forEach(b => b.addEventListener('click', () => {
-        st.mode = 'direct'; st.prefill = b.dataset.reply; show('compose');
+        st.mode = 'direct';
+        // Replying to an admin goes through the School Office entry so every
+        // admin who can read Messages sees it.
+        st.prefill = (role !== 'admin' && b.dataset.srole === 'admin') ? OFFICE_VALUE : b.dataset.reply;
+        show('compose');
       }));
+      pane.querySelectorAll('[data-report]').forEach(b => b.addEventListener('click', () => reportMessage(Number(b.dataset.report), b)));
       // Show each sender's photo where the viewer is allowed to see it (needs db.js on the page).
       if (typeof hydratePeerAvatars === 'function') hydratePeerAvatars(pane).catch(e => console.error('avatars:', e.message));
     }
@@ -232,6 +247,25 @@
       const ids = st.inbox.filter(m => !m.read_at).map(m => m.message_id);
       if (!ids.length) return;
       try { await rpc('mark_messages_read', { p_ids: ids }); refreshBadge(); } catch (e) { console.error('mark read:', e.message); }
+    }
+
+    // A student reporting another student's message: the report itself is sent
+    // to the school office through send_office_message, so it lands in the
+    // same inbox and counts toward the office rate limit.
+    async function reportMessage(index, btn) {
+      const m = st.inbox[index];
+      if (!m) return;
+      const text = `REPORTED MESSAGE:\nFrom: ${m.sender_name}\n${when(m.created_at)}\n\n${m.body}`;
+      btn.disabled = true;
+      try {
+        await rpc('send_office_message', { p_body: text });
+        btn.textContent = 'Reported ✓';
+        if (typeof showPortalToast === 'function') showPortalToast('Thanks - the school office has been told.', 'success');
+      } catch (e) {
+        btn.disabled = false;
+        const msg = missingRpc(e) ? MISSING_RPC : (e.message || 'The report could not be sent.');
+        if (typeof showPortalToast === 'function') showPortalToast(msg, 'error'); else window.alert(msg);
+      }
     }
 
     async function drawSent() {
@@ -249,12 +283,17 @@
     function contactOptions(filter) {
       const f = String(filter || '').trim().toLowerCase();
       const list = st.contacts.filter(c => !f || (c.name + ' ' + (c.detail || '')).toLowerCase().includes(f));
-      return GROUP_ORDER.map(r => {
-        const items = list.filter(c => c.role === r);
-        if (!items.length) return '';
-        return `<optgroup label="${esc(GROUP_LABEL[r])}">${items.map(c =>
-          `<option value="${esc(c.id)}">${esc(c.name)}${c.detail && r !== 'admin' ? ' - ' + esc(c.detail) : ''}</option>`).join('')}</optgroup>`;
-      }).join('');
+      const groups = GROUP_ORDER
+        .filter(r => role === 'admin' || r !== 'admin')
+        .map(r => {
+          const items = list.filter(c => c.role === r);
+          if (!items.length) return '';
+          return `<optgroup label="${esc(GROUP_LABEL[r])}">${items.map(c =>
+            `<option value="${esc(c.id)}">${esc(c.name)}${c.detail && r !== 'admin' ? ' - ' + esc(c.detail) : ''}</option>`).join('')}</optgroup>`;
+        }).join('');
+      // One entry for the whole office; sending goes through send_office_message.
+      const office = role === 'admin' ? '' : `<option value="${OFFICE_VALUE}">School Office</option>`;
+      return office + groups;
     }
 
     function drawCompose() {
@@ -264,10 +303,9 @@
 
       let target = '';
       if (st.mode === 'direct') {
-        target = st.contacts.length
-          ? `<div class="msg-field"><label for="msgFind">Find a person</label><input id="msgFind" placeholder="Type a name"></div>
-             <div class="msg-field"><label for="msgTo">To</label><select id="msgTo">${contactOptions('')}</select></div>`
-          : `<p class="msg-note">There is nobody you can message yet. People appear here once they are linked to you through a class.</p>`;
+        target = `<div class="msg-field"><label for="msgFind">Find a person</label><input id="msgFind" placeholder="Type a name"></div>
+           <div class="msg-field"><label for="msgTo">To</label><select id="msgTo">${contactOptions('')}</select></div>`
+          + (st.contacts.length ? '' : `<p class="msg-note">There is nobody you can message yet. People appear here once they are linked to you through a class.</p>`);
       } else if (st.mode === 'class') {
         target = st.classes.length
           ? `<div class="msg-field"><label for="msgClass">Class</label><select id="msgClass">${st.classes.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.detail ? ' - ' + esc(c.detail) : ''} (${plural(c.students, 'student')})</option>`).join('')}</select></div>
@@ -299,9 +337,12 @@
       status.className = ''; status.textContent = '';
       if (!body) { status.className = 'msg-err'; status.textContent = 'Write a message first.'; return; }
       const args = { p_scope: st.mode, p_recipient: null, p_course: null, p_audience: null, p_body: body };
+      let office = false;
       if (st.mode === 'direct') {
         args.p_recipient = val('#msgTo');
         if (!args.p_recipient) { status.className = 'msg-err'; status.textContent = 'Choose who to send it to.'; return; }
+        office = args.p_recipient === OFFICE_VALUE;
+        if (office) args.p_recipient = null;
       } else if (st.mode === 'class') {
         args.p_course = val('#msgClass');
         args.p_audience = val('#msgAud');
@@ -311,13 +352,15 @@
       }
       btn.disabled = true;
       try {
-        const count = await rpc('send_message', args);
+        const count = office
+          ? await rpc('send_office_message', { p_body: body })
+          : await rpc('send_message', args);
         status.className = 'msg-ok';
-        status.textContent = `Sent to ${plural(count, 'person')}.`;
+        status.textContent = office ? 'Sent to the school office.' : `Sent to ${plural(count, 'person')}.`;
         pane.querySelector('#msgBody').value = '';
       } catch (e) {
         status.className = 'msg-err';
-        status.textContent = e.message || 'The message could not be sent.';
+        status.textContent = missingRpc(e) ? MISSING_RPC : (e.message || 'The message could not be sent.');
       } finally {
         btn.disabled = false;
       }
