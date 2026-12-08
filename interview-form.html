@@ -84,6 +84,10 @@
         .q-num { font-size: 12px; font-weight: 800; color: var(--gold-700); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; }
         .q-text { font-size: 16.5px; font-weight: 600; line-height: 1.5; color: var(--navy-950); margin-bottom: 14px; user-select: none; }
         .q-text mark.answered { background: rgba(201,161,58,0.18); }
+        .q-consider { margin: -8px 0 14px; font-size: 14.5px; color: var(--ink-soft); }
+        .q-consider .qc-label { font-weight: 700; color: var(--navy-950); margin-bottom: 4px; }
+        .q-consider .qc-list { margin: 0; padding-left: 22px; }
+        .q-consider .qc-list li { margin-bottom: 3px; line-height: 1.5; }
         textarea.answer { width: 100%; min-height: 180px; border: 1px solid var(--line); border-radius: 10px; padding: 14px; font: inherit; font-size: 16px; line-height: 1.55; color: var(--ink); background: #fff; resize: vertical; user-select: text; -webkit-user-select: text; }
         textarea.answer:focus { outline: 2px solid var(--gold-500); outline-offset: 1px; }
         .exam-nav { display: flex; gap: 10px; margin-top: 6px; }
@@ -173,8 +177,8 @@
         <!-- 3. Exam -->
         <div id="screenExam" class="hidden">
             <div class="exam-bar">
-                <span class="exam-timer" id="examTimer">30:00</span>
-                <span class="exam-count" id="examCount">Answered 0 of 24</span>
+                <span class="exam-timer" id="examTimer">40:00</span>
+                <span class="exam-count" id="examCount">Answered 0 of 29</span>
                 <span class="exam-warn hidden" id="examWarn"></span>
                 <span class="exam-part" id="examPart"></span>
             </div>
@@ -238,7 +242,8 @@
     (function () {
         'use strict';
 
-        const QUESTIONS = window.CKH_INTERVIEW.questionsByPart(); // [{part,title,subtitle,questions:[{id,number,question}]}]
+        const QUESTIONS = window.CKH_INTERVIEW.questionsByPart(); // [{part,title,subtitle,questions:[{id,number,question|scenario}]}]
+        const ALL_Q = QUESTIONS.reduce((acc, p) => acc.concat(p.questions), []);
         const TOTAL_Q = window.CKH_INTERVIEW.QUESTIONS.length;
         const MINUTES = window.CKH_INTERVIEW.INTERVIEW_FORM_MINUTES;
 
@@ -436,7 +441,7 @@
                 part.questions.map(q =>
                     `<div class="q-block" data-qid="${esc(q.id)}">` +
                     `<div class="q-num">Question ${q.number} of ${part.questions.length}</div>` +
-                    `<div class="q-text">${esc(q.question)}</div>` +
+                    window.CKH_INTERVIEW.promptHtml(q, esc) +
                     `<textarea class="answer" data-qid="${esc(q.id)}" maxlength="8000" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="Type your answer here..."></textarea>` +
                     `</div>`).join('');
             // restore values
@@ -461,7 +466,8 @@
             const groups = QUESTIONS.map(p => {
                 const rows = p.questions.map(q => {
                     const text = (answers[q.id] || '').trim();
-                    return `<div class="review-q"><div class="rq">${esc(p.title)} - Question ${q.number}: ${esc(q.question)}</div>` +
+                    return `<div class="review-q"><div class="rq">${esc(p.title)} - Question ${q.number}${q.scenario ? '' : ': ' + esc(q.question)}</div>` +
+                        (q.scenario ? window.CKH_INTERVIEW.promptHtml(q, esc) : '') +
                         `<div class="ra${text ? '' : ' empty'}">${text ? esc(text) : 'No answer given'}</div></div>`;
                 }).join('');
                 return `<div class="part-title" style="margin-top:14px;">${esc(p.title)}</div><div class="part-sub">${esc(p.subtitle || '')}</div>` + rows;
@@ -475,9 +481,14 @@
             window.scrollTo({ top: 0 });
         }
 
+        function answeredCount() {
+            // Count only live question ids - a resumed attempt may still carry
+            // answer keys from the previous question set in its saved jsonb.
+            return ALL_Q.filter(q => String(answers[q.id] || '').trim()).length;
+        }
+
         function updateCount() {
-            const done = Object.keys(answers).filter(k => String(answers[k] || '').trim()).length;
-            $('examCount').textContent = `Answered ${done} of ${TOTAL_Q}`;
+            $('examCount').textContent = `Answered ${answeredCount()} of ${TOTAL_Q}`;
         }
 
         // ---------------------------------------------------------------
@@ -600,7 +611,7 @@
         // Submit
         // ---------------------------------------------------------------
         function openSubmitConfirm() {
-            const unanswered = TOTAL_Q - Object.keys(answers).filter(k => String(answers[k] || '').trim()).length;
+            const unanswered = TOTAL_Q - answeredCount();
             $('submitConfirmText').textContent = unanswered > 0
                 ? `You have ${unanswered} unanswered question${unanswered === 1 ? '' : 's'}. Submit all your answers now? This cannot be undone.`
                 : 'This submits all your answers. You cannot change them afterwards and the interview cannot be retaken.';

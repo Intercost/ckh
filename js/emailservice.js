@@ -532,7 +532,12 @@ function eatDateTime(iso) {
 }
 
 function interviewFormMinutes() {
-    return (window.CKH_INTERVIEW && window.CKH_INTERVIEW.INTERVIEW_FORM_MINUTES) || 30;
+    return (window.CKH_INTERVIEW && window.CKH_INTERVIEW.INTERVIEW_FORM_MINUTES) || 40;
+}
+
+function interviewQuestionCount() {
+    const iv = window.CKH_INTERVIEW;
+    return (iv && iv.QUESTIONS ? iv.QUESTIONS.length : 29);
 }
 
 // The rules block shared with the candidate page and the admin preview.
@@ -574,7 +579,7 @@ function buildInterviewFormInviteEmail({ toName, toEmail, refNumber, submitBy, n
         `- The email address you applied with: ${toEmail}\n\n` +
         `Submit latest by: ${eatDateTime(submitBy)}\n\n` +
         `What to expect:\n` +
-        `- 24 questions in 3 parts, answered in your own words - typed answers only.\n` +
+        `- ${interviewQuestionCount()} questions in 3 parts, answered in your own words - typed answers only.\n` +
         `- ${mins} minutes from the moment you press Start. The timer cannot be paused, so please start early enough to finish all your answers before the submit-by time above.\n` +
         `- Your answers save automatically as you type.\n\n` +
         `The rules:\n${rules}\n\n` +

@@ -113,6 +113,10 @@
    *   onDone     - async ({ ok, emailed, link, message }) => void
    */
   function openSendWrittenFormModal({ app, assessment, ceoNote, title, onDone }) {
+    const iv = window.CKH_INTERVIEW || {};
+    const examMinutes = iv.INTERVIEW_FORM_MINUTES || 40;
+    const questionCount = iv.QUESTIONS ? iv.QUESTIONS.length : 29;
+    const warnText = `Less than ${examMinutes} minutes remain - the candidate may not finish all ${questionCount} questions in time.`;
     const existingSubmitBy = assessment && assessment.submitBy;
     const defaultLocal = existingSubmitBy
       ? isoToEatLocal(existingSubmitBy)
@@ -132,7 +136,7 @@
       '    <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#374151;">Submit latest by <span style="font-weight:400;color:#6b7280;">(East Africa Time)</span>' +
       '      <input type="datetime-local" data-f="submitBy" value="' + defaultLocal + '" style="padding:9px 11px;border:1px solid #d1d5db;border-radius:9px;font-size:14px;">' +
       '    </label>' +
-      '    <div data-f="warn" style="display:none;font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:9px 12px;">Less than 30 minutes remain - the candidate may not finish all 24 questions in time.</div>' +
+      '    <div data-f="warn" style="display:none;font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:9px 12px;">' + warnText + '</div>' +
       '    <div data-f="err" style="display:none;font-size:12.5px;color:#b3261e;background:#fef2f2;border:1px solid #fecaca;border-radius:9px;padding:9px 12px;"></div>' +
       '    <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#374151;">Note to the candidate <span style="font-weight:400;color:#6b7280;">(optional - included in the email)</span>' +
       '      <textarea data-f="note" rows="3" maxlength="1000" style="padding:9px 11px;border:1px solid #d1d5db;border-radius:9px;font-size:13.5px;resize:vertical;" placeholder="e.g. Please have your TSC certificate and a quiet space ready."></textarea>' +
@@ -159,7 +163,7 @@
     const refreshWarn = () => {
       const iso = currentIso();
       const remain = iso ? new Date(iso).getTime() - Date.now() : Infinity;
-      warnEl.style.display = (iso && remain > 0 && remain < 30 * 60 * 1000) ? 'block' : 'none';
+      warnEl.style.display = (iso && remain > 0 && remain < examMinutes * 60 * 1000) ? 'block' : 'none';
     };
     submitByEl.addEventListener('change', refreshWarn);
     refreshWarn();

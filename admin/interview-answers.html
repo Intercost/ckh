@@ -53,6 +53,12 @@
     .ia-q .qt { font-size:13px; font-weight:700; color:var(--ink); margin-bottom:4px; }
     .ia-q .qa { font-size:13.5px; color:var(--ink-soft); white-space:pre-wrap; background:var(--ivory-100,#f6f1e6); border-radius:8px; padding:10px 12px; min-height:18px; }
     .ia-q .qa.empty { color:#9aa3b5; font-style:italic; }
+    /* scenario-based questions (Part C) + legacy prompt blocks */
+    .ia-qp .q-text { font-size:13.5px; font-weight:600; color:var(--ink); margin-bottom:6px; line-height:1.5; }
+    .ia-qp .q-consider { font-size:12.5px; color:var(--ink-soft); margin-bottom:8px; }
+    .ia-qp .q-consider .qc-label { font-weight:700; color:var(--ink); }
+    .ia-qp .q-consider .qc-list { margin:2px 0 0; padding-left:18px; }
+    .ia-qp .q-consider .qc-list li { margin-bottom:2px; line-height:1.5; }
     .score-grid { display:grid; grid-template-columns:1fr; gap:10px; margin-top:6px; }
     .score-row { display:grid; grid-template-columns:1fr 92px; gap:10px; align-items:center; }
     .score-row label { font-size:13px; font-weight:600; color:var(--ink); }
@@ -401,9 +407,38 @@
       `<div class="ia-part"><h4>${esc(part.title)} - ${esc(part.subtitle)}</h4>` +
       part.questions.map(q => {
         const text = String(answers[q.id] || '').trim();
-        return `<div class="ia-q"><div class="qt">${q.number}. ${esc(q.question)}</div>` +
+        // Scenario questions show the scenario + "Consider:" bullets above
+        // the answer box, same as the candidate saw them.
+        const prompt = q.scenario ? `<div class="ia-qp">${IQ.promptHtml(q, esc)}</div>` : '';
+        const label = q.scenario ? `${q.number}. Scenario-based question` : `${q.number}. ${esc(q.question)}`;
+        return `<div class="ia-q"><div class="qt">${label}</div>${prompt}` +
           `<div class="qa${text ? '' : ' empty'}">${text ? esc(text) : 'No answer given'}</div></div>`;
       }).join('') + `</div>`).join('');
+
+    // Answers saved under ids the current bank no longer has (H2/H4/H6 from
+    // the previous question set, or anything unexpected) still render with
+    // their original wording - stored data is never rewritten.
+    const knownIds = new Set(IQ.QUESTIONS.map(q => q.id));
+    const legacyIds = Object.keys(answers).filter(id => !knownIds.has(id));
+    let legacyHtml = '';
+    if (legacyIds.length) {
+      const byPart = new Map();
+      legacyIds.forEach(id => {
+        const lq = IQ.legacyQuestionById(id);
+        const key = lq ? lq.part : '_other';
+        if (!byPart.has(key)) byPart.set(key, []);
+        byPart.get(key).push({ id, lq });
+      });
+      legacyHtml = [...byPart.entries()].map(([pk, items]) => {
+        const lp = IQ.PARTS[pk] || { title: 'Earlier questions', subtitle: '' };
+        return `<div class="ia-part"><h4>${esc(lp.title)}${lp.subtitle ? ' - ' + esc(lp.subtitle) : ''}</h4>` +
+          items.map(({ id, lq }) => {
+            const text = String(answers[id] || '').trim();
+            return `<div class="ia-q"><div class="qt">${lq ? esc(lq.question) : 'Answer (' + esc(id) + ')'}</div>` +
+              `<div class="qa${text ? '' : ' empty'}">${text ? esc(text) : 'No answer given'}</div></div>`;
+          }).join('') + `</div>`;
+      }).join('');
+    }
 
     const scoreRows = IQ.SCORECARD.map(c =>
       `<div class="score-row"><label>${esc(c.label)} <span class="max">(max ${c.max})</span></label>` +
@@ -426,7 +461,7 @@
       ${field('Times left screen', a.leaveCount)}
       ${field('Blocked paste attempts', a.pasteAttempts)}
       ${a.markedAt ? `<div class="ia-marked">Marked ${esc(fmtWhen(a.markedAt))}</div>` : ''}
-      <div class="ia-answers">${answerHtml}</div>
+      <div class="ia-answers">${answerHtml}${legacyHtml}</div>
       <h3 style="margin-top:22px;">Scorecard - Staff Interview Guide</h3>
       <div class="score-grid" id="iaScoreGrid">${scoreRows}</div>
       <div class="score-total">

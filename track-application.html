@@ -294,9 +294,10 @@
                 wbox.style.display = 'block';
                 document.getElementById('writtenWhen').textContent = app.ivfSubmitBy
                     ? 'Submit by ' + formatEat(app.ivfSubmitBy) : 'Your written interview is open';
+                const iv = window.CKH_INTERVIEW;
                 document.getElementById('writtenText').textContent =
-                    ' 24 questions in 3 parts, ' +
-                    (window.CKH_INTERVIEW ? window.CKH_INTERVIEW.INTERVIEW_FORM_MINUTES : 30) +
+                    ' ' + (iv && iv.QUESTIONS ? iv.QUESTIONS.length : 29) + ' questions in 3 parts, ' +
+                    (iv ? iv.INTERVIEW_FORM_MINUTES : 40) +
                     ' minutes from pressing Start. You will need your reference number and this email address.';
                 document.getElementById('writtenLink').href =
                     'interview-form.html?ref=' + encodeURIComponent(app.id);
