@@ -1,7 +1,7 @@
 /* CKH App service worker - makes the portal installable and usable offline.
    Only same-origin GET requests are touched; Sup/EmailJS API calls are
    cross-origin and always go to the network. */
-const CACHE = 'ckh-app-v36';
+const CACHE = 'ckh-app-v37';
 const PRECACHE = [
   './',
   'index.html',
@@ -43,6 +43,11 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Never cache gallery media or gallery API traffic - fresh content only.
+  // (Supabase storage/REST calls are cross-origin and already skipped above;
+  // this also covers any same-origin proxy path.)
+  if (/\/storage\/|\/rest\/v1\/|gallery/i.test(url.pathname) && !/\.html?$/i.test(url.pathname)) return;
 
   // Page navigations: network first, fall back to the cached page, then the
   // cached home page so the app still opens offline.

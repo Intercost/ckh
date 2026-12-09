@@ -1502,6 +1502,7 @@
  <a href="#pillars">Why CKH</a>
       <a href="#curricula">Curricula</a>
       <a href="coding.html" class="nav-new">Coding<span class="nav-new-tag">New</span></a>
+      <a href="gallery.html">Gallery</a>
       <a href="#admissions">Admissions</a>
       <a href="#careers">Careers</a>
       <a href="#portal">Portal</a>
@@ -1889,6 +1890,16 @@
   </div>
 </section>
 
+<section id="galleryTeaser" style="display:none;padding:56px 0;background:var(--ivory,#f8f4ea);">
+  <div class="wrap">
+    <span class="eyebrow" style="color:var(--gold-600)">Gallery</span>
+    <h2 style="font-family:'Fraunces',serif;font-size:clamp(26px,4vw,38px);color:var(--navy-950);margin:10px 0 6px;">See life at CKH</h2>
+    <p class="lede" style="margin:0 0 22px;max-width:640px;">Photos and videos from our classes, activities and events.</p>
+    <div id="galleryTeaserRow" style="display:flex;gap:12px;overflow-x:auto;padding-bottom:8px;"></div>
+    <a href="gallery.html" class="btn btn-outline" style="display:inline-block;margin-top:18px;">Open the gallery</a>
+  </div>
+</section>
+
 <footer class="site" id="footer">
   <div class="wrap">
     <div class="foot-top">
@@ -1902,6 +1913,8 @@
           <a href="#about">About</a>
  <a href="#pillars">Why CKH</a>
           <a href="#curricula">Curricula</a>
+          <a href="coding.html">Coding</a>
+          <a href="gallery.html">Gallery</a>
           <a href="#portal">Portal login</a>
         </div>
         <div class="foot-col">
@@ -2347,6 +2360,26 @@
     }
     runSplash();
   };
+
+  // "See life at CKH" teaser: latest published gallery items (public read -
+  // no login needed). Hidden entirely when the gallery is empty or offline.
+  (async function loadGalleryTeaser() {
+    try {
+      if (typeof getGalleryItems !== 'function' || typeof galleryPublicUrl !== 'function') return;
+      const items = (await getGalleryItems() || []).slice(0, 6);
+      if (!items.length) return;
+      const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      document.getElementById('galleryTeaserRow').innerHTML = items.map(it => {
+        const url = it.kind === 'link' ? 'gallery.html' : galleryPublicUrl(it.storagePath || it.posterPath);
+        const bg = it.kind === 'photo'
+          ? `background-image:url('${esc(url)}');background-size:cover;background-position:center;`
+          : `background:var(--navy-900);display:flex;align-items:center;justify-content:center;color:#fff;font-size:22px;`;
+        const glyph = it.kind === 'video' || it.kind === 'link' ? '&#9654;' : '';
+        return `<a href="gallery.html" title="${esc(it.title || '')}" style="flex:0 0 150px;height:150px;border-radius:12px;overflow:hidden;${bg}">${glyph}</a>`;
+      }).join('');
+      document.getElementById('galleryTeaser').style.display = 'block';
+    } catch (_) { /* teaser is optional - never block the page */ }
+  })();
 </script>
 
 </body>

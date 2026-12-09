@@ -288,6 +288,7 @@ const ADMIN_SCOPE_PAGES = {
   'interviews': ['full', 'operations', 'ceo', 'people'],
   'interview-answers': ['full', 'people', 'ceo'],
   'recommended': ['full', 'ceo'],
+  'gallery': ['full'],
   'account': ['full', 'people', 'operations', 'ceo']
 };
 
@@ -2876,6 +2877,155 @@ async function provisionParentAccounts(applicationId) {
       ? buildParentWhatsAppLink(parent, data.studentName) : null
   }));
   return { success: true, studentName: data.studentName, parents };
+}
+
+
+// ---------------------------------------------------------------------
+// School gallery (migration_59). Public reads work without a login - RLS
+// only exposes published + consent-confirmed rows to anon. Writes are
+// full-scope admin only. Media lives in the public "gallery" bucket.
+// ---------------------------------------------------------------------
+const GALLERY_BUCKET = 'gallery';
+const GALLERY_IMAGE_MAX_BYTES = 5 * 1024 * 1024;    // photos: 5 MB
+const GALLERY_VIDEO_MAX_BYTES = 50 * 1024 * 1024;   // videos: Supabase free-plan limit
+const GALLERY_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm'];
+
+function galleryPublicUrl(path) {
+  if (!path) return '';
+  const { data } = sb.storage.from(GALLERY_BUCKET).getPublicUrl(path);
+  return (data && data.publicUrl) || '';
+}
+
+// Public listing: RLS already hides unpublished/unconsented rows; the
+// explicit filter is belt-and-braces. Newest / highest sort_order first.
+async function getGalleryItems() {
+  try {
+    const { data, error } = await sb.from('gallery_items').select('*')
+      .eq('is_published', true)
+      .order('sort_order', { ascending: false })
+      .order('created_at', { ascending: false });
+    if (error) { console.error('getGalleryItems error:', error.message); return []; }
+    return (data || []).map(rowToCamel);
+  } catch (_) {
+    return [];
+  }
+}
+
+// Admin listing: every row (RLS limits this to full-scope admins anyway).
+async function getAllGalleryItems() {
+  try {
+    const { data, error } = await sb.from('gallery_items').select('*')
+      .order('sort_order', { ascending: false })
+      .order('created_at', { ascending: false });
+    if (error) return { success: false, message: error.message };
+    return { success: true, items: (data || []).map(rowToCamel) };
+  } catch (err) {
+    return { success: false, message: (err && err.message) || 'Could not load the gallery.' };
+  }
+}
+
+async function addGalleryItem({ kind, title, caption = '', storagePath = null, posterPath = null, externalUrl = null, isPublished = true, consentConfirmed = false }) {
+  if (!['photo', 'video', 'link'].includes(kind)) return { success: false, message: 'Choose a photo, video or link.' };
+  if (!String(title || '').trim()) return { success: false, message: 'Give the item a title.' };
+  if (kind === 'link' && !String(externalUrl || '').trim()) return { success: false, message: 'Paste the video link.' };
+  if ((kind === 'photo' || kind === 'video') && !storagePath) return { success: false, message: 'The file has not been uploaded yet.' };
+  if (isPublished && !consentConfirmed) return { success: false, message: 'Confirm guardian permission before publishing.' };
+
+  // New items go to the top: sort_order above everything currently stored.
+  let sortOrder = 1;
+  try {
+    const { data: top } = await sb.from('gallery_items').select('sort_order')
+      .order('sort_order', { ascending: false }).limit(1);
+    if (top && top.length && Number(top[0].sort_order) > 0) sortOrder = Number(top[0].sort_order) + 1;
+  } catch (_) { /* keep 1 */ }
+
+  const { data: userData } = await sb.auth.getUser();
+  const { data, error } = await sb.from('gallery_items').insert({
+    kind,
+    title: String(title).trim().slice(0, 200),
+    caption: String(caption || '').trim().slice(0, 2000) || null,
+    storage_path: storagePath,
+    poster_path: posterPath,
+    external_url: kind === 'link' ? String(externalUrl).trim().slice(0, 1000) : null,
+    sort_order: sortOrder,
+    is_published: !!isPublished,
+    consent_confirmed: !!consentConfirmed,
+    created_by: userData && userData.user ? userData.user.id : null
+  }).select().single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, item: rowToCamel(data) };
+}
+
+// Only whitelisted fields may be updated.
+async function updateGalleryItem(id, fields) {
+  const allowed = {};
+  if (fields.title !== undefined) allowed.title = String(fields.title || '').trim().slice(0, 200);
+  if (fields.caption !== undefined) allowed.caption = String(fields.caption || '').trim().slice(0, 2000) || null;
+  if (fields.isPublished !== undefined) allowed.is_published = !!fields.isPublished;
+  if (fields.consentConfirmed !== undefined) allowed.consent_confirmed = !!fields.consentConfirmed;
+  if (fields.sortOrder !== undefined) allowed.sort_order = Number(fields.sortOrder) || 0;
+  if (Object.keys(allowed).length === 0) return { success: false, message: 'Nothing to update.' };
+  const { data, error } = await sb.from('gallery_items').update(allowed).eq('id', id).select().single();
+  if (error) return { success: false, message: error.message };
+  return { success: true, item: rowToCamel(data) };
+}
+
+// Removes the storage files first, then the row. `item` may carry
+// storagePath/posterPath (camelCase, as returned by the getters).
+async function deleteGalleryItem(item) {
+  const paths = [item.storagePath, item.posterPath].filter(Boolean);
+  if (paths.length) {
+    const { error: rmErr } = await sb.storage.from(GALLERY_BUCKET).remove(paths);
+    if (rmErr) console.warn('gallery storage remove failed:', rmErr.message);
+  }
+  const { error } = await sb.from('gallery_items').delete().eq('id', item.id);
+  if (error) return { success: false, message: error.message };
+  return { success: true };
+}
+
+// Uploads one gallery file to the public bucket. kind 'photo' caps at 5 MB,
+// 'video' at the 50 MB bucket limit; mime types match the bucket policy.
+// The file is read into memory first - on Android, gallery-picked files are
+// lazy references and a direct upload can fail with "Failed to fetch".
+async function uploadGalleryFile(file, kind) {
+  if (!file) return { success: false, message: 'Choose a file to upload.' };
+  const isVideo = kind === 'video' || String(file.type || '').startsWith('video/');
+  const maxBytes = isVideo ? GALLERY_VIDEO_MAX_BYTES : GALLERY_IMAGE_MAX_BYTES;
+  if (file.size > maxBytes) {
+    return { success: false, message: isVideo
+      ? 'Video is over 50 MB. Too big to upload - post it on YouTube/TikTok and paste the link instead.'
+      : 'Photos must be 5 MB or smaller.' };
+  }
+  const contentType = file.type || (isVideo ? 'video/mp4' : 'image/jpeg');
+  if (!GALLERY_MIME_TYPES.includes(contentType)) {
+    return { success: false, message: 'That file type is not supported. Use a JPEG, PNG or WebP photo, or an MP4/WebM video.' };
+  }
+
+  const { data: sessionData, error: authError } = await sb.auth.getSession();
+  if (authError) return { success: false, message: authError.message };
+  if (!sessionData || !sessionData.session) return { success: false, message: 'Sign in again before uploading.' };
+
+  const ext = (contentType.split('/')[1] || 'bin').replace('jpeg', 'jpg');
+  const path = `items/${Date.now()}_${Math.random().toString(36).slice(2, 10)}.${ext}`;
+
+  let body;
+  try {
+    body = new Blob([await file.arrayBuffer()], { type: contentType });
+  } catch (readErr) {
+    return { success: false, message: 'Could not read that file. Save it to your phone first, then choose it again.' };
+  }
+
+  try {
+    const { data, error } = await sb.storage.from(GALLERY_BUCKET).upload(path, body, {
+      cacheControl: '31536000',
+      contentType,
+      upsert: false
+    });
+    if (error) return { success: false, message: friendlyUploadError(error) };
+    return { success: true, path: data.path };
+  } catch (err) {
+    return { success: false, message: friendlyUploadError(err) };
+  }
 }
 
 
