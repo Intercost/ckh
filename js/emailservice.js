@@ -61,7 +61,9 @@ async function sendViaEmailJS(p) {
         ref_number:       p.ref_number,
         application_type: p.application_type,
         subject:          p.subject,
-        message:          p.message,
+        // EmailJS templates render {{message}} as literal text - strip the
+        // "**bold**" markers the Resend HTML path turns into <strong>.
+        message:          String(p.message || '').replace(/\*\*([^*\n]+)\*\*/g, '$1'),
         extra_details:    p.extra_details,
         reply_to:         p.reply_to
     };
@@ -561,13 +563,26 @@ function interviewRulesText() {
  * @param {string} opts.refNumber   - e.g. "JOB-4821"
  * @param {string} opts.submitBy    - ISO timestamp, shown as EAT
  * @param {string} [opts.note]      - optional note from the admin, included verbatim
+ * @param {object} [opts.demoLesson]- { subject, topic } chosen in the send dialog
  * @returns {{subject:string, message:string, extra_details:string, application_type:string}}
  */
-function buildInterviewFormInviteEmail({ toName, toEmail, refNumber, submitBy, note = '' }) {
+function buildInterviewFormInviteEmail({ toName, toEmail, refNumber, submitBy, note = '', demoLesson = null }) {
     const link = `${INTERVIEW_FORM_URL}?ref=${encodeURIComponent(refNumber)}`;
     const mins = interviewFormMinutes();
     const rules = interviewRulesText();
     const noteText = String(note || '').trim();
+    // Demo lesson block (migration_62): only rendered when the admin picked a
+    // topic from demo_lesson_topics. Angle brackets are stripped so the text
+    // can never inject markup into either the Resend HTML or the EmailJS
+    // fallback; the send-email function additionally escapes everything.
+    const dlSubject = demoLesson && demoLesson.subject ? cleanEmailText(demoLesson.subject, 80) : '';
+    const dlTopic = demoLesson && demoLesson.topic ? cleanEmailText(demoLesson.topic, 200) : '';
+    const demoBlock = (dlSubject && dlTopic)
+        ? `Demo lesson\n\n` +
+          `If your written responses are successful, you will be invited to a one-on-one interview, where you will teach a 10 to 15 minute demo lesson.\n\n` +
+          `**Your topic: ${dlTopic}**\n\n` +
+          `How you plan and deliver the lesson is entirely up to you. Please prepare in advance.\n\n`
+        : '';
 
     const body =
         `Hello ${toName || 'there'},\n\n` +
@@ -583,6 +598,7 @@ function buildInterviewFormInviteEmail({ toName, toEmail, refNumber, submitBy, n
         `- ${mins} minutes from the moment you press Start. The timer cannot be paused, so please start early enough to finish all your answers before the submit-by time above.\n` +
         `- Your answers save automatically as you type.\n\n` +
         `The rules:\n${rules}\n\n` +
+        demoBlock +
         (noteText ? `A note from our team:\n${noteText}\n\n` : '') +
         `If you have any questions, call or WhatsApp our help line on +254 791 197 950, or reply to this email.`;
 

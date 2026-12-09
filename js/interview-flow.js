@@ -51,15 +51,15 @@
    * submit_by and opens the form; the email only goes out after it succeeds,
    * and invite_email_sent_at is stamped only on a successful send.
    * Returns { ok, emailed, link, message, assessment }. */
-  async function sendWrittenInterviewForm({ app, submitByIso, note = '', ceoNote = '' }) {
-    const res = await adminSendInterviewForm(app.id, submitByIso, note, ceoNote);
+  async function sendWrittenInterviewForm({ app, submitByIso, note = '', ceoNote = '', demoLesson = null }) {
+    const res = await adminSendInterviewForm(app.id, submitByIso, note, ceoNote, demoLesson);
     if (!res || !res.ok) {
       return { ok: false, message: (res && (res.message || res.error)) || 'Could not open the interview form.' };
     }
     const link = interviewFormUrl(app.id);
     const email = await sendInterviewFormInviteEmail({
       toName: app.name, toEmail: app.email,
-      refNumber: app.id, submitBy: submitByIso, note
+      refNumber: app.id, submitBy: submitByIso, note, demoLesson
     });
     if (email && email.success) {
       await adminMarkInviteEmailSent(app.id).catch(() => {});
@@ -138,6 +138,12 @@
       '    </label>' +
       '    <div data-f="warn" style="display:none;font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:9px 12px;">' + warnText + '</div>' +
       '    <div data-f="err" style="display:none;font-size:12.5px;color:#b3261e;background:#fef2f2;border:1px solid #fecaca;border-radius:9px;padding:9px 12px;"></div>' +
+      '    <div data-f="demoWrap">' +
+      '      <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#374151;">Demo lesson subject <span style="font-weight:400;color:#6b7280;">(optional - adds a topic note to the email)</span>' +
+      '        <select data-f="demo" style="padding:9px 11px;border:1px solid #d1d5db;border-radius:9px;font-size:13.5px;background:#fff;"></select>' +
+      '      </label>' +
+      '      <div data-f="demoPreview" style="display:none;margin-top:6px;font-size:12px;color:#4b5563;background:#f7f5f0;border:1px solid #e5e0d5;border-radius:8px;padding:8px 10px;white-space:pre-wrap;line-height:1.5;"></div>' +
+      '    </div>' +
       '    <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#374151;">Note to the candidate <span style="font-weight:400;color:#6b7280;">(optional - included in the email)</span>' +
       '      <textarea data-f="note" rows="3" maxlength="1000" style="padding:9px 11px;border:1px solid #d1d5db;border-radius:9px;font-size:13.5px;resize:vertical;" placeholder="e.g. Please have your TSC certificate and a quiet space ready."></textarea>' +
       '    </label>' +
@@ -158,6 +164,118 @@
     const warnEl = ov.querySelector('[data-f="warn"]');
     const errEl = ov.querySelector('[data-f="err"]');
     const sendBtn = ov.querySelector('[data-f="send"]');
+    const demoSelect = ov.querySelector('[data-f="demo"]');
+    const demoPreview = ov.querySelector('[data-f="demoPreview"]');
+
+    // ---- Demo lesson subject (migration_62) ------------------------------
+    // demoChoices[i] = { subject, topic } or null for "No demo lesson note".
+    // demoPick = index into demoChoices, or '' while the admin must choose.
+    let demoChoices = [];
+    let demoPick = '';
+
+    const normSubject = s => String(s || '')
+      .replace(/\s*\([^)]*\)\s*/g, ' ')   // cert_course_name looks like "Maths (CBC)"
+      .replace(/\s+/g, ' ').trim().toLowerCase();
+
+    function applicantSubjects() {
+      // certCourseName is "Name (Curriculum)" entries joined with ", ".
+      const raw = String(app.certCourseName || app.cert_course_name || '');
+      const out = [];
+      raw.split(',').forEach(part => {
+        const n = normSubject(part);
+        if (n && !out.includes(n)) out.push(n);
+      });
+      return out;
+    }
+
+    function demoNotePreview(choice) {
+      if (!choice) return '';
+      return `Demo lesson\n\n` +
+        `If your written responses are successful, you will be invited to a one-on-one interview, where you will teach a 10 to 15 minute demo lesson.\n\n` +
+        `Your topic: ${choice.topic}\n\n` +
+        `How you plan and deliver the lesson is entirely up to you. Please prepare in advance.`;
+    }
+
+    function currentDemoLesson() {
+      if (demoPick === '' || demoPick == null) return { unset: true, lesson: null };
+      const c = demoChoices[Number(demoPick)];
+      return { unset: false, lesson: c || null };
+    }
+
+    function refreshDemoPreview() {
+      const { lesson } = currentDemoLesson();
+      if (lesson) {
+        demoPreview.textContent = demoNotePreview(lesson);
+        demoPreview.style.display = 'block';
+      } else {
+        demoPreview.style.display = 'none';
+        demoPreview.textContent = '';
+      }
+    }
+
+    function populateDemoTopics(topics) {
+      const wanted = applicantSubjects();
+      const matched = (topics || []).filter(t => wanted.includes(normSubject(t.subject)));
+      // De-duplicate topics (a subject may repeat across curricula).
+      const seen = new Set();
+      const unique = matched.filter(t => {
+        const k = normSubject(t.subject) + '|' + String(t.topic || '').toLowerCase();
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+      demoChoices = unique.map(t => ({ subject: t.subject, topic: t.topic }));
+      demoChoices.push(null); // "No demo lesson note" - always last
+
+      const subjectsWithTopics = wanted.filter(s =>
+        unique.some(t => normSubject(t.subject) === s));
+
+      let html = '';
+      if (subjectsWithTopics.length > 1) {
+        html += '<option value="" selected>Choose a demo lesson subject…</option>';
+      } else if (subjectsWithTopics.length === 0) {
+        html += '<option value="none" selected>No demo lesson note</option>';
+      } else {
+        html += '<option value="" disabled hidden>Choose…</option>';
+      }
+      unique.forEach((t, i) => {
+        html += `<option value="${i}">${escapeHtml(t.subject)} — ${escapeHtml(t.topic)}</option>`;
+      });
+      if (subjectsWithTopics.length > 0) {
+        html += '<option value="none">No demo lesson note</option>';
+      }
+      demoSelect.innerHTML = html;
+
+      // Preselect: resend keeps the stored choice; a single subject with
+      // topics defaults to it; multi-subject stays unchosen until picked.
+      const stored = app && app.demoLessonSubject && app.demoLessonTopic
+        ? unique.findIndex(t => t.subject === app.demoLessonSubject && t.topic === app.demoLessonTopic)
+        : -1;
+      if (stored >= 0) {
+        demoPick = String(stored);
+      } else if (subjectsWithTopics.length === 1) {
+        demoPick = '0';
+      } else if (subjectsWithTopics.length === 0) {
+        demoPick = 'none';
+      } else {
+        demoPick = '';
+      }
+      demoSelect.value = demoPick === '' ? (subjectsWithTopics.length > 1 ? '' : demoSelect.options[0].value) : demoPick;
+      if (demoPick === '') demoSelect.selectedIndex = 0;
+      refreshDemoPreview();
+    }
+
+    demoSelect.addEventListener('change', () => {
+      demoPick = demoSelect.value;
+      refreshDemoPreview();
+    });
+
+    // Topics load async (RLS already limits this to inviting scopes; a
+    // missing table just leaves "No demo lesson note" as the only choice).
+    Promise.resolve(typeof getDemoLessonTopics === 'function' ? getDemoLessonTopics() : [])
+      .then(populateDemoTopics)
+      .catch(() => populateDemoTopics([]));
+    populateDemoTopics([]); // immediate "none only" state until topics arrive
 
     const currentIso = () => eatLocalToIso(submitByEl.value);
     const refreshWarn = () => {
@@ -171,9 +289,11 @@
     ov.querySelector('[data-f="preview"]').addEventListener('click', () => {
       const iso = currentIso();
       if (!iso) { errEl.textContent = 'Choose a submit-by date and time first.'; errEl.style.display = 'block'; return; }
+      const { unset, lesson } = currentDemoLesson();
+      if (unset) { errEl.textContent = 'Choose a demo lesson subject or "No demo lesson note".'; errEl.style.display = 'block'; return; }
       const built = buildInterviewFormInviteEmail({
         toName: app.name, toEmail: app.email,
-        refNumber: app.id, submitBy: iso, note: noteEl.value
+        refNumber: app.id, submitBy: iso, note: noteEl.value, demoLesson: lesson
       });
       showEmailPreview(built.subject, built.message);
     });
@@ -186,12 +306,19 @@
         errEl.style.display = 'block';
         return;
       }
+      const demo = currentDemoLesson();
+      if (demo.unset) {
+        errEl.textContent = 'Choose a demo lesson subject or "No demo lesson note".';
+        errEl.style.display = 'block';
+        return;
+      }
       sendBtn.disabled = true;
       sendBtn.textContent = 'Sending...';
       try {
         const result = await sendWrittenInterviewForm({
           app, submitByIso: iso, note: noteEl.value,
-          ceoNote: typeof ceoNote === 'function' ? ceoNote() : (ceoNote || '')
+          ceoNote: typeof ceoNote === 'function' ? ceoNote() : (ceoNote || ''),
+          demoLesson: demo.lesson
         });
         if (!result.ok) {
           errEl.textContent = result.message || 'Could not send.';

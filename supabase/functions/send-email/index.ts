@@ -142,9 +142,18 @@ function esc(s: string): string {
 
 // Escapes the text, then turns web addresses into clickable links.
 function richText(text: string): string {
-  return esc(text.replace(/\r\n/g, '\n')).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]])/g, (url) => {
-    return `<a href="${url}" style="color:#a97c22;text-decoration:underline;">${url}</a>`;
-  });
+  return esc(text.replace(/\r\n/g, '\n'))
+    // "**bold**" markers (used by the interview invite's demo-lesson topic
+    // line) become <strong>; everything else stays plain escaped text.
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]])/g, (url) => {
+      return `<a href="${url}" style="color:#a97c22;text-decoration:underline;">${url}</a>`;
+    });
+}
+
+// Plain-text version: "**bold**" markers are formatting only - drop them.
+function plainText(text: string): string {
+  return text.replace(/\*\*([^*\n]+)\*\*/g, '$1');
 }
 
 interface MailParts {
@@ -314,7 +323,7 @@ Deno.serve(async (req: Request) => {
   const html = layout === 'received' ? buildReceivedHtml(parts) : buildDecisionHtml(parts);
 
   const plain =
-    `${greet ? `Dear ${toName},\n\n` : ''}${text}` +
+    `${greet ? `Dear ${toName},\n\n` : ''}${plainText(text)}` +
     (refNumber ? `\n\nReference: ${refNumber}` : '') +
     (extra ? `\n${extra}` : '') +
     `\n\n-- \nCKH International School, Admissions Office\nHelp line (WhatsApp): ${HELP_WHATSAPP}`;

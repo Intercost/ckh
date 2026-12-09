@@ -2131,15 +2131,34 @@ async function adminFinalizeExpiredInterviews() {
 // Two-stage interview flow (migration_57): send/resend the written form with
 // a submit-by cutoff, stamp the Email 1 send, and schedule the stage-2
 // one-on-one once the written attempt is submitted.
-async function adminSendInterviewForm(applicationId, submitByIso, note, ceoNote) {
+async function adminSendInterviewForm(applicationId, submitByIso, note, ceoNote, demoLesson) {
+  const dl = demoLesson || null;
   const { data, error } = await sb.rpc('admin_send_interview_form', {
     p_application_id: applicationId,
     p_submit_by: submitByIso,
     p_note: note || null,
-    p_ceo_note: ceoNote || null
+    p_ceo_note: ceoNote || null,
+    p_demo_subject: dl ? dl.subject : null,
+    p_demo_topic: dl ? dl.topic : null
   });
   if (error) return { success: false, message: error.message };
   return data || { success: false };
+}
+
+// Demo-lesson topics for the written-interview invite (migration_62).
+// RLS limits SELECT to the scopes that can send interview forms
+// (full / people / ceo); returns [] when the table does not exist yet.
+async function getDemoLessonTopics() {
+  try {
+    const { data, error } = await sb.from('demo_lesson_topics')
+      .select('subject, topic, sort_order')
+      .order('sort_order', { ascending: true })
+      .order('subject', { ascending: true });
+    if (error) return [];
+    return (data || []).map(row => ({ subject: row.subject, topic: row.topic, sortOrder: row.sort_order }));
+  } catch (_) {
+    return [];
+  }
 }
 
 async function adminMarkInviteEmailSent(applicationId) {
