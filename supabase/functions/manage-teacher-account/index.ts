@@ -123,11 +123,10 @@ Deno.serve(async (req) => {
     .eq('id', caller.id)
     .single();
 
-  // Password retrieval belongs to the Finance & Operations scope
-  // (admin/password-retrieval.html). Missing admin_scope = 'full' (pre-migration).
+  // Caller must be an admin; WHICH admin scope may run WHICH action is
+  // decided per action below. Missing admin_scope = 'full' (pre-migration_43).
   const callerScope = (callerProfile?.admin_scope as string | undefined) || 'full';
-  if (profileErr || !callerProfile || callerProfile.role !== 'admin'
-      || !['full', 'operations'].includes(callerScope)) {
+  if (profileErr || !callerProfile || callerProfile.role !== 'admin') {
     return jsonResponse({ success: false, message: 'Admin access required' }, 403);
   }
 
@@ -142,6 +141,24 @@ Deno.serve(async (req) => {
   }
 
   const action = body.action as string;
+
+  // Per-action scope map (migration_60 added 'marketing'/'ceo' scopes -
+  // neither may touch accounts or passwords):
+  //   create / reset_password / remove  -> Teacher Management page
+  //     (people scope) plus operations (they already had it).
+  //   reset_password_for_user           -> the Password Retrieval page
+  //     (operations + ceo scopes) plus full. 'people' may NOT reset
+  //     arbitrary student/teacher passwords.
+  const ACTION_SCOPES: Record<string, string[]> = {
+    create: ['full', 'people', 'operations'],
+    reset_password: ['full', 'people', 'operations'],
+    remove: ['full', 'people', 'operations'],
+    reset_password_for_user: ['full', 'operations', 'ceo'],
+  };
+  const allowedScopes = ACTION_SCOPES[action];
+  if (!allowedScopes || !allowedScopes.includes(callerScope)) {
+    return jsonResponse({ success: false, message: 'Admin access required' }, 403);
+  }
 
   try {
     if (action === 'create') {

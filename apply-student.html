@@ -17,6 +17,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/supabaseClient.js"></script>
     <script src="js/db.js"></script>
+    <script src="js/turnstile.js"></script>
     <script src="js/password-strength.js"></script>
 
     <!-- EmailJS -->
@@ -1514,6 +1515,18 @@
             };
 
             try {
+                // Cloudflare Turnstile (disabled until CKH_TURNSTILE is
+                // configured - see js/turnstile.js).
+                const captchaToken = (typeof ckhCaptchaToken === 'function') ? await ckhCaptchaToken() : 'disabled';
+                if (captchaToken !== 'disabled' && !captchaToken) {
+                    const errEl = document.getElementById('easy-global-error');
+                    errEl.textContent = 'Verification did not complete. Please try again.';
+                    errEl.style.display = 'block';
+                    btn.disabled = false;
+                    btn.textContent = 'Submit Application';
+                    return;
+                }
+
                 // Duplicate guard: same email + same programme already pending
                 // or approved in the last 30 days -> no new row, no emails.
                 // The RPC returns only true/false - never the reference,

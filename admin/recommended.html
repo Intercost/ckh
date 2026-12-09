@@ -295,9 +295,9 @@
       title: name,
       name,
       type: mimeType,
-      getUrl: () => getSignedDocumentUrl(path),
+      getUrl: () => getSignedDocumentUrl(path, 300, null, 'view'),
       getDownloadUrl: async () => {
-        const url = await getSignedDocumentUrl(path, 3600, name);
+        const url = await getSignedDocumentUrl(path, 300, applicationDocumentFileName({ name, path }), 'download');
         if (!url) throw new Error('unavailable');
         return url;
       }

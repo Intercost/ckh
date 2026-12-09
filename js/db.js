@@ -61,6 +61,20 @@ function escapeHtml(value) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
+// Returns the URL only if it is a safe http(s) link (or a same-site relative
+// path); anything else - javascript:, data:, vbscript:, protocol-relative
+// external links - becomes '#'. Use whenever a DB-stored URL is placed in href.
+function safeUrl(value) {
+  const s = String(value == null ? '' : value).trim();
+  if (!s) return '';
+  if (s.startsWith('/') && !s.startsWith('//')) return s;
+  try {
+    const u = new URL(s);
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? s : '';
+  } catch (e) {
+    return '';
+  }
+}
 
 // Small toast for action feedback (bookings, cancellations, etc.). Pinned
 // bottom-right on desktop and bottom-centre on phones (see .ckh-toast in
@@ -375,11 +389,30 @@ async function getStoredNotificationItems(user) {
       id: `ntf-${n.dedupe_key || n.id}`,
       title: n.title,
       detail: n.detail || '',
-      href: resolveStoredNotificationHref(n)
+      href: safePortalHref(resolveStoredNotificationHref(n))
     }));
   } catch (_) {
     return [];
   }
+}
+
+// Notification hrefs are rendered into <a href> and used for
+// window.location.href - a javascript:/data:/external URL stored in the
+// notifications table would become a stored-XSS / open-redirect vector.
+// Only same-site relative URLs are allowed through.
+function safePortalHref(href) {
+  const h = String(href || '').trim();
+  if (!h || h === '#') return '#';
+  if (/^(javascript|data|vbscript)\s*:/i.test(h)) return '#';
+  if (/^\/\//.test(h)) return '#'; // protocol-relative -> external
+  if (/^[a-z][a-z0-9+.-]*:/i.test(h)) {
+    // Absolute URL: only allow this site's own origin.
+    try {
+      if (new URL(h, window.location.href).origin === window.location.origin) return h;
+    } catch (_) { /* fall through */ }
+    return '#';
+  }
+  return h; // relative path or #anchor - safe
 }
 
 // Stored notifications were saved with a plain page link (e.g. assignments.html).
@@ -407,7 +440,7 @@ function resolveStoredNotificationHref(n) {
 
 async function getPortalNotificationItems(user) {
   const items = [];
-  const add = (id, title, detail, href) => items.push({ id: String(id), title, detail, href });
+  const add = (id, title, detail, href) => items.push({ id: String(id), title, detail, href: safePortalHref(href) });
   items.push(...await getStoredNotificationItems(user));
   if (user.role === 'admin') {
     const [admissions, jobs] = await Promise.all([getDB(DB_KEYS.ADMISSIONS), getDB(DB_KEYS.TEACHER_APPLICATIONS)]);
@@ -1489,14 +1522,83 @@ async function resetUserPassword(userId) {
 // Supabase Storage helpers for application documents
 // ---------------------------------------------------------------------
 
-// Upload a File object to the 'applications' bucket. Returns
-// { success, path } on success or { success:false, message } on failure.
-// upsert:false matches apply-teacher.html - the anon INSERT policy does not
-// grant UPDATE, so upsert can fail even for a brand-new path.
-async function uploadApplicationDocument(path, file) {
-  const { data, error } = await sb.storage.from('applications').upload(path, file, { upsert: false });
-  if (error) { console.error('uploadApplicationDocument error:', error.message); return { success: false, message: error.message }; }
-  return { success: true, path: data.path };
+// Upload an application document through the upload-application-document
+// Edge Function - the ONLY write path into the 'applications' bucket since
+// migration_61 removed the anonymous storage INSERT policy. The function
+// verifies the real file type by magic bytes, enforces per-type size caps,
+// generates the storage path itself and rate-limits uploads.
+//
+// applicationId: the application reference the file belongs to (e.g. the
+//   JOB-#### ref apply-teacher.html generates, or the ref on the tracking
+//   page). docKey chooses the allowed types:
+//     tsc | certificate | idPassport | response | registration -> PDF/JPG/PNG
+//     cv -> PDF or DOCX (macro-free)   attachment -> admin attach (PDF/JPG/PNG/DOCX)
+// Returns { success, path, name, type, ext } or { success:false, message }.
+const APPLICATION_DOC_RULES = {
+  idPassport:   { exts: ['pdf', 'jpg', 'jpeg', 'png'], maxBytes: 5 * 1024 * 1024 },
+  tsc:          { exts: ['pdf', 'jpg', 'jpeg', 'png'], maxBytes: 10 * 1024 * 1024 },
+  certificate:  { exts: ['pdf', 'jpg', 'jpeg', 'png'], maxBytes: 10 * 1024 * 1024 },
+  response:     { exts: ['pdf', 'jpg', 'jpeg', 'png'], maxBytes: 10 * 1024 * 1024 },
+  registration:{ exts: ['pdf', 'jpg', 'jpeg', 'png'], maxBytes: 10 * 1024 * 1024 },
+  attachment:   { exts: ['pdf', 'jpg', 'jpeg', 'png', 'docx'], maxBytes: 10 * 1024 * 1024 },
+  cv:           { exts: ['pdf', 'docx'], maxBytes: 10 * 1024 * 1024 }
+};
+
+async function uploadApplicationDocument(applicationId, docKey, file) {
+  const rule = APPLICATION_DOC_RULES[docKey];
+  if (!rule) return { success: false, message: 'Unsupported document type.' };
+  const ext = String(file && file.name ? file.name.split('.').pop() : '').toLowerCase();
+  if (!rule.exts.includes(ext)) {
+    const allowed = docKey === 'cv' ? 'a PDF or DOCX' : 'a PDF, JPG or PNG';
+    return { success: false, message: `Please upload ${allowed} file.` };
+  }
+  if (file.size > rule.maxBytes) {
+    const mb = Math.round(rule.maxBytes / (1024 * 1024));
+    return { success: false, message: `The file must be ${mb} MB or smaller.` };
+  }
+  const form = new FormData();
+  form.append('applicationId', String(applicationId || ''));
+  form.append('docKey', docKey);
+  form.append('file', file, file.name);
+  let data = null, error = null;
+  try {
+    const res = await sb.functions.invoke('upload-application-document', { body: form });
+    data = res.data; error = res.error;
+  } catch (e) {
+    error = e;
+  }
+  if (error) {
+    // FunctionsHttpError carries the Response on .context - read the JSON
+    // message the function sent so the user sees the real reason.
+    let message = (error && error.message) || 'Upload failed.';
+    try {
+      if (error && error.context && typeof error.context.json === 'function') {
+        const body = await error.context.json();
+        if (body && body.error) message = body.error;
+      }
+    } catch (_) { /* keep the generic message */ }
+    console.error('uploadApplicationDocument error:', message);
+    return { success: false, message };
+  }
+  if (!data || !data.success) {
+    return { success: false, message: (data && data.error) || 'Upload failed.' };
+  }
+  return { success: true, path: data.path, name: data.name, type: data.type, ext: data.ext };
+}
+
+// Force a safe download filename for an application document: the stored
+// doc name is a label ("National ID / Passport"), the REAL extension comes
+// from the generated storage path - never the client's original filename.
+function applicationDocumentFileName(doc) {
+  const path = String((doc && doc.path) || '');
+  const ext = (path.match(/\.([a-z0-9]{2,5})$/i) || [])[1]
+    || (String((doc && doc.type) || '').split('/').pop() || 'bin');
+  const base = String((doc && doc.name) || 'document')
+    .replace(/[^\w.\- ]+/g, '_')
+    .replace(/\.[A-Za-z0-9]{2,5}$/, '')   // drop a stale extension first
+    .replace(/\s+/g, '-')
+    .slice(0, 60) || 'document';
+  return `${base}.${String(ext).toLowerCase()}`;
 }
 
 // Admin: attach a document to a teacher application on the applicant's behalf
@@ -1544,13 +1646,21 @@ async function adminAttachApplicationDocument(applicationId, doc) {
   return { success: true, backToReview: wasMoreInfo };
 }
 
-// Generate a temporary signed URL (1-hour expiry) for an admin to view or
-// download a document stored in the 'applications' bucket. Returns null on
+// Generate a short-lived signed URL (5 minutes) for an admin to view or
+// download a document stored in the 'applications' bucket. Each call is
+// written to public.document_access_log (fire-and-forget). Returns null on
 // error (e.g. if the path doesn't exist).
-async function getSignedDocumentUrl(path, expiresInSeconds = 3600, downloadName = null) {
+async function getSignedDocumentUrl(path, expiresInSeconds = 300, downloadName = null, action = 'view') {
   const opts = downloadName ? { download: downloadName } : undefined;
   const { data, error } = await sb.storage.from('applications').createSignedUrl(path, expiresInSeconds, opts);
   if (error) { console.error('getSignedDocumentUrl error:', error.message); return null; }
+  try {
+    sb.rpc('admin_log_document_access', {
+      p_path: path,
+      p_action: action === 'download' ? 'download' : 'view',
+      p_application_id: String(path || '').split('/')[0] || null
+    });
+  } catch (_) { /* logging must never break the viewer */ }
   return data.signedUrl;
 }
 
@@ -2909,7 +3019,8 @@ async function getGalleryItems() {
     const { data, error } = await sb.from('gallery_items').select('*')
       .eq('is_published', true)
       .order('sort_order', { ascending: false })
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(500);
     if (error) { console.error('getGalleryItems error:', error.message); return []; }
     return (data || []).map(rowToCamel);
   } catch (_) {

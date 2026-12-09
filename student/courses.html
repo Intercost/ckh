@@ -216,11 +216,11 @@
       <div class="course-card">
         <div class="course-header">
           <h2 class="course-title">${escapeHtml(c.name)}</h2>
-          ${c.room ? `<a href="${c.room}" target="_blank" class="btn btn-gold btn-sm">Join online session</a>` : ''}
+          ${c.room && safeUrl(c.room) ? `<a href="${escapeHtml(safeUrl(c.room))}" target="_blank" rel="noopener" class="btn btn-gold btn-sm">Join online session</a>` : ''}
         </div>
         <div class="course-meta">
           <span>Teacher: <strong>${escapeHtml(c.teacher || 'Unassigned')}</strong></span>
-          ${c.room ? `<span>Online: <a href="${escapeHtml(c.room)}" target="_blank" rel="noopener" style="color:var(--gold-600);">${escapeHtml(c.room)}</a></span>` : '<span style="color:var(--ink-soft);">No link yet</span>'}
+          ${c.room && safeUrl(c.room) ? `<span>Online: <a href="${escapeHtml(safeUrl(c.room))}" target="_blank" rel="noopener" style="color:var(--gold-600);">${escapeHtml(c.room)}</a></span>` : '<span style="color:var(--ink-soft);">No link yet</span>'}
         </div>
         ${materials.length ? `<div style="margin-top:14px;"><h3 style="margin:0 0 8px;font-size:16px;">Learning materials</h3>${materialRows.join('')}</div>` : ''}
       </div>`;

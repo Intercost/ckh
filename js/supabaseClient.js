@@ -18,3 +18,11 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 
 // Expose the shared client to pages that check window.sb before using it.
 window.sb = sb;
+
+// Cloudflare Turnstile (CAPTCHA) for the public application forms.
+// DISABLED until you create keys in the Cloudflare dashboard. To enable:
+//   enabled: true, siteKey: '<your site key>' - then include js/turnstile.js
+//   on the apply pages and add SERVER-SIDE token verification (see
+//   SECURITY_AUDIT.md). Never put the SECRET key in this file - it must stay
+//   in Supabase Edge Function secrets only.
+window.CKH_TURNSTILE = { enabled: false, siteKey: '' };

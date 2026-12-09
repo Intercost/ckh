@@ -416,11 +416,9 @@
     try {
       for (const file of files) {
         statusEl.textContent = 'Uploading ' + file.name + '...';
-        const safeName = String(file.name).replace(/[^\w.\-]+/g, '_');
-        const path = `teachers/${app.id}/response/${Date.now()}-${safeName}`;
-        const { error: upErr } = await sb.storage.from('applications').upload(path, file, { upsert: false });
-        if (upErr) throw new Error(`Could not upload "${file.name}": ${upErr.message}`);
-        docs.push({ name: file.name, path, type: file.type || '', kind: '' });
+        const up = await uploadApplicationDocument(app.id, 'response', file);
+        if (!up.success) throw new Error(`Could not upload "${file.name}": ${up.message || 'unknown error'}`);
+        docs.push({ name: up.name || file.name, path: up.path, type: up.type || file.type || '', kind: '' });
       }
       statusEl.textContent = 'Sending...';
       const res = await respondToMoreInfoRequest(app.id, currentUser.email, docs);
@@ -485,16 +483,14 @@
       btn.disabled = true;
       status.style.color = 'var(--ink-soft)';
       status.textContent = 'Uploading your certificate...';
-      const safeName = String(certFile.name).replace(/[^\w.\-]+/g, '_');
-      const path = `teachers/vacancy-${currentUser.id}/${Date.now()}-${safeName}`;
-      const { error: upErr } = await sb.storage.from('applications').upload(path, certFile, { upsert: false });
+      const up = await uploadApplicationDocument('vacancy-' + currentUser.id, 'registration', certFile);
       btn.disabled = false;
-      if (upErr) {
+      if (!up.success) {
         status.style.color = '#b3261e';
-        status.textContent = 'Certificate upload failed: ' + upErr.message;
+        status.textContent = 'Certificate upload failed: ' + (up.message || 'unknown error');
         return;
       }
-      registrationDoc = { name: 'Teacher registration certificate (TSC)', path, type: certFile.type, kind: 'registration_certificate' };
+      registrationDoc = { name: 'Teacher registration certificate (TSC)', path: up.path, type: up.type || certFile.type, kind: 'registration_certificate' };
     }
 
     if (!confirm(`Apply for ${ids.length} ${ids.length === 1 ? 'vacancy' : 'vacancies'}?`)) return;

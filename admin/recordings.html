@@ -186,8 +186,9 @@
     document.getElementById('watchMeta').textContent=[r.subject,r.grade,fmtLessonDate(r.lesson_date),r.teacher_name?('Teacher: '+r.teacher_name):''].filter(Boolean).join(' · ');
     const frame=document.getElementById('watchFrame'),loading=document.getElementById('watchLoading'),errBox=document.getElementById('watchError');
     loading.style.display='block';errBox.style.display='none';frame.style.display='none';frame.src='about:blank';
-    document.getElementById('watchOpenLink').href=r.drive_url;
-    document.getElementById('watchOpenLink2').href=r.drive_url;
+    const safeDriveUrl = (typeof safeUrl === 'function' ? safeUrl(r.drive_url) : '') || '#';
+    document.getElementById('watchOpenLink').href=safeDriveUrl;
+    document.getElementById('watchOpenLink2').href=safeDriveUrl;
     document.getElementById('watchModal').classList.add('open');
     if (window.RecordingPlayer) RecordingPlayer.attach({
       backdrop: document.getElementById('watchModal'),

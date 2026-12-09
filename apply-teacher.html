@@ -722,7 +722,7 @@
                 <!-- Step 5 -->
                 <div class="form-card" id="step-5">
                     <h2>Documents</h2>
-                    <p class="help-text">CV/Résumé and your teacher registration certificate (TSC) are required. Other documents are strongly recommended. Accepted: PDF, DOCX, JPG, PNG. Max 5MB each.</p>
+                    <p class="help-text">CV/Résumé and your teacher registration certificate (TSC) are required. Other documents are strongly recommended. Accepted: PDF, JPG or PNG (CV: PDF or DOCX). Max 5MB for ID/photos, 10MB for other documents.</p>
 
                     <div class="form-group">
                         <label>Teacher registration certificate (TSC)* (REQUIRED)</label>
@@ -742,7 +742,7 @@
                             <div class="drop-zone-icon">📄</div>
                             <div>Drag & drop your file here or</div>
                             <button type="button" class="btn-upload">Browse files</button>
-                            <input type="file" id="fileCv" accept=".pdf,.doc,.docx" required>
+                            <input type="file" id="fileCv" accept=".pdf,.docx" required>
                             <div class="file-name-display" id="name-cv"></div>
                         </div>
                         <div class="error-message" id="err-cv">Please upload your CV before proceeding.</div>
@@ -754,7 +754,7 @@
                             <div class="drop-zone-icon">🎓</div>
                             <div>Drag & drop your file here or</div>
                             <button type="button" class="btn-upload">Browse files</button>
-                            <input type="file" id="fileCert" accept=".pdf,.jpg,.png,.doc,.docx">
+                            <input type="file" id="fileCert" accept=".pdf,.jpg,.jpeg,.png">
                             <div class="file-name-display" id="name-cert"></div>
                         </div>
                     </div>
@@ -873,6 +873,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/supabaseClient.js"></script>
     <script src="js/db.js"></script>
+    <script src="js/turnstile.js"></script>
 
     <!-- EmailJS -->
     <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
@@ -1585,6 +1586,18 @@
                     return;
                 }
 
+                // Cloudflare Turnstile (disabled until CKH_TURNSTILE is
+                // configured - see js/turnstile.js). When enabled, a missing
+                // token blocks the submit.
+                const captchaToken = (typeof ckhCaptchaToken === 'function') ? await ckhCaptchaToken() : 'disabled';
+                if (captchaToken !== 'disabled' && !captchaToken) {
+                    showSubmissionError(new Error('Verification did not complete. Please try again.'));
+                    btnNext.disabled = false;
+                    btnPrev.disabled = false;
+                    submitInFlight = false;
+                    return;
+                }
+
                 // Duplicate guard: same email + same vacancy already pending or
                 // approved in the last 30 days -> no upload, no row, no emails.
                 // The RPC returns only true/false - never the reference,
@@ -1626,11 +1639,13 @@
                     for (let i = 0; i < filesToUpload.length; i++) {
                         const df = filesToUpload[i];
                         const file = df.file;
-                        const path = `teachers/${ref}/${df.key}/${file.name}`;
                         updateUploadFile(df.key, 'uploading', i + 1, filesToUpload.length);
-                        const { error } = await sb.storage.from('applications').upload(path, file, { upsert: false });
-                        if (error) throw new Error(`${df.label} upload failed: ${error.message}`);
-                        uploadedDocs.push({ name: df.label, path, type: file.type, ...(df.kind ? { kind: df.kind } : {}) });
+                        // uploadApplicationDocument -> upload-application-document
+                        // Edge Function: server-side magic-byte/type/size checks,
+                        // generated storage path, rate limits (migration_61).
+                        const up = await uploadApplicationDocument(ref, df.key, file);
+                        if (!up.success) throw new Error(`${df.label} upload failed: ${up.message || 'unknown error'}`);
+                        uploadedDocs.push({ name: up.name || df.label, path: up.path, type: up.type || file.type, ...(df.kind ? { kind: df.kind } : {}) });
                         updateUploadFile(df.key, 'complete', i + 1, filesToUpload.length);
                     }
                     uploadProgressMessage.textContent = 'Files uploaded. Saving your application…';

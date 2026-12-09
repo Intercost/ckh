@@ -402,11 +402,11 @@
             try {
                 for (const file of files) {
                     btn.textContent = 'Uploading ' + file.name + '...';
-                    const safeName = String(file.name).replace(/[^\w.\-]+/g, '_');
-                    const path = `teachers/${trackedRef}/response/${Date.now()}-${safeName}`;
-                    const up = await uploadApplicationDocument(path, file);
+                    // Edge Function validates type/size server-side and
+                    // generates the storage path (migration_61).
+                    const up = await uploadApplicationDocument(trackedRef, 'response', file);
                     if (!up.success) throw new Error(`Could not upload "${file.name}": ${up.message || 'unknown error'}`);
-                    docs.push({ name: file.name, path: up.path, type: file.type || '', kind: '' });
+                    docs.push({ name: up.name || file.name, path: up.path, type: up.type || file.type || '', kind: '' });
                 }
                 btn.textContent = 'Sending...';
                 const res = await respondToMoreInfoRequest(trackedRef, trackedEmail, docs);

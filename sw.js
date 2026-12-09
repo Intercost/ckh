@@ -1,7 +1,7 @@
 /* CKH App service worker - makes the portal installable and usable offline.
    Only same-origin GET requests are touched; Sup/EmailJS API calls are
    cross-origin and always go to the network. */
-const CACHE = 'ckh-app-v37';
+const CACHE = 'ckh-app-v38';
 const PRECACHE = [
   './',
   'index.html',
@@ -16,6 +16,7 @@ const PRECACHE = [
   'js/interview-rules.js',
   'js/interview-flow.js',
   'js/parent-portal.js',
+  'js/turnstile.js',
   'ckh-nobg.png',
   'manifest.webmanifest'
 ];
@@ -38,6 +39,19 @@ function isStaticAsset(pathname) {
   return /\.(css|js|png|jpg|jpeg|svg|ico|webmanifest|woff2?|ttf|otf)$/i.test(pathname);
 }
 
+// Never store a response the server marked private/no-store (admin and
+// authenticated portal pages send Cache-Control: no-store via vercel.json).
+function cacheable(response) {
+  const cc = response.headers.get('Cache-Control') || '';
+  return response.ok && !/no-store|private/i.test(cc);
+}
+
+// Admin pages are never written to the cache: they hold no secrets in the
+// markup, but there is no reason to keep them on a shared device either.
+function isAdminPage(pathname) {
+  return /^\/admin\//.test(pathname);
+}
+
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -52,10 +66,19 @@ self.addEventListener('fetch', event => {
   // Page navigations: network first, fall back to the cached page, then the
   // cached home page so the app still opens offline.
   if (request.mode === 'navigate') {
+    if (isAdminPage(url.pathname)) {
+      event.respondWith(
+        fetch(request).catch(() => new Response(
+          '<!doctype html><meta charset="utf-8"><title>Offline</title><p style="font-family:sans-serif;padding:2rem">You are offline. Admin pages are not stored offline - reconnect and try again.</p>',
+          { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+        ))
+      );
+      return;
+    }
     event.respondWith(
       fetch(request)
         .then(response => {
-          if (response.ok) {
+          if (cacheable(response)) {
             const copy = response.clone();
             caches.open(CACHE).then(c => c.put(request, copy));
           }
@@ -74,7 +97,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(
       fetch(request)
         .then(response => {
-          if (response.ok) {
+          if (cacheable(response)) {
             const copy = response.clone();
             caches.open(CACHE).then(c => c.put(request, copy));
           }
@@ -92,7 +115,7 @@ self.addEventListener('fetch', event => {
       caches.open(CACHE).then(cache =>
         cache.match(request).then(hit => {
           const network = fetch(request).then(response => {
-            if (response.ok) cache.put(request, response.clone());
+            if (cacheable(response)) cache.put(request, response.clone());
             return response;
           }).catch(() => hit);
           return hit || network;

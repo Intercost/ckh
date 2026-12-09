@@ -612,7 +612,7 @@
         <td data-label="Size">${esc(fmtSize(r.size_bytes))}</td>
         <td class="table-actions" data-label="Actions"><div class="lt-rowbtns">
           <button type="button" class="lt-mini" data-watch="${esc(r.id)}">Watch</button>
-          <a class="lt-mini" href="${esc(r.drive_url)}" target="_blank" rel="noopener">Open in Drive</a>
+          <a class="lt-mini" href="${esc(safeUrl(r.drive_url))}" target="_blank" rel="noopener">Open in Drive</a>
         </div></td>
       </tr>`).join('');
   }
@@ -629,7 +629,7 @@
     if (!r) return;
     $('watchTitle').textContent = r.title;
     $('watchFrame').src = `https://drive.google.com/file/d/${encodeURIComponent(r.drive_file_id)}/preview`;
-    $('watchOpen').href = r.drive_url;
+    $('watchOpen').href = safeUrl(r.drive_url) || '#';
     $('watchModal').classList.add('open');
     if (window.RecordingPlayer) RecordingPlayer.attach({
       backdrop: $('watchModal'),

@@ -457,7 +457,7 @@
         <div class="profile-field" id="jobModalAttachWrap">
           <label>Attach a document for this applicant</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <input type="file" id="jobAttachFile" accept=".pdf,.jpg,.jpeg,.png" style="font-size:13px;flex:1;min-width:200px;">
+            <input type="file" id="jobAttachFile" accept=".pdf,.jpg,.jpeg,.png,.docx" style="font-size:13px;flex:1;min-width:200px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="attachJobDocument()">Upload &amp; attach</button>
           </div>
           <div class="vacancy-note" style="margin-top:6px;">For applicants who cannot upload themselves (e.g. they emailed or WhatsApped the file). If the application is waiting for more info, attaching a document sends it back to Pending review.</div>
@@ -1716,9 +1716,9 @@
       title: name,
       name,
       type: mimeType,
-      getUrl: () => getSignedDocumentUrl(path),
+      getUrl: () => getSignedDocumentUrl(path, 300, null, 'view'),
       getDownloadUrl: async () => {
-        const url = await getSignedDocumentUrl(path, 3600, name);
+        const url = await getSignedDocumentUrl(path, 300, applicationDocumentFileName({ name, path }), 'download');
         if (!url) throw new Error('unavailable');
         return url;
       }
@@ -1961,11 +1961,11 @@
     if (!file) { msgEl.style.color = '#b3261e'; msgEl.textContent = 'Choose a file first.'; return; }
     if (file.size > 10 * 1024 * 1024) { msgEl.style.color = '#b3261e'; msgEl.textContent = 'Files must be 10MB or smaller.'; return; }
     msgEl.textContent = 'Uploading...';
-    const safeName = String(file.name).replace(/[^\w.\-]+/g, '_');
-    const path = `teachers/${applicationId}/admin/${Date.now()}-${safeName}`;
-    const up = await uploadApplicationDocument(path, file);
+    // 'attachment' docKey = admin-only uploads (Edge Function checks the
+    // caller is a people/full admin); server validates type by magic bytes.
+    const up = await uploadApplicationDocument(applicationId, 'attachment', file);
     if (!up.success) { msgEl.style.color = '#b3261e'; msgEl.textContent = 'Upload failed: ' + (up.message || 'unknown error'); return; }
-    const res = await adminAttachApplicationDocument(applicationId, { name: file.name, path: up.path, type: file.type || '' });
+    const res = await adminAttachApplicationDocument(applicationId, { name: up.name || file.name, path: up.path, type: up.type || file.type || '' });
     if (!res.success) { msgEl.style.color = '#b3261e'; msgEl.textContent = 'Upload succeeded but could not attach it: ' + (res.message || 'unknown error'); return; }
     msgEl.style.color = '#176b3a';
     msgEl.textContent = res.backToReview

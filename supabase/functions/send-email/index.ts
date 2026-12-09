@@ -81,6 +81,11 @@ function json(req: Request, status: number, body: unknown): Response {
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX_PER_IP = 30;
 const hits = new Map<string, number[]>();
+// Per-recipient cap (longer window): one address can never be mail-bombed
+// through this endpoint even from many IPs.
+const RECIPIENT_WINDOW_MS = 60 * 60 * 1000;
+const RATE_MAX_PER_RECIPIENT = 10;
+const recipientHits = new Map<string, number[]>();
 
 function rateLimited(ip: string): boolean {
   const now = Date.now();
@@ -93,6 +98,21 @@ function rateLimited(ip: string): boolean {
   hits.set(ip, recent);
   if (hits.size > 5000) {
     for (const [k, v] of hits) if (v.every((t) => now - t >= RATE_WINDOW_MS)) hits.delete(k);
+  }
+  return false;
+}
+
+function recipientLimited(to: string): boolean {
+  const now = Date.now();
+  const recent = (recipientHits.get(to) ?? []).filter((t) => now - t < RECIPIENT_WINDOW_MS);
+  if (recent.length >= RATE_MAX_PER_RECIPIENT) {
+    recipientHits.set(to, recent);
+    return true;
+  }
+  recent.push(now);
+  recipientHits.set(to, recent);
+  if (recipientHits.size > 5000) {
+    for (const [k, v] of recipientHits) if (v.every((t) => now - t >= RECIPIENT_WINDOW_MS)) recipientHits.delete(k);
   }
   return false;
 }
@@ -284,6 +304,7 @@ Deno.serve(async (req: Request) => {
   const replyTo = EMAIL_RE.test(replyToRaw) ? replyToRaw : DEFAULT_REPLY_TO;
 
   if (!EMAIL_RE.test(to)) return json(req, 400, { ok: false, error: 'A valid recipient email is required' });
+  if (recipientLimited(to)) return json(req, 429, { ok: false, error: 'Too many emails to this address. Please wait a while.' });
   if (!subject) return json(req, 400, { ok: false, error: 'Subject is required' });
   if (!text) return json(req, 400, { ok: false, error: 'Message body is required' });
 

@@ -112,11 +112,12 @@ Deno.serve(async (req) => {
     .select('*')
     .eq('id', caller.id)
     .single();
-  // Parent password retrieval sits on the same Password Retrieval page as
-  // teacher resets -> Finance & Operations scope. Missing scope = 'full'.
+  // Parent accounts are provisioned from the Admissions page (people
+  // scope) and parent password resets sit on the Password Retrieval page
+  // (operations/ceo). 'marketing' and non-admins stay excluded.
   const callerScope = (callerProfile?.admin_scope as string | undefined) || 'full';
   if (profileErr || !callerProfile || callerProfile.role !== 'admin'
-      || !['full', 'operations'].includes(callerScope)) {
+      || !['full', 'people', 'operations', 'ceo'].includes(callerScope)) {
     return json({ success: false, message: 'Admin access required' }, 403);
   }
 

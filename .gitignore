@@ -5,3 +5,10 @@ supabase/.temp/
 .env
 .env.*
 *.log
+
+# Secrets - never commit credentials or keys
+*.pem
+*.key
+*service*role*
+*secret*
+!.env.example
