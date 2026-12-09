@@ -107,12 +107,21 @@
         <div id="pendingList" class="pending-list"></div>
       </div>
 
+      <div class="card" id="marketingCard" style="display:none;">
+        <h3>Marketing</h3>
+        <div id="marketingStats"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+          <a class="btn btn-outline btn-sm" href="gallery.html">Open Gallery</a>
+          <a class="btn btn-outline btn-sm" href="communication.html">Messages</a>
+        </div>
+      </div>
+
       <div class="card" id="recentTeachersCard">
         <h3>Recently added teachers <span class="more" style="cursor:pointer;" onclick="window.location.href='teachers.html'">Manage →</span></h3>
         <div id="recentTeachersList"></div>
       </div>
 
-      <div class="card span2">
+      <div class="card span2" id="attendanceCard">
         <h3>Attendance overview by course</h3>
         <div id="attendanceOverview" style="display:flex;flex-direction:column;gap:14px;"></div>
       </div>
@@ -273,9 +282,12 @@
 
   async function loadDashboard() {
     dashScope = adminScopeOf(currentUser) || 'full';
+    const isMarketing = dashScope === 'marketing';
     document.getElementById('feeCollectionCard').style.display = canSee('finance') ? '' : 'none';
     document.getElementById('recentTeachersCard').style.display = canSee('teachers') ? '' : 'none';
     document.getElementById('studentsModalFooter').style.display = canSee('admissions') ? '' : 'none';
+    document.getElementById('attendanceCard').style.display = isMarketing ? 'none' : '';
+    document.getElementById('marketingCard').style.display = isMarketing ? '' : 'none';
     const teachers = await getAllTeachers();
     const students = await getAllStudents();
     const courses = await getDB(DB_KEYS.COURSES) || [];
@@ -387,6 +399,18 @@
       pendingList.innerHTML = '<div class="empty-state">Nothing needs your attention. 🎉</div>';
     } else {
       pendingList.innerHTML = scopedPending.map(p => `<button type="button" class="list-row list-row-link" onclick="window.location.href='${p.href}'"><div><div class="t">${p.t}</div><div class="d">${p.d}</div></div><span class="tag-soft ${p.cls}">${p.tag}</span></button>`).join('');
+    }
+
+    // Marketing officer dashboard: application/enquiry counts + shortcuts.
+    // Everything money- or credential-related is already hidden above.
+    if (isMarketing) {
+      const weekAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const appsThisWeek = teacherApps.filter(a => a.submittedAt && new Date(a.submittedAt).getTime() >= weekAgoMs).length;
+      document.getElementById('marketingStats').innerHTML = [
+        `<div class="list-row"><div><div class="t">Teacher applications</div><div class="d">${teacherApps.length} total · ${appsThisWeek} in the last 7 days</div></div></div>`,
+        `<div class="list-row"><div><div class="t">Students</div><div class="d">${students.length} enrolled accounts</div></div></div>`,
+        `<div class="list-row"><div><div class="t">Teachers</div><div class="d">${teachers.length} staff accounts</div></div></div>`
+      ].join('');
     }
 
     // Recently added teachers

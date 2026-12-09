@@ -67,6 +67,24 @@
         .t-menu hr { border: 0; border-top: 1px solid var(--line, rgba(10,39,79,0.14)); margin: 6px 0; }
         .t-menu button.t-danger { color: #b3423a; }
         .t-menu button.t-danger:hover, .t-menu button.t-danger:focus { background: rgba(179, 66, 58, 0.1); }
+
+        /* ===== Marketing scope: Teacher Management is view-only =====
+           MARKETING_TEACHERS_READONLY (JS) adds .teachers-readonly to <html>;
+           these rules hide every mutating control. The job-application
+           "View" buttons live outside .teachers-table/.cert-course-table so
+           they stay visible. */
+        .teachers-readonly #addTeacherBtn,
+        .teachers-readonly #addCertCourseBtn,
+        .teachers-readonly .teachers-table th.t-c-actions,
+        .teachers-readonly .teachers-table td.table-actions,
+        .teachers-readonly .cert-course-table th:last-child,
+        .teachers-readonly .cert-course-table td.table-actions,
+        .teachers-readonly #jobModalAttachWrap,
+        .teachers-readonly #jobModalActions,
+        .teachers-readonly #jobInfoResendWrap,
+        .teachers-readonly #jobInvitePanel,
+        .teachers-readonly #jobInfoPanel,
+        .teachers-readonly #jobRecommendPanel { display: none !important; }
         .data-table.teachers-table tr.t-detail { display: none; }
         .data-table.teachers-table tr.t-detail.open { display: table-row; }
         .teachers-table .t-detail td { padding: 2px 12px 14px 32px; background: rgba(10, 39, 79, 0.025); white-space: normal; }
@@ -261,10 +279,13 @@
       
     </div>
 
+    <div class="card" id="teachersReadonlyNote" style="display:none;margin-bottom:16px;">
+      <p style="margin:0;font-size:13.5px;color:var(--ink-soft);">View only - ask the owner to make changes.</p>
+    </div>
 
     <div class="section-head">
       <h2>All teachers</h2>
-      <button class="btn btn-gold btn-sm" onclick="openAddTeacherModal()">+ Add teacher</button>
+      <button class="btn btn-gold btn-sm" id="addTeacherBtn" onclick="openAddTeacherModal()">+ Add teacher</button>
     </div>
 
     <div class="card">
@@ -320,11 +341,11 @@
 
     <div class="section-head">
       <h2>Open vacancies</h2>
-      <button class="btn btn-gold btn-sm" onclick="openCertCourseModal()">+ Add course</button>
+      <button class="btn btn-gold btn-sm" id="addCertCourseBtn" onclick="openCertCourseModal()">+ Add course</button>
     </div>
     <div class="card">
       <div style="overflow-x:auto;">
-        <table class="data-table">
+        <table class="data-table cert-course-table">
           <thead><tr><th>Course</th><th>Curriculum</th><th>Open to applicants</th><th>Actions</th></tr></thead>
           <tbody id="certCourseRows"></tbody>
         </table>
@@ -662,12 +683,30 @@
 
   let currentUser = null;
 
+  // MARKETING_TEACHERS_READONLY: when true, the 'marketing' admin scope gets
+  // view-only Teacher Management - they can search/filter teachers and read
+  // job applications, but every action control is hidden and every mutating
+  // handler below refuses to run. Flip to false to give marketing full
+  // Teacher Management again (database policies still apply either way).
+  const MARKETING_TEACHERS_READONLY = true;
+  let teachersReadonly = false;
+  function readonlyBlock() {
+    if (!teachersReadonly) return false;
+    const note = document.getElementById('teachersReadonlyNote');
+    if (note) {
+      note.style.display = 'block';
+      note.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    return true;
+  }
+
   let pendingWhatsAppLink = null;
   let pendingCredentials = null;
 
   // Emails the teacher their login. Called automatically when the credentials
   // modal opens, and again by the "Resend email" button.
   async function emailCredentials() {
+    if (readonlyBlock()) return;
     if (!pendingCredentials) return;
     const status = document.getElementById('credEmailStatus');
     const btn = document.getElementById('credEmailBtn');
@@ -893,6 +932,7 @@
   }
 
   async function openAddTeacherModal() {
+    if (readonlyBlock()) return;
     document.getElementById('addTeacherError').textContent = '';
     // Populate subject checkboxes from cert_courses
     const courses = await getCertCourses();
@@ -915,6 +955,7 @@
   }
 
   async function submitAddTeacher(e) {
+    if (readonlyBlock()) return;
     e.preventDefault();
     const name = document.getElementById('teacherName').value.trim();
     const email = document.getElementById('teacherEmail').value.trim();
@@ -964,6 +1005,7 @@
   }
 
   function sendCredentialsWhatsApp() {
+    if (readonlyBlock()) return;
     if (!pendingWhatsAppLink) return;
     if (!/wa\.me\/\d+/.test(pendingWhatsAppLink)) {
       alert('This teacher has no valid WhatsApp number saved, so WhatsApp cannot open their chat. Add the number with country code (e.g. +254712345678) and try again.');
@@ -978,10 +1020,12 @@
   // there's no way to "resend" the ORIGINAL temporary password - both
   // buttons below issue a fresh one and send it over WhatsApp.
   async function resendCredentials(teacherId) {
+    if (readonlyBlock()) return;
     await resetAndResend(teacherId);
   }
 
   async function resetAndResend(teacherId) {
+    if (readonlyBlock()) return;
     const result = await resetTeacherPassword(teacherId);
     if (!result.success) {
       alert(result.message || 'Could not reset the password.');
@@ -992,6 +1036,7 @@
   }
 
   async function removeTeacher(teacherId) {
+    if (readonlyBlock()) return;
     if (!confirm('Remove this teacher account? This cannot be undone.')) return;
     const result = await removeTeacherAccount(teacherId);
     if (!result.success) {
@@ -1004,6 +1049,7 @@
   // --- Manual teacher edit (on top of the automatic setup) ---------------
 
   async function openEditTeacherModal(teacherId) {
+    if (readonlyBlock()) return;
     const teachers = await getAllTeachers();
     const teacher = teachers.find(t => t.id === teacherId);
     if (!teacher) { alert('Could not find that teacher.'); return; }
@@ -1044,6 +1090,7 @@
   }
 
   async function submitEditTeacher(e) {
+    if (readonlyBlock()) return;
     e.preventDefault();
     const id = document.getElementById('editTeacherId').value;
     const name = document.getElementById('editTeacherName').value.trim();
@@ -1171,6 +1218,7 @@
   }
 
   async function openCertCourseModal(courseId) {
+    if (readonlyBlock()) return;
     const form = document.querySelector('#certCourseModal form');
     form.reset();
     document.getElementById('certCourseEditId').value = '';
@@ -1198,6 +1246,7 @@
   }
 
   async function submitCertCourse(e) {
+    if (readonlyBlock()) return;
     e.preventDefault();
     const editId = document.getElementById('certCourseEditId').value;
     const data = {
@@ -1218,6 +1267,7 @@
   }
 
   async function removeCertCourse(courseId) {
+    if (readonlyBlock()) return;
     if (!confirm('Remove this course? It will disappear from the "Teach with us" section on the school website immediately.')) return;
     await removeFromList(DB_KEYS.CERT_COURSES, c => c.id === courseId);
     await renderCertCourses();
@@ -1517,7 +1567,7 @@
               </button>`).join('') + `</div>`
           : '');
       repliedBanner.style.display = 'block';
-      adminMarkTeacherApplicationRepliedSeen(applicationId).then(() => {
+      if (!teachersReadonly) adminMarkTeacherApplicationRepliedSeen(applicationId).then(() => {
         application.repliedSeenAt = new Date().toISOString();
         renderJobApplications();
       });
@@ -1681,6 +1731,7 @@
   // application keeps the classic date/link panel below, to reschedule the
   // live interview.
   async function showJobInvitePanel() {
+    if (readonlyBlock()) return;
     const application = (await getTeacherApplications()).find(a => a.id === activeJobApplicationId);
     if (!application) return;
     const ia = jobIaByAppId[String(application.id)] || null;
@@ -1718,6 +1769,7 @@
   }
 
   function generateJobInviteLink() {
+    if (readonlyBlock()) return;
     document.getElementById('jobInviteLink').value = generateMeetingLink(activeJobApplicationId || 'interview');
   }
 
@@ -1734,6 +1786,7 @@
   // Admin picks the interview time, presses OK: application moves to "Interview & Demo"
   // and the applicant gets an automatic email with that date and time.
   async function confirmJobInvite() {
+    if (readonlyBlock()) return;
     const applicationId = activeJobApplicationId;
     if (!applicationId) return;
     const when = document.getElementById('jobInviteDateTime').value;
@@ -1776,6 +1829,7 @@
   }
 
   async function handleJobApprove() {
+    if (readonlyBlock()) return;
     if (!activeJobApplicationId) return;
     if (!confirm('Approve this application? The system will create/reuse the teacher account and schedule a weekly class for every selected subject/curriculum.')) return;
     const result = await approveTeacherApplication(activeJobApplicationId);
@@ -1800,6 +1854,7 @@
   }
 
   async function handleJobReject() {
+    if (readonlyBlock()) return;
     if (!activeJobApplicationId) return;
     const reason = prompt('Add a short reason for rejecting this application (optional):') || '';
     await rejectTeacherApplication(activeJobApplicationId, reason);
@@ -1841,6 +1896,7 @@
   }
 
   async function handleJobRequestInfo() {
+    if (readonlyBlock()) return;
     if (!activeJobApplicationId) return;
     showJobInfoPanel();
     document.getElementById('jobInfoWaBtn').href = jobInfoWhatsAppHref();
@@ -1854,6 +1910,7 @@
   });
 
   async function confirmJobRequestInfo() {
+    if (readonlyBlock()) return;
     const applicationId = activeJobApplicationId;
     if (!applicationId) return;
     const note = document.getElementById('jobInfoMessage').value.trim();
@@ -1893,6 +1950,7 @@
   // application. If they were asked for more info, this returns the
   // application to Pending review just like the portal upload would.
   async function attachJobDocument() {
+    if (readonlyBlock()) return;
     const applicationId = activeJobApplicationId;
     const msgEl = document.getElementById('jobAttachMsg');
     const fileInput = document.getElementById('jobAttachFile');
@@ -1923,6 +1981,7 @@
   // the admissions note. No email is sent; the CEO's decision comes back
   // through the same row. The application status is never changed.
   function showJobRecommendPanel() {
+    if (readonlyBlock()) return;
     hideJobInvitePanel();
     hideJobInfoPanel();
     const rec = jobRecByAppId[String(activeJobApplicationId)];
@@ -1939,6 +1998,7 @@
   }
 
   async function toggleJobWaitlist() {
+    if (readonlyBlock()) return;
     const application = activeJobApplication;
     if (!application) return;
     const adding = !application.waitlistedAt;
@@ -1959,6 +2019,7 @@
   }
 
   async function confirmJobRecommend() {
+    if (readonlyBlock()) return;
     const applicationId = activeJobApplicationId;
     if (!applicationId) return;
     const note = (document.getElementById('jobRecommendNote').value || '').trim().slice(0, 1000);
@@ -2010,6 +2071,7 @@
   }
 
   async function resendMoreInfoEmail() {
+    if (readonlyBlock()) return;
     const applicationId = activeJobApplicationId;
     if (!applicationId) return;
     const btn = document.getElementById('jobInfoResendBtn');
@@ -2036,6 +2098,11 @@
   window.onload = async function() {
     currentUser = await requireAdmin();
     if (!currentUser || !requireAdminScope(currentUser, 'teachers')) return;
+    teachersReadonly = MARKETING_TEACHERS_READONLY && adminScopeOf(currentUser) === 'marketing';
+    if (teachersReadonly) {
+      document.documentElement.classList.add('teachers-readonly');
+      document.getElementById('teachersReadonlyNote').style.display = 'block';
+    }
     setupTeacherTable();
     document.getElementById('jobInviteDateTime').addEventListener('change', onJobInviteDateTimeChange);
     document.getElementById('teacherSearch').addEventListener('input', e => { teacherQuery = e.target.value.trim(); renderTeachers(); });

@@ -263,7 +263,8 @@ const ADMIN_SCOPE_LABELS = {
   full: 'Owner',
   people: 'Admissions & Staff admin',
   operations: 'Finance & Operations admin',
-  ceo: 'Chief Executive'
+  ceo: 'Chief Executive',
+  marketing: 'Marketing'
 };
 
 // pageKey -> scopes allowed to open it. THIS IS THE SINGLE PLACE to change
@@ -276,20 +277,20 @@ const ADMIN_SCOPE_LABELS = {
 //                interviews, account
 //   operations - finance & operations admin (keeps its original sections)
 const ADMIN_SCOPE_PAGES = {
-  'dashboard': ['full', 'people', 'operations', 'ceo'],
-  'teachers': ['full', 'people'],
+  'dashboard': ['full', 'people', 'operations', 'ceo', 'marketing'],
+  'teachers': ['full', 'people', 'marketing'],
   'admissions': ['full', 'people'],
   'academics': ['full', 'people'],
   'recordings': ['full', 'people'],
   'finance': ['full', 'operations', 'ceo'],
   'reports': ['full', 'operations', 'ceo'],
   'password-retrieval': ['full', 'operations', 'ceo'],
-  'communication': ['full', 'operations', 'ceo'],
+  'communication': ['full', 'operations', 'ceo', 'marketing'],
   'interviews': ['full', 'operations', 'ceo', 'people'],
   'interview-answers': ['full', 'people', 'ceo'],
   'recommended': ['full', 'ceo'],
-  'gallery': ['full'],
-  'account': ['full', 'people', 'operations', 'ceo']
+  'gallery': ['full', 'marketing'],
+  'account': ['full', 'people', 'operations', 'ceo', 'marketing']
 };
 
 function adminScopeOf(user) {
@@ -545,6 +546,11 @@ async function getPortalNotificationItems(user) {
     // Scoped admins only see notifications for sections they manage:
     // people -> admissions/teachers/academics items, operations -> interviews.
     const scope = adminScopeOf(user);
+    if (scope === 'marketing') {
+      // Marketing officer: message notifications and gallery-relevant items
+      // only - no finance, approvals, interviews or recommendations.
+      return items.filter(item => /communication\.html|gallery\.html/i.test(item.href || ''));
+    }
     if (scope === 'ceo') {
       // CEO sees his own items: stored notifications (new recommendations,
       // decisions), the pending-review count, and interviews-today since he
