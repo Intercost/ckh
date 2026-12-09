@@ -173,9 +173,27 @@
     let demoChoices = [];
     let demoPick = '';
 
+    // cert_course_name entries look like "English - First Language
+    // (Cambridge)" or "Chemistry (Competency-Based Education)". Normalise to
+    // the canonical subject: lowercase, drop "(...)" groups, then keep only
+    // the text before the first " - ". Whole-string equality is used for
+    // matching, so "Physical Education" never matches Physics and
+    // "Biochemistry" never matches Chemistry.
     const normSubject = s => String(s || '')
-      .replace(/\s*\([^)]*\)\s*/g, ' ')   // cert_course_name looks like "Maths (CBC)"
+      .replace(/\([^)]*\)/g, ' ')
+      .split(' - ')[0]
       .replace(/\s+/g, ' ').trim().toLowerCase();
+
+    // Every normalised name a topic row answers to: its canonical subject
+    // plus any aliases (migration_63).
+    function topicKeys(t) {
+      const keys = [normSubject(t.subject)];
+      (t.aliases || []).forEach(a => {
+        const n = normSubject(a);
+        if (n && !keys.includes(n)) keys.push(n);
+      });
+      return keys;
+    }
 
     function applicantSubjects() {
       // certCourseName is "Name (Curriculum)" entries joined with ", ".
@@ -215,7 +233,8 @@
 
     function populateDemoTopics(topics) {
       const wanted = applicantSubjects();
-      const matched = (topics || []).filter(t => wanted.includes(normSubject(t.subject)));
+      const matched = (topics || []).filter(t =>
+        wanted.some(w => topicKeys(t).includes(w)));
       // De-duplicate topics (a subject may repeat across curricula).
       const seen = new Set();
       const unique = matched.filter(t => {
@@ -228,7 +247,7 @@
       demoChoices.push(null); // "No demo lesson note" - always last
 
       const subjectsWithTopics = wanted.filter(s =>
-        unique.some(t => normSubject(t.subject) === s));
+        unique.some(t => topicKeys(t).includes(s)));
 
       let html = '';
       if (subjectsWithTopics.length > 1) {

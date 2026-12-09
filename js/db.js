@@ -2151,11 +2151,15 @@ async function adminSendInterviewForm(applicationId, submitByIso, note, ceoNote,
 async function getDemoLessonTopics() {
   try {
     const { data, error } = await sb.from('demo_lesson_topics')
-      .select('subject, topic, sort_order')
+      .select('subject, topic, aliases, sort_order')
       .order('sort_order', { ascending: true })
       .order('subject', { ascending: true });
     if (error) return [];
-    return (data || []).map(row => ({ subject: row.subject, topic: row.topic, sortOrder: row.sort_order }));
+    return (data || []).map(row => ({
+      subject: row.subject, topic: row.topic,
+      aliases: Array.isArray(row.aliases) ? row.aliases : [],
+      sortOrder: row.sort_order
+    }));
   } catch (_) {
     return [];
   }
