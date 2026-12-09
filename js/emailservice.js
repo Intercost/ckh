@@ -296,7 +296,7 @@ async function sendTeacherCredentialsEmail({ toName, toEmail, tempPassword, port
  * @param {string} [opts.reason]    - shown to the applicant on rejection (optional)
  * @param {string} [opts.portalUrl] - where to sign in (approval email)
  */
-async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '', refNumber, programmeName = '', reason = '', portalUrl = '' }) {
+async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '', refNumber, programmeName = '', reason = '', portalUrl = '', amountDue = 0 }) {
     const result = { attempted: false, sentTo: [], failed: [] };
 
     const recipients = dedupeEmailRecipients([
@@ -316,7 +316,9 @@ async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '',
             `Congratulations, ${toName}! We are delighted to let you know that your application${forProgramme} at CKH International School has been approved.\n\n` +
             `You can now sign in to the student portal with the email address and password you chose when you applied` +
             (portalUrl ? `: ${portalUrl}` : '.') + `\n\n` +
-            `Once you are signed in, your dashboard will show the deposit needed to secure your place and how to pay it.\n\n` +
+            (Number(amountDue) > 0
+                ? `Next step: please pay KES ${Number(amountDue).toLocaleString('en-US')} to secure your place. Once you are signed in, your dashboard in the student portal shows the amount and how to pay it.\n\n`
+                : `Once you are signed in, your dashboard will show the deposit needed to secure your place and how to pay it.\n\n`) +
             `Welcome to the CKH family!`;
     } else {
         subject = `Update on your CKH admission application (${refNumber})`;

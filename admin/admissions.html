@@ -379,7 +379,7 @@
         <td data-label="Contact">${a.phone || a.email || '-'}</td>
         <td data-label="Status"><span class="status-pill ${STATUS_CLASS[a.status] || ''}">${STATUS_LABEL[a.status] || a.status}</span></td>
         <td class="table-actions" data-label="Actions"><div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" onclick="openApplicationModal('${a.id}')">View</button>
+          ${(a.status === 'pending' || a.status === 'more_info') ? `<button class="btn btn-gold btn-sm" onclick="approveFromRow('${a.id}')">Approve</button>` : ''}<button class="btn btn-outline btn-sm" onclick="openApplicationModal('${a.id}')">View</button>
         </div></td>
       </tr>`;
     }).join('');
@@ -471,6 +471,19 @@
   return 'The ' + noun.toLowerCase() + ' email could not be sent automatically - please let the applicant know another way.';
   }
 
+  async function computeApprovalAmountDue(app) {
+  try {
+    if (String(app.learningType || '').toLowerCase() === 'tuition') return 0;
+    const q = await getDepositQuote(app);
+    return Number(q && q.depositAmount) || 0;
+  } catch (e) { console.error('Could not work out the amount due', e); return 0; }
+}
+
+  async function approveFromRow(id) {
+  activeApplicationId = id;
+  await handleApprove();
+  }
+
   async function handleApprove() {
   if (!activeApplicationId) return;
   if (!confirm('Approve this application? The applicant will be emailed automatically.')) return;
@@ -487,7 +500,8 @@
   parentEmail: extractParentEmail(app),
   refNumber: app.id,
   programmeName: app.programmeName,
-  portalUrl: window.location.origin + '/#portal'
+  portalUrl: window.location.origin + '/#portal',
+  amountDue: await computeApprovalAmountDue(app)
   });
   closeApplicationModal();
   await renderApplications();
