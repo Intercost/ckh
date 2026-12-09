@@ -29,6 +29,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabaseClient.js"></script>
   <script src="js/db.js"></script>
+  <script src="js/emailcheck.js"></script>
   <script src="js/password-strength.js"></script>
   <style>
     .hero {
@@ -2107,6 +2108,19 @@
     const email = document.getElementById('forgotEmail').value.trim();
     const msgEl = document.getElementById('forgotMessage');
     msgEl.style.color = 'var(--ink-soft)';
+    // Shared email rules (js/emailcheck.js): strict format + typo guard so a
+    // misspelled address fails here instead of silently doing nothing.
+    if (window.CKHEmail && !CKHEmail.isValid(email)) {
+      msgEl.style.color = 'var(--red, #c0392b)';
+      msgEl.textContent = 'Enter a valid email address.';
+      return false;
+    }
+    const typoFix = window.CKHEmail ? CKHEmail.suggestionFor(email) : null;
+    if (typoFix) {
+      msgEl.style.color = 'var(--red, #c0392b)';
+      msgEl.textContent = 'That address looks misspelled. Did you mean ' + typoFix + '?';
+      return false;
+    }
     msgEl.textContent = 'Sending…';
 
     const { error } = await sb.auth.resetPasswordForEmail(email, {

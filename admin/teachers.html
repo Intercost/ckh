@@ -14,6 +14,7 @@
   <script src="../js/nav.js"></script>
   <script src="../js/docviewer.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+  <script src="../js/emailcheck.js"></script>
   <script src="../js/emailservice.js"></script>
   <script src="../js/interview-questions.js"></script>
   <script src="../js/interview-rules.js"></script>
@@ -400,6 +401,14 @@
         <div class="profile-field">
           <label>Email</label>
           <div class="profile-value" id="jobModalEmail"></div>
+          <div id="jobEmailWarn" style="display:none;margin-top:6px;font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;line-height:1.5;"></div>
+          <div id="jobEmailBounce" style="display:none;margin-top:6px;font-size:12.5px;border-radius:8px;padding:8px 10px;"></div>
+          <div id="jobEmailEditWrap" style="display:none;margin-top:6px;gap:6px;align-items:center;">
+            <input id="jobEmailEditInput" type="email" placeholder="corrected@email.com" style="flex:1;min-width:0;padding:7px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:13px;">
+            <button class="btn btn-gold btn-sm" onclick="saveJobEmailEdit()">Save</button>
+            <button class="btn btn-outline btn-sm" onclick="cancelJobEmailEdit()">Cancel</button>
+          </div>
+          <button class="btn btn-outline btn-sm" id="jobEmailEditBtn" style="display:none;margin-top:6px;" onclick="startJobEmailEdit()">Edit email</button>
         </div>
         <div class="profile-field">
           <label>Phone / WhatsApp</label>
@@ -726,7 +735,7 @@
     if (!pendingCredentials || pendingCredentials.user.email !== user.email) return;
     if (result.success) {
       status.style.color = '#15803d';
-      status.textContent = `✓ Email sent to ${user.email}`;
+      status.textContent = `✓ Email accepted by the provider (${user.email})`;
     } else {
       status.style.color = '#dc2626';
       status.textContent = `Email could not be sent: ${result.message || 'unknown error'}. Use Resend email or WhatsApp.`;
@@ -966,6 +975,19 @@
     ).map(cb => cb.value);
     const errEl = document.getElementById('addTeacherError');
     errEl.textContent = '';
+
+    // Shared email rules (js/emailcheck.js): strict format + typo guard.
+    if (window.CKHEmail) {
+      if (!CKHEmail.isValid(email)) {
+        errEl.textContent = 'Enter a valid email address.';
+        return false;
+      }
+      const sugg = CKHEmail.suggestionFor(email);
+      if (sugg) {
+        errEl.textContent = 'That email address looks misspelled. Did you mean ' + sugg + '?';
+        return false;
+      }
+    }
 
     const result = await createTeacherAccount({ name, email, phone, subjects });
     if (!result.success) {
@@ -1554,6 +1576,50 @@
       </div>`).join('');
   }
 
+  function startJobEmailEdit() {
+    const input = document.getElementById('jobEmailEditInput');
+    input.value = activeJobApplication ? (activeJobApplication.email || '') : '';
+    document.getElementById('jobEmailEditWrap').style.display = 'flex';
+    document.getElementById('jobEmailEditBtn').style.display = 'none';
+    input.focus();
+    input.select();
+  }
+
+  function cancelJobEmailEdit() {
+    document.getElementById('jobEmailEditWrap').style.display = 'none';
+    document.getElementById('jobEmailEditBtn').style.display = '';
+  }
+
+  async function saveJobEmailEdit() {
+    const appId = document.getElementById('jobModalRef').textContent;
+    const input = document.getElementById('jobEmailEditInput');
+    const newEmail = (input.value || '').trim();
+    if (window.CKHEmail) {
+      if (!CKHEmail.isValid(newEmail)) {
+        alert('Enter a valid email address.'); input.focus(); return;
+      }
+      const sugg = CKHEmail.suggestionFor(newEmail);
+      if (sugg) {
+        alert('That address still looks misspelled. Did you mean ' + sugg + '?');
+        input.focus(); return;
+      }
+    }
+    const res = await adminUpdateApplicantEmail(appId, newEmail);
+    if (!res || !res.ok) {
+      alert((res && res.message) || 'Could not update the email address.');
+      return;
+    }
+    if (activeJobApplication) activeJobApplication.email = CKHEmail ? CKHEmail.normalize(newEmail) : newEmail.toLowerCase();
+    document.getElementById('jobModalEmail').textContent = activeJobApplication ? activeJobApplication.email : newEmail;
+    const warn = document.getElementById('jobEmailWarn');
+    warn.style.display = 'none'; warn.innerHTML = '';
+    cancelJobEmailEdit();
+    await renderJobApplications();
+    if (typeof showPortalToast === 'function') {
+      showPortalToast('Email updated for ' + (activeJobApplication ? activeJobApplication.id : appId), 'success');
+    }
+  }
+
   async function openJobApplicationModal(applicationId) {
     await Promise.all([refreshJobRecs(), refreshJobIa()]);
     const application = (await getTeacherApplications()).find(a => a.id === applicationId);
@@ -1603,6 +1669,40 @@
       receivedEl.title = ckhRelativeTime(application.submittedAt);
     }
     document.getElementById('jobModalEmail').textContent = application.email || '-';
+
+    // Email typo warning, delivery status and admin correction
+    // (migration_65 + js/emailcheck.js).
+    const jobEmailWarn = document.getElementById('jobEmailWarn');
+    const jobEmailBounce = document.getElementById('jobEmailBounce');
+    const jobEmailEditBtn = document.getElementById('jobEmailEditBtn');
+    const jobEmailEditWrap = document.getElementById('jobEmailEditWrap');
+    jobEmailWarn.style.display = 'none'; jobEmailWarn.innerHTML = '';
+    jobEmailBounce.style.display = 'none'; jobEmailBounce.innerHTML = '';
+    jobEmailEditWrap.style.display = 'none';
+    const emailScope = adminScopeOf(currentUser);
+    jobEmailEditBtn.style.display = (emailScope === 'full' || emailScope === 'people') ? '' : 'none';
+    const emailTypo = (window.CKHEmail && CKHEmail.suggestionFor) ? CKHEmail.suggestionFor(application.email) : null;
+    if (emailTypo) {
+      jobEmailWarn.innerHTML =
+        'This address looks misspelled. Did you mean <strong>' + escapeHtml(emailTypo) + '</strong>? ' +
+        'Use Edit email to correct it before sending - a misspelled address cannot receive the interview link.';
+      jobEmailWarn.style.display = 'block';
+    }
+    getLatestEmailDelivery(application.email).then(ev => {
+      if (!ev) return;
+      // The modal is reused - make sure this result is still for THIS applicant.
+      if (document.getElementById('jobModalRef').textContent !== application.id) return;
+      const bad = ['bounced', 'complained', 'failed', 'delivery_delayed'].includes(ev.event);
+      const good = ev.event === 'delivered';
+      if (!bad && !good) return;
+      jobEmailBounce.style.display = 'block';
+      jobEmailBounce.style.color = bad ? '#991b1b' : '#166534';
+      jobEmailBounce.style.background = bad ? '#fef2f2' : '#f0fdf4';
+      jobEmailBounce.style.borderColor = bad ? '#fecaca' : '#bbf7d0';
+      jobEmailBounce.textContent = bad
+        ? 'Bounced - check address (' + ev.event + ')'
+        : 'Email delivered ' + (ev.createdAt ? ckhFormatDateTime(ev.createdAt) : '');
+    }).catch(() => {});
     document.getElementById('jobModalPhone').textContent = application.phone || '-';
     document.getElementById('jobModalCourse').textContent = application.certCourseName || '-';
     const emp = String(application.employmentType || application.employment_type || '').toLowerCase();
@@ -2110,7 +2210,7 @@
         note: application.adminNote || 'We need a little more information about your application.'
       });
       msg.style.color = mail.success ? '#176b3a' : '#b3261e';
-      msg.textContent = mail.success ? 'Email sent.' : ('Email failed: ' + (mail.message || 'unknown error'));
+      msg.textContent = mail.success ? 'Email accepted by the provider.' : ('Email failed: ' + (mail.message || 'unknown error'));
     } finally {
       btn.disabled = false;
     }

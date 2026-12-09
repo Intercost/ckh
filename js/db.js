@@ -2165,6 +2165,43 @@ async function getDemoLessonTopics() {
   }
 }
 
+// Correct a stored applicant email (migration_65). Owner/people admins
+// only; the RPC validates format + typo rules and logs a masked
+// old/new pair to security_events.
+async function adminUpdateApplicantEmail(applicationId, newEmail) {
+  const { data, error } = await sb.rpc('admin_update_applicant_email', {
+    p_application_id: applicationId,
+    p_new_email: newEmail
+  });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
+// Latest email-provider delivery event for an address (delivered /
+// bounced / complained), written by the resend-webhook Edge Function.
+// Returns null when there is no event or the table is not migrated yet.
+async function getLatestEmailDelivery(email) {
+  const addr = String(email || '').trim().toLowerCase();
+  if (!addr) return null;
+  try {
+    const { data, error } = await sb.from('email_delivery_events')
+      .select('email, email_id, event, detail, created_at')
+      .ilike('email', addr)
+      .order('created_at', { ascending: false })
+      .limit(1);
+    if (error || !data || !data.length) return null;
+    return {
+      email: data[0].email,
+      emailId: data[0].email_id,
+      event: data[0].event,
+      detail: data[0].detail || null,
+      createdAt: data[0].created_at
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
 async function adminMarkInviteEmailSent(applicationId) {
   const { data, error } = await sb.rpc('admin_mark_invite_email_sent', { p_application_id: applicationId });
   if (error) return { success: false, message: error.message };

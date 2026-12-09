@@ -12,6 +12,7 @@
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
   <script src="../js/nav.js"></script>
+  <script src="../js/emailcheck.js"></script>
   <script src="../js/emailservice.js"></script>
   <script src="../js/interview-questions.js"></script>
   <script src="../js/interview-rules.js"></script>
@@ -380,7 +381,7 @@
       <div class="ia-badges" style="margin-top:6px;">
         <span class="ia-badge stage">${a.stage === 'one_on_one' ? 'One-on-one' : 'Written form'}</span>
         ${a.submitBy ? `<span class="ia-badge opened">Submit by ${esc(fmtWhen(a.submitBy))}</span>` : ''}
-        ${a.inviteEmailSentAt ? `<span class="ia-badge submitted">Email sent</span>` : ''}
+        ${a.inviteEmailSentAt ? `<span class="ia-badge submitted">Email accepted</span>` : ''}
       </div>
       ${s === 'submitted' ? `<div class="ia-row"><span class="k">Submitted</span><span>${esc(fmtWhen(a.submittedAt || a.deadlineAt))}</span></div>` : ''}
       <div class="ia-row"><span class="k">Leaves / pastes</span><span>${a.leaveCount || 0} / ${a.pasteAttempts || 0}</span></div>

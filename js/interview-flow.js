@@ -133,6 +133,7 @@
       '  </div>' +
       '  <div style="padding:16px 20px;display:flex;flex-direction:column;gap:12px;">' +
       '    <div style="font-size:13px;color:#4b5563;">To: <strong>' + escapeHtml(app.name || '') + '</strong> &lt;' + escapeHtml(app.email || '') + '&gt; &middot; ' + escapeHtml(app.id) + '</div>' +
+      '    <div data-f="emailWarn" style="display:none;font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:9px 12px;line-height:1.5;"></div>' +
       '    <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#374151;">Submit latest by <span style="font-weight:400;color:#6b7280;">(East Africa Time)</span>' +
       '      <input type="datetime-local" data-f="submitBy" value="' + defaultLocal + '" style="padding:9px 11px;border:1px solid #d1d5db;border-radius:9px;font-size:14px;">' +
       '    </label>' +
@@ -166,6 +167,22 @@
     const sendBtn = ov.querySelector('[data-f="send"]');
     const demoSelect = ov.querySelector('[data-f="demo"]');
     const demoPreview = ov.querySelector('[data-f="demoPreview"]');
+    const emailWarn = ov.querySelector('[data-f="emailWarn"]');
+
+    // Likely-typo email guard (js/emailcheck.js): warn and block sending
+    // until the stored address is corrected via the application modal's
+    // Edit email option - a misspelled address can never receive the link.
+    const typoSuggestion = (window.CKHEmail && typeof CKHEmail.suggestionFor === 'function')
+      ? CKHEmail.suggestionFor(app.email) : null;
+    if (typoSuggestion) {
+      emailWarn.innerHTML =
+        'This email address looks misspelled (' + escapeHtml(app.email || '') + '). ' +
+        'Did you mean <strong>' + escapeHtml(typoSuggestion) + '</strong>? ' +
+        'Correct it with Edit email in the application details before sending - ' +
+        'the interview link will not reach a misspelled address.';
+      emailWarn.style.display = 'block';
+      sendBtn.disabled = true;
+    }
 
     // ---- Demo lesson subject (migration_62) ------------------------------
     // demoChoices[i] = { subject, topic } or null for "No demo lesson note".
@@ -328,6 +345,13 @@
       const demo = currentDemoLesson();
       if (demo.unset) {
         errEl.textContent = 'Choose a demo lesson subject or "No demo lesson note".';
+        errEl.style.display = 'block';
+        return;
+      }
+      // Belt-and-braces: never send to a listed typo domain even if the
+      // warning above was bypassed.
+      if (typoSuggestion) {
+        errEl.textContent = 'This email address looks misspelled (' + app.email + '). Correct it with Edit email first - suggested: ' + typoSuggestion;
         errEl.style.display = 'block';
         return;
       }

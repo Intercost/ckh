@@ -594,8 +594,15 @@
                     </div>
                     <div class="form-group">
                         <label>Email address*</label>
-                        <input type="email" id="email" required>
+                        <input type="email" id="email" required autocomplete="email">
                         <div style="font-size:12.5px;color:var(--ink-soft);margin-top:6px;">Please double-check this address. We use it to send you updates and to track your application.</div>
+                        <div class="error-message" id="err-email" style="display:none;" role="alert"></div>
+                        <div id="emailTypo" style="display:none;margin-top:6px;font-size:13px;"></div>
+                    </div>
+                    <div class="form-group">
+                        <label>Confirm email address*</label>
+                        <input type="email" id="emailConfirm" autocomplete="off">
+                        <div style="font-size:12.5px;color:var(--ink-soft);margin-top:6px;">Type the same address again so we can be sure there are no typos.</div>
                     </div>
                     <div class="form-group">
                         <label>City / Town*</label>
@@ -877,6 +884,7 @@
 
     <!-- EmailJS -->
     <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+    <script src="js/emailcheck.js"></script>
     <script src="js/emailservice.js"></script>
 
     <div id="uploadOverlay" class="upload-overlay" aria-hidden="true" aria-live="polite">
@@ -1318,6 +1326,52 @@
                     return;
                 }
 
+                // Step 1: strict email format + confirm match + typo check.
+                // A likely typo blocks until fixed or explicitly accepted
+                // via the "Did you mean ...?" button (js/emailcheck.js).
+                if (currentStep === 1) {
+                    const emailEl = document.getElementById('email');
+                    const confirmEl = document.getElementById('emailConfirm');
+                    const emailErr = document.getElementById('err-email');
+                    const emailVal = CKHEmail.normalize(emailEl.value);
+                    const confirmVal = CKHEmail.normalize(confirmEl.value);
+                    const fail = msg => {
+                        emailErr.textContent = msg;
+                        emailErr.style.display = 'block';
+                        document.getElementById('emailTypo').innerHTML = '';
+                        document.getElementById('emailTypo').style.display = 'none';
+                        emailEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    };
+                    if (!CKHEmail.isValid(emailVal)) {
+                        fail('Enter a valid email address (e.g. name@gmail.com).');
+                        return;
+                    }
+                    if (!confirmVal) {
+                        fail('Please re-enter your email address in "Confirm email address".');
+                        confirmEl.focus();
+                        return;
+                    }
+                    if (emailVal !== confirmVal) {
+                        fail('The two email addresses do not match. Please check for typos.');
+                        confirmEl.focus();
+                        return;
+                    }
+                    const suggestion = CKHEmail.suggestionFor(emailVal);
+                    if (suggestion) {
+                        fail('This email address looks misspelled.');
+                        const hint = document.getElementById('emailTypo');
+                        CKHEmail.showTypoHint(hint, emailVal, fixed => {
+                            emailEl.value = fixed;
+                            confirmEl.value = fixed;
+                            emailErr.style.display = 'none';
+                            hint.innerHTML = '';
+                            hint.style.display = 'none';
+                        });
+                        return;
+                    }
+                    emailErr.style.display = 'none';
+                }
+
                 if (currentStep === 3) {
                     if (document.getElementById('hasComputer').value === 'no') {
                         const computerErr = document.getElementById('err-computer');
@@ -1592,6 +1646,28 @@
                 const captchaToken = (typeof ckhCaptchaToken === 'function') ? await ckhCaptchaToken() : 'disabled';
                 if (captchaToken !== 'disabled' && !captchaToken) {
                     showSubmissionError(new Error('Verification did not complete. Please try again.'));
+                    btnNext.disabled = false;
+                    btnPrev.disabled = false;
+                    submitInFlight = false;
+                    return;
+                }
+
+                // Last-line email check (a restored draft can land directly
+                // on the summary step, skipping the step-1 validation).
+                const finalEmail = CKHEmail.normalize(document.getElementById('email').value);
+                const finalConfirm = CKHEmail.normalize(document.getElementById('emailConfirm').value);
+                if (!CKHEmail.isValid(finalEmail) || CKHEmail.suggestionFor(finalEmail)) {
+                    showSubmissionError(new Error(
+                        CKHEmail.suggestionFor(finalEmail)
+                            ? 'The email address looks misspelled. Go back to step 1 and fix it.'
+                            : 'Enter a valid email address.'));
+                    btnNext.disabled = false;
+                    btnPrev.disabled = false;
+                    submitInFlight = false;
+                    return;
+                }
+                if (finalConfirm !== finalEmail) {
+                    showSubmissionError(new Error('The two email addresses do not match. Go back to step 1 and check them.'));
                     btnNext.disabled = false;
                     btnPrev.disabled = false;
                     submitInFlight = false;

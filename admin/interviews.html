@@ -12,6 +12,7 @@
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
   <script src="../js/nav.js"></script>
+  <script src="../js/emailcheck.js"></script>
   <script src="../js/emailservice.js"></script>
   <script src="../js/interview-questions.js"></script>
   <script src="../js/interview-rules.js"></script>
@@ -319,7 +320,7 @@
       ${submitBy ? `<div class="iv-submit-by">Submit latest by: <strong>${esc(submitBy)}</strong></div>` : ''}
       <div class="iv-form-row">
         <span class="iv-form-badge ${fs.cls}">${esc(fs.label)}</span>
-        ${a && a.inviteEmailSentAt ? `<span class="iv-form-badge submitted">Email sent</span>` : ''}
+        ${a && a.inviteEmailSentAt ? `<span class="iv-form-badge submitted">Email accepted</span>` : ''}
         ${canManageForm ? `<button type="button" class="btn btn-outline btn-sm" onclick="openInterviewForm('${esc(app.id)}', this)">${sent ? 'Resend / extend deadline' : 'Open form and send link'}</button>` : ''}
       </div>
       <div class="iv-actions">

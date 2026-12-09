@@ -22,6 +22,7 @@
 
     <!-- EmailJS -->
     <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+    <script src="js/emailcheck.js"></script>
     <script src="js/emailservice.js"></script>
 
     <style>
@@ -973,6 +974,13 @@
                         <label for="easy-student-email">Student's email* <span style="color:var(--ink-soft);font-weight:400;">(used to sign in to the portal)</span></label>
                         <input type="email" id="easy-student-email" name="easy-student-email" required>
                         <div class="error-message">A valid email address is required</div>
+                        <div class="ckh-email-typo" id="easy-email-typo" style="display:none;margin-top:6px;font-size:13px;"></div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="easy-student-email-confirm">Confirm student's email*</label>
+                        <input type="email" id="easy-student-email-confirm" name="easy-student-email-confirm" required>
+                        <div class="error-message">The two email addresses must match</div>
                     </div>
 
                     <div class="form-group">
@@ -1259,33 +1267,29 @@
         /* Two-step form: navigation, validation and parent helpers */
         const MAX_PARENTS = 3;
         let extraParentCount = 0;
-        // Stricter than type="email": local part <=64 chars, domain labels
-        // separated by dots, final label letters only (2-63), whole address
-        // <=254 chars (checked in easyEmailOk).
-        const EASY_EMAIL_RE = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)*\.[A-Za-z]{2,63}$/;
-        function easyEmailOk(v) {
-            const e = String(v || '').trim();
-            return e.length <= 254 && EASY_EMAIL_RE.test(e);
+        // Email validation is shared (js/emailcheck.js): strict format plus
+        // likely-typo detection with a "Did you mean ...?" suggestion.
+        const easyEmailOk = v => CKHEmail.isValid(v);
+        const emailTypoSuggestion = v => CKHEmail.suggestionFor(v);
+        // Returns the hint container for an email input, creating one after
+        // the field when needed (works for dynamically added parent blocks).
+        function emailTypoHost(input) {
+            const group = input.closest('.form-group') || input.parentElement;
+            if (!group) return null;
+            let h = group.querySelector('.ckh-email-typo');
+            if (!h) {
+                h = document.createElement('div');
+                h.className = 'ckh-email-typo';
+                h.style.cssText = 'display:none;margin-top:6px;font-size:13px;';
+                group.appendChild(h);
+            }
+            return h;
         }
-        // Likely typos of common email domains -> the intended domain.
-        // These only produce a "Did you mean...?" warning, never a block.
-        const EMAIL_DOMAIN_TYPOS = {
-            'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmal.com': 'gmail.com',
-            'gmail.co': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmail.om': 'gmail.com',
-            'gmail.con': 'gmail.com', 'gamil.com': 'gmail.com', 'gmaill.com': 'gmail.com',
-            'yahooo.com': 'yahoo.com', 'yaho.com': 'yahoo.com', 'yahoo.co': 'yahoo.com',
-            'hotmial.com': 'hotmail.com', 'hotmal.com': 'hotmail.com', 'hotmali.com': 'hotmail.com',
-            'hotmil.com': 'hotmail.com', 'hotmal.co': 'hotmail.com',
-            'outlok.com': 'outlook.com', 'outlook.co': 'outlook.com',
-            'iclod.com': 'icloud.com', 'icloud.co': 'icloud.com'
-        };
-        function emailTypoSuggestion(email) {
-            const parts = String(email || '').trim().toLowerCase().split('@');
-            if (parts.length !== 2) return null;
-            return EMAIL_DOMAIN_TYPOS[parts[1]] || null;
+        function clearEmailTypoHints(root) {
+            (root || document).querySelectorAll('.ckh-email-typo, #easy-email-typo').forEach(h => {
+                h.innerHTML = ''; h.style.display = 'none';
+            });
         }
-        // Addresses the applicant already confirmed despite the typo warning.
-        const confirmedEmailTypos = new Set();
 
         function setEasyStep(n) {
             document.getElementById('easy-step-1').classList.toggle('active', n === 1);
@@ -1333,6 +1337,16 @@
                 setFieldError(el, isEmpty || isEmailBad);
                 if (isEmpty || isEmailBad) valid = false;
             });
+            // Confirm-email must match the student's email exactly.
+            const emailEl = document.getElementById('easy-student-email');
+            const confirmEl = document.getElementById('easy-student-email-confirm');
+            const mismatch = CKHEmail.normalize(emailEl.value) !== CKHEmail.normalize(confirmEl.value);
+            if (mismatch) {
+                setFieldErrorMsg(confirmEl, 'The two email addresses must match. Please check for typos.');
+                valid = false;
+            } else if (CKHEmail.isValid(confirmEl.value)) {
+                setFieldError(confirmEl, false);
+            }
             return valid;
         }
 
@@ -1478,17 +1492,25 @@
             if (btn.disabled) return; // ignore double submits while one is in flight
             if (!validateEasyForm()) return;
 
-            // Likely email-domain typos: warn once per address and let the
-            // applicant confirm - this never blocks by itself.
+            // Likely email-domain typos BLOCK the submit until the address is
+            // fixed or the applicant taps "Use this email" on the suggestion
+            // (js/emailcheck.js - same rules as the server-side guard).
+            clearEmailTypoHints();
             const emailFields = [document.getElementById('easy-student-email')]
                 .concat(Array.from(document.querySelectorAll('#easy-step-2 [data-parent="email"]')));
             for (const f of emailFields) {
                 const raw = f.value.trim();
                 const suggestion = emailTypoSuggestion(raw);
-                if (suggestion && !confirmedEmailTypos.has(raw.toLowerCase())) {
-                    const ok = window.confirm(`Did you mean ${suggestion}? You entered "${raw}".\n\nPress OK to use it anyway, or Cancel to go back and fix it.`);
-                    if (!ok) { f.focus(); return; }
-                    confirmedEmailTypos.add(raw.toLowerCase());
+                if (suggestion) {
+                    const isStudentEmail = f.id === 'easy-student-email';
+                    const confirmEl = document.getElementById('easy-student-email-confirm');
+                    CKHEmail.showTypoHint(emailTypoHost(f) || document.getElementById('easy-email-typo'), raw, fixed => {
+                        f.value = fixed;
+                        if (isStudentEmail && confirmEl) confirmEl.value = fixed;
+                        clearEmailTypoHints();
+                    });
+                    f.focus();
+                    return;
                 }
             }
 

@@ -466,8 +466,8 @@
 
   function describeEmailResult(res, noun) {
   if (!res.attempted) return 'No email address on file for this applicant, so no email was sent.';
-  if (res.sentTo.length && !res.failed.length) return noun + ' email sent to ' + res.sentTo.join(' and ') + '.';
-  if (res.sentTo.length) return noun + ' email sent to ' + res.sentTo.join(', ') + ', but it could not be sent to ' + res.failed.join(', ') + '.';
+  if (res.sentTo.length && !res.failed.length) return noun + ' email accepted by the provider for ' + res.sentTo.join(' and ') + ' (delivery is not confirmed).';
+  if (res.sentTo.length) return noun + ' email accepted by the provider for ' + res.sentTo.join(', ') + ', but it could not be sent to ' + res.failed.join(', ') + '.';
   return 'The ' + noun.toLowerCase() + ' email could not be sent automatically - please let the applicant know another way.';
   }
 
