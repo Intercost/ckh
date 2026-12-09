@@ -189,6 +189,7 @@
   let courseNameById = new Map();
   let activeRec = null;    // recommendation row open in the modal
   let activeApp = null;    // teacher application open in the modal
+  let iaByAppId = {};      // applicationId -> interview_assessments row (camelCase)
 
   function fmtWhen(iso) {
     if (!iso) return '';
@@ -206,11 +207,14 @@
   }
 
   async function loadData() {
-    const [recs, apps, courses] = await Promise.all([
+    const [recs, apps, courses, assessments] = await Promise.all([
       getTeacherApplicationRecommendations(),
       getTeacherApplications(),
-      getCertCourses().catch(() => [])
+      getCertCourses().catch(() => []),
+      getInterviewAssessments().catch(() => [])
     ]);
+    iaByAppId = {};
+    (assessments || []).forEach(a => { iaByAppId[String(a.applicationId)] = a; });
     courseNameById = new Map((courses || []).map(c => [String(c.id), c.name]));
     const appById = new Map((apps || []).map(a => [String(a.id), a]));
     recRows = (recs || [])
@@ -254,9 +258,22 @@
     return q.toLowerCase().split(/\s+/).every(w => hay.includes(w));
   }
 
+  // Once the written interview has been sent (assessment.formOpenedAt) the
+  // applicant has moved on to the interview stage - they leave the
+  // Shortlisted queue and appear under Interview scheduled instead. The
+  // ceo_status on the recommendation row is kept as the historical CEO
+  // decision and still shows on the card.
+  function recInvited(row) {
+    const ia = iaByAppId[String(row.app && row.app.id)];
+    return !!(ia && ia.formOpenedAt);
+  }
+
   function recMatchesFilter(row) {
     if (recFilter === 'all') return true;
-    return (row.rec.ceoStatus || 'pending') === recFilter;
+    const s = row.rec.ceoStatus || 'pending';
+    if (recFilter === 'shortlisted') return s === 'shortlisted' && !recInvited(row);
+    if (recFilter === 'interview') return s !== 'declined' && (s === 'interview' || recInvited(row));
+    return s === recFilter;
   }
 
   function render() {

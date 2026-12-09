@@ -1331,13 +1331,23 @@
   let jobAppsLimit = JOB_APPS_PAGE;
   const jobExpandedSubjects = new Set();
 
+  // An applicant counts as "interview invited" once a written interview
+  // form has been opened for them (any admin scope). The CEO decision on
+  // the recommendation row is kept as history, but invited applicants move
+  // out of the shortlisted queue and into the interview view.
+  function jobInterviewInvited(a) {
+    const ia = jobIaByAppId[String(a.id)];
+    return !!(ia && ia.formOpenedAt);
+  }
+
   function jobFilterCounts(applications) {
     const counts = { all: applications.length, pending: 0, more_info: 0, replied: 0, interview: 0, waitlist: 0, approved: 0, rejected: 0, ceo_shortlisted: 0, ceo_interview: 0, ceo_declined: 0 };
     applications.forEach(a => {
-      const ceoStatus = jobRecByAppId[String(a.id)] && jobRecByAppId[String(a.id)].ceoStatus;
-      if (ceoStatus === 'shortlisted') counts.ceo_shortlisted++;
-      if (ceoStatus === 'interview') counts.ceo_interview++;
+      const rec = jobRecByAppId[String(a.id)];
+      const ceoStatus = rec && (rec.ceoStatus || 'pending');
       if (ceoStatus === 'declined') counts.ceo_declined++;
+      else if (ceoStatus && (jobInterviewInvited(a) || ceoStatus === 'interview')) counts.ceo_interview++;
+      else if (ceoStatus === 'shortlisted') counts.ceo_shortlisted++;
       if (a.waitlistedAt) counts.waitlist++;
       if (isTeacherApplicationReplied(a)) counts.replied++;
       else if (a.waitlistedAt) return;
@@ -1350,7 +1360,12 @@
     if (filter === 'all') return true;
     if (CEO_FILTER_STATUS[filter]) {
       const rec = jobRecByAppId[String(a.id)];
-      return !!rec && (rec.ceoStatus || 'pending') === CEO_FILTER_STATUS[filter];
+      if (!rec) return false;
+      const ceoStatus = rec.ceoStatus || 'pending';
+      if (filter === 'ceo_declined') return ceoStatus === 'declined';
+      if (filter === 'ceo_interview') return ceoStatus !== 'declined' && (jobInterviewInvited(a) || ceoStatus === 'interview');
+      // ceo_shortlisted: invited applicants have moved on to the interview view
+      return ceoStatus === 'shortlisted' && !jobInterviewInvited(a);
     }
     if (filter === 'replied') return isTeacherApplicationReplied(a);
     if (filter === 'waitlist') return !!a.waitlistedAt;
@@ -1540,7 +1555,7 @@
   }
 
   async function openJobApplicationModal(applicationId) {
-    await refreshJobRecs();
+    await Promise.all([refreshJobRecs(), refreshJobIa()]);
     const application = (await getTeacherApplications()).find(a => a.id === applicationId);
     if (!application) return;
     activeJobApplicationId = applicationId;
@@ -1753,9 +1768,16 @@
       onDone: async (result) => {
         hideJobInvitePanel();
         await renderJobApplications();
-        if (result && !result.emailed) {
-          alert('The form is open for ' + application.id + ', but ' + (result.message || 'the email failed') +
-            '. Open the application again and use "Resend / extend deadline" to retry.');
+        // renderJobApplications refreshed jobIaByAppId - flip the invite
+        // button to its sent state straight away instead of waiting for
+        // the modal to be reopened.
+        const iaNow = jobIaByAppId[String(application.id)];
+        const inviteBtn = document.getElementById('jobInviteBtn');
+        if (inviteBtn) {
+          inviteBtn.textContent =
+            iaNow && iaNow.stage === 'one_on_one' ? 'Reschedule interview'
+            : iaNow && iaNow.formOpenedAt ? 'Resend / extend deadline'
+            : 'Invite for interview';
         }
       }
     });

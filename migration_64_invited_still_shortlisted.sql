@@ -1,0 +1,59 @@
+-- migration_64_invited_still_shortlisted.sql
+--
+-- REVIEW ONLY - no schema changes, nothing to deploy.
+--
+-- The shortlist-queue fix is filter-based (admin/teachers.html chips and
+-- admin/recommended.html status filter now exclude applicants whose written
+-- interview has been sent), so NO data update is required for existing
+-- candidates - the CEO decision rows stay untouched as history.
+--
+-- Run the queries below in the Supabase SQL editor to review which
+-- already-invited candidates were affected before the fix.
+
+-- ---------------------------------------------------------------------------
+-- 1. Candidates with a written interview sent/opened whose recommendation is
+--    still sitting in a pre-decision queue (shortlisted or awaiting review).
+--    These are the rows that used to appear in BOTH the shortlisted view and
+--    the Interview section.
+-- ---------------------------------------------------------------------------
+-- select a.id            as application_ref,
+--        a.name,
+--        a.email,
+--        a.status         as application_status,
+--        r.ceo_status,
+--        r.ceo_note,
+--        r.decided_at     as ceo_decided_at,
+--        ia.form_opened_at,
+--        ia.submit_by,
+--        ia.stage
+-- from public.teacher_applications a
+-- join public.teacher_application_recommendations r
+--   on r.application_id = a.id
+-- join public.interview_assessments ia
+--   on ia.application_id = a.id
+-- where ia.form_opened_at is not null
+--   and r.ceo_status in ('shortlisted', 'pending')
+-- order by ia.form_opened_at desc;
+
+-- ---------------------------------------------------------------------------
+-- 2. Narrower view: only the ones still literally marked "shortlisted".
+-- ---------------------------------------------------------------------------
+-- select a.id, a.name, a.email, a.status, r.ceo_status, r.decided_at,
+--        ia.form_opened_at, ia.submit_by
+-- from public.teacher_applications a
+-- join public.teacher_application_recommendations r on r.application_id = a.id
+-- join public.interview_assessments ia on ia.application_id = a.id
+-- where ia.form_opened_at is not null
+--   and r.ceo_status = 'shortlisted'
+-- order by ia.form_opened_at desc;
+
+-- ---------------------------------------------------------------------------
+-- 3. Sanity check the other direction: invited applicants and where their
+--    recommendation currently stands.
+-- ---------------------------------------------------------------------------
+-- select a.id, a.name, a.status, r.ceo_status, ia.form_opened_at, ia.stage
+-- from public.teacher_applications a
+-- left join public.teacher_application_recommendations r on r.application_id = a.id
+-- left join public.interview_assessments ia on ia.application_id = a.id
+-- where ia.form_opened_at is not null
+-- order by ia.form_opened_at desc;

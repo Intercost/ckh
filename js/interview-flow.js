@@ -342,6 +342,9 @@
         if (!result.ok) {
           errEl.textContent = result.message || 'Could not send.';
           errEl.style.display = 'block';
+          if (typeof showPortalToast === 'function') {
+            showPortalToast(result.message || 'Could not send the written interview.', 'error');
+          }
           sendBtn.disabled = false;
           sendBtn.textContent = 'Send written interview';
           return;
@@ -351,9 +354,15 @@
           // Keep the modal open so the admin can hit resend immediately.
           errEl.textContent = `Form opened for ${app.id}, but ${result.message}${result.emailError ? ' (' + result.emailError + ')' : ''}.`;
           errEl.style.display = 'block';
+          if (typeof showPortalToast === 'function') {
+            showPortalToast('Form opened, but the email failed - use "Resend / extend deadline" to retry.', 'error');
+          }
           sendBtn.disabled = false;
           sendBtn.textContent = 'Resend / extend deadline';
           return;
+        }
+        if (typeof showPortalToast === 'function') {
+          showPortalToast('Written interview sent to ' + (app.name || app.email || 'the candidate'), 'success');
         }
         close();
       } catch (err) {
