@@ -2372,6 +2372,17 @@
       document.getElementById('splashLoader').style.display = 'none';
       document.getElementById('splashPicker').style.display = 'none';
       document.body.style.overflow = '';
+      // Signed in? Turn the header's "Portal Login" button into a way back into their portal.
+      try {
+        const homeUser = await getCurrentUser();
+        const loginBtn = document.querySelector('header.site .nav-login');
+        if (homeUser && loginBtn) {
+          loginBtn.textContent = 'My portal';
+          loginBtn.title = 'Back to my portal';
+          loginBtn.setAttribute('aria-label', 'Back to my portal');
+          loginBtn.onclick = () => goToPortal(homeUser);
+        }
+      } catch (_) { /* stay on the homepage with the normal login button */ }
       return;
     }
     const user = await getCurrentUser();
