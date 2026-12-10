@@ -2366,6 +2366,14 @@
   // If a Supabase session already exists (from a previous visit), skip
   // the splash and straight to the right portal.
   window.onload = async function() {
+    // "?home=1" = a signed-in user pressed the Back-to-home arrow inside a portal.
+    // Show the public homepage and keep them signed in: no redirect, no splash.
+    if (new URLSearchParams(window.location.search).has('home')) {
+      document.getElementById('splashLoader').style.display = 'none';
+      document.getElementById('splashPicker').style.display = 'none';
+      document.body.style.overflow = '';
+      return;
+    }
     const user = await getCurrentUser();
     if (user) {
       document.getElementById('splashLoader').style.display = 'none';

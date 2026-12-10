@@ -680,7 +680,7 @@ async function initPortalNotificationBell(user) {
   // is the public homepage. Plain link - does NOT sign the user out.
   const home = document.createElement('a');
   home.className = 'portal-notification-bell portal-home-link';
-  home.href = '../index.html';
+  home.href = '../index.html?home=1';
   home.setAttribute('aria-label', 'Back to the CKH homepage');
   home.title = 'Back to homepage';
   home.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10.5V20h12v-9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
