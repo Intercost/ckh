@@ -33,6 +33,13 @@
     .pack-list .pack-item { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:8px 0; border-bottom:1px solid #f0f2f6; }
     .pack-list .pack-item:last-child { border-bottom:none; }
     .pack-voided { color:#b3261e; font-weight:700; font-size:11.5px; }
+    .fin-stat-card { cursor:pointer; transition:box-shadow .15s, transform .15s; }
+    .fin-stat-card:hover, .fin-stat-card:focus-visible { box-shadow:0 6px 18px rgba(10,39,79,.12); transform:translateY(-1px); outline:none; }
+    .fin-detail-table { width:100%; border-collapse:collapse; font-size:13.5px; }
+    .fin-detail-table th { text-align:left; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-soft); padding:8px 10px; border-bottom:1px solid var(--line); }
+    .fin-detail-table td { padding:9px 10px; border-bottom:1px solid #f0f2f6; vertical-align:top; }
+    .fin-detail-table tr:last-child td { border-bottom:none; }
+    .fin-detail-total { display:flex; justify-content:space-between; font-weight:700; padding:12px 10px 0; font-size:14px; }
   </style>
 
   <!-- PWA: installable CKH App -->
@@ -101,25 +108,25 @@
     </div>
 
     <div class="grid-cards">
-      <div class="card">
+      <div class="card fin-stat-card" role="button" tabindex="0" onclick="openFinanceDetail('billed')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openFinanceDetail('billed')}">
         <h3>Total billed</h3>
         <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalBilled">$0</p>
-        <div style="font-size:12.5px;color:var(--ink-soft);">Invoices plus confirmed semester payments</div>
+        <div style="font-size:12.5px;color:var(--ink-soft);">Invoices plus confirmed semester payments · click for breakdown</div>
       </div>
-      <div class="card">
+      <div class="card fin-stat-card" role="button" tabindex="0" onclick="openFinanceDetail('collected')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openFinanceDetail('collected')}">
         <h3>Total collected</h3>
         <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalCollected">$0</p>
-        <div style="font-size:12.5px;color:var(--ink-soft);">Includes confirmed semester payments</div>
+        <div style="font-size:12.5px;color:var(--ink-soft);">Includes confirmed semester payments · click for breakdown</div>
       </div>
-      <div class="card">
+      <div class="card fin-stat-card" role="button" tabindex="0" onclick="openFinanceDetail('outstanding')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openFinanceDetail('outstanding')}">
         <h3>Outstanding balance</h3>
         <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalOutstanding">$0</p>
-        <div style="font-size:12.5px;color:var(--ink-soft);">Pending & overdue</div>
+        <div style="font-size:12.5px;color:var(--ink-soft);">Pending &amp; overdue · click for breakdown</div>
       </div>
-      <div class="card">
+      <div class="card fin-stat-card" role="button" tabindex="0" onclick="openFinanceDetail('pending')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openFinanceDetail('pending')}">
         <h3>Students with pending fees</h3>
         <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="pendingStudentsCount">0</p>
-        <div style="font-size:12.5px;color:var(--ink-soft);">Need follow-up</div>
+        <div style="font-size:12.5px;color:var(--ink-soft);">Need follow-up · click for list</div>
       </div>
     </div>
 
@@ -156,7 +163,7 @@
       <h2>Tuition session rates</h2>
     </div>
     <div class="card">
-      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Tuition is paid per lesson in packs of five, at the rate for the student's Key Stage and session type (small group or one-on-one), following the school's fee structure. Rates are in USD and converted at KES 129 = USD 1. A lesson is used each time the teacher marks the student present.</p>
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Tuition is paid per lesson in packs of five, at the rate for the student's Key Stage and session type (small group or one-on-one), following the school's fee structure. Rates are in USD (settled in KES at the current rate). A lesson is used each time the teacher marks the student present.</p>
       <div style="overflow-x:auto;"><table class="data-table">
         <thead><tr><th>Key Stage</th><th>Small group ($ / lesson)</th><th>One-on-one ($ / lesson)</th><th>Actions</th></tr></thead>
         <tbody id="tuitionRateRows"></tbody>
@@ -225,6 +232,21 @@
           <button type="button" class="btn btn-outline" id="voidCancelBtn" onclick="closeVoidModal()">Cancel</button>
           <button type="button" class="btn btn-gold" id="voidConfirmBtn" onclick="confirmVoidPack()">Void pack</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Stat card breakdown modal -->
+    <div class="modal-overlay" id="financeDetailModal">
+      <div class="modal-box" style="max-width:640px;">
+        <div class="modal-close"><button onclick="closeFinanceDetail()">✕</button></div>
+        <h2 id="financeDetailTitle">Breakdown</h2>
+        <div style="overflow-x:auto;">
+          <table class="fin-detail-table">
+            <thead><tr><th>Item</th><th>Detail</th><th style="text-align:right;">Amount</th></tr></thead>
+            <tbody id="financeDetailRows"></tbody>
+          </table>
+        </div>
+        <div class="fin-detail-total"><span id="financeDetailTotalLabel">Total</span><span id="financeDetailTotal">$0</span></div>
       </div>
     </div>
 
@@ -301,6 +323,64 @@
   let currentUser = null;
 
   const FEES_KEY = 'fees';
+  let finData = null;
+
+  const usd = n => '$' + Number(n || 0).toLocaleString();
+  const finStudentName = id => { const s = finData && finData.profilesById.get(id); return (s && s.name) || 'Unknown student'; };
+
+  function openFinanceDetail(kind) {
+    if (!finData) return;
+    const d = finData;
+    const titles = { billed: 'Total billed - breakdown', collected: 'Total collected - breakdown', outstanding: 'Outstanding balance - breakdown', pending: 'Students with pending fees' };
+    document.getElementById('financeDetailTitle').textContent = titles[kind] || 'Breakdown';
+    const rows = [];
+    let total = 0;
+    const push = (item, detail, amount) => { rows.push({ item, detail, amount: Number(amount) || 0 }); total += Number(amount) || 0; };
+
+    if (kind === 'billed' || kind === 'collected' || kind === 'outstanding') {
+      const wantPaid = kind === 'collected';
+      const wantUnpaid = kind === 'outstanding';
+      (d.fees || []).forEach(f => {
+        const paid = f.status === 'paid';
+        if ((wantPaid && !paid) || (wantUnpaid && paid)) return;
+        push(`Invoice - ${f.student || 'Unknown'}`, `${f.term || 'No term'} · ${statusMeta(f.status).label}`, f.amount);
+      });
+      if (!wantUnpaid) {
+        (d.semesterPayments || []).filter(p => p.status === 'paid' && !d.isDuplicateInvoice(p)).forEach(p => {
+          push(`Semester payment - ${finStudentName(p.studentId)}`, getSemesterLabel(p.academicYearStart, p.semester), p.amount);
+        });
+        (d.tuitionPackages || []).filter(p => p.status === 'paid').forEach(p => {
+          push(`Tuition pack - ${finStudentName(p.studentId)}`, `${getSemesterLabel(p.academicYearStart, p.semester)} · pack of lessons`, p.amount);
+        });
+        (d.tuitionBalances || []).forEach(p => {
+          push(`Tuition balance - ${finStudentName(p.studentId)}`, getSemesterLabel(p.academicYearStart, p.semester), p.amount);
+        });
+      }
+      total = kind === 'billed' ? d.totalBilled : kind === 'collected' ? d.totalPaid : d.totalOutstanding;
+    } else {
+      // pending: unpaid invoices grouped by student
+      const byStudent = new Map();
+      (d.fees || []).filter(f => f.status !== 'paid').forEach(f => {
+        const key = String(f.student || 'Unknown').trim().toLowerCase();
+        if (!byStudent.has(key)) byStudent.set(key, { name: f.student || 'Unknown', count: 0, amount: 0 });
+        const g = byStudent.get(key);
+        g.count += 1; g.amount += Number(f.amount) || 0;
+      });
+      byStudent.forEach(g => push(g.name, `${g.count} unpaid invoice${g.count === 1 ? '' : 's'}`, g.amount));
+      total = [...byStudent.values()].reduce((a, g) => a + g.amount, 0);
+    }
+
+    document.getElementById('financeDetailRows').innerHTML = rows.length
+      ? rows.map(r => `<tr><td>${feeEsc(r.item)}</td><td style="color:var(--ink-soft);">${feeEsc(r.detail)}</td><td style="text-align:right;white-space:nowrap;">${usd(r.amount)}</td></tr>`).join('')
+      : '<tr><td colspan="3" style="color:var(--ink-soft);padding:16px 10px;">Nothing here yet.</td></tr>';
+    document.getElementById('financeDetailTotalLabel').textContent = kind === 'pending' ? 'Total outstanding' : 'Total';
+    document.getElementById('financeDetailTotal').textContent = usd(total);
+    document.getElementById('financeDetailModal').classList.add('open');
+  }
+
+  function closeFinanceDetail() {
+    document.getElementById('financeDetailModal').classList.remove('open');
+  }
 
   function statusMeta(status) {
     if (status === 'paid') return { cls: 'good', label: 'Paid' };
@@ -335,6 +415,12 @@
     document.getElementById('totalCollected').textContent = '$' + totalPaid.toLocaleString();
     document.getElementById('totalOutstanding').textContent = '$' + totalOutstanding.toLocaleString();
     document.getElementById('pendingStudentsCount').textContent = pendingStudents;
+
+    finData = {
+      fees, semesterPayments, tuitionPackages, tuitionBalances, profilesById,
+      isDuplicateInvoice, additionalPaid, tuitionPaid, tuitionBalancePaid,
+      totalBilled, totalPaid, totalOutstanding
+    };
 
     const rows = document.getElementById('feeRows');
     const empty = document.getElementById('feeEmpty');
@@ -606,7 +692,7 @@
           const typeKeys = quote.hasFee ? ['group', 'one_on_one'].filter(t => quote.types[t]) : [];
           const lastType = lastPack && typeKeys.includes(lastPack.sessionType) ? lastPack.sessionType : typeKeys[0];
           const feeCell = quote.hasFee
-            ? typeKeys.map(t => `<div>${feeEsc(TUITION_SESSION_TYPES[t])}: <strong>${formatUsd(quote.types[t].packUsd)}</strong><span style="font-size:12px;color:var(--ink-soft);"> &middot; KES ${quote.types[t].packKes.toLocaleString()} for 5 lessons</span></div>`).join('')
+            ? typeKeys.map(t => `<div>${feeEsc(TUITION_SESSION_TYPES[t])}: <strong>${formatUsd(quote.types[t].packUsd)}</strong><span style="font-size:12px;color:var(--ink-soft);"> for 5 lessons &middot; KES ${quote.types[t].packKes.toLocaleString()} at settlement</span></div>`).join('')
             : feeEsc(quote.message || 'Tuition rates not set');
           const action = quote.hasFee && !quote.semesterEnded
             ? `<select id="${selectId}" style="padding:6px 8px;border:1px solid #d8dde6;border-radius:8px;">${typeKeys.map(t => `<option value="${t}" ${t === lastType ? 'selected' : ''}>${feeEsc(TUITION_SESSION_TYPES[t])}</option>`).join('')}</select> <button class="btn btn-outline btn-sm" onclick="confirmTuitionPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', '${selectId}')">Confirm pack of 5</button> <button class="btn btn-outline btn-sm" onclick="togglePacksRow('${feeEsc(app.studentId)}')">Packs (${tuitionAllPacks.filter(p => p.studentId === app.studentId && p.academicYearStart === year && p.semester === semester).length})</button>`
@@ -660,7 +746,7 @@
         return `<div class="pack-item">
           <span>${feeEsc(when)}</span>
           <span>${feeEsc(typeLabel)}</span>
-          <span>KES ${Number(p.amount || 0).toLocaleString()} &middot; USD ${usd}</span>
+          <span>USD ${usd} &middot; KES ${Number(p.amount || 0).toLocaleString()}</span>
           <span>${used}/${total} lessons used &middot; ${Number(p.lessonsRemaining || 0)} left</span>
           ${voided ? '<span class="pack-voided">VOIDED</span>' : ''}
           ${voidBtn}
@@ -709,7 +795,7 @@
       document.getElementById('packModalBody').innerHTML = `
         <p style="margin:0 0 8px;"><strong>Student:</strong> ${feeEsc(ctx.name)}</p>
         <p style="margin:0 0 8px;"><strong>Session type:</strong> ${feeEsc(typeLabel)}</p>
-        <p style="margin:0 0 8px;"><strong>Price:</strong> USD ${Number(price.packUsd).toFixed(2)} &middot; KES ${Number(price.packKes).toLocaleString()} for 5 lessons</p>
+        <p style="margin:0 0 8px;"><strong>Price:</strong> USD ${Number(price.packUsd).toFixed(2)} for 5 lessons (KES ${Number(price.packKes).toLocaleString()} at settlement)</p>
         <p style="margin:0;">Adds 5 lessons. ${feeEsc(ctx.name)} will have ${Number(ctx.lessonsRemaining || 0) + 5} lessons available.</p>`;
 
       const warn = document.getElementById('packModalWarn');

@@ -203,7 +203,7 @@
     const pct = totalBilled > 0 ? Math.round((totalPaid / totalBilled) * 100) : 0;
     document.getElementById('reportsFeePct').textContent = totalBilled > 0 ? pct + '%' : '-';
     document.getElementById('reportsFeeInfo').textContent = totalBilled > 0
-      ? `KES ${totalPaid.toLocaleString()} of KES ${totalBilled.toLocaleString()}`
+      ? `$${totalPaid.toLocaleString()} of $${totalBilled.toLocaleString()}`
       : 'No invoices recorded yet';
 
     // Attendance by course

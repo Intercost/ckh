@@ -98,9 +98,12 @@ async function newPage(browser, width) {
     await page.goto(BASE + '/admin/courses.html', { waitUntil: 'networkidle' });
     await page.waitForTimeout(600);
     check(`courses ${tag}: stays on page`, page.url().includes('courses.html'), page.url());
-    check(`courses ${tag}: class table present`, await page.locator('#classRows').count() === 1);
-    check(`courses ${tag}: vacancies table present`, await page.locator('#subjectRows').count() === 1);
-    check(`courses ${tag}: course modal present`, await page.locator('#courseModal').count() === 1);
+    check(`courses ${tag}: vacancies overview present`, await page.locator('#subjectRows').count() === 1);
+    check(`courses ${tag}: open vacancies table present`, await page.locator('#certCourseRows').count() === 1);
+    check(`courses ${tag}: vacancy modal present`, await page.locator('#certCourseModal').count() === 1);
+    check(`courses ${tag}: programmes section present`, await page.locator('#programmeRows').count() === 1);
+    check(`courses ${tag}: programmes collapsible`, await page.locator('#programmesToggle').count() === 1);
+    check(`courses ${tag}: classes section moved out`, await page.locator('#classRows').count() === 0);
     check(`courses ${tag}: students section absent`, await page.locator('#studentRows').count() === 0);
     check(`courses ${tag}: timetable section absent`, await page.locator('#timetableGridRows').count() === 0);
     check(`courses ${tag}: nav shows Courses & Vacancies`, await page.locator('a[href="courses.html"].dash-nav-item').count() >= 1);
@@ -139,14 +142,32 @@ async function newPage(browser, width) {
     check(`students ${tag}: modal has fee plan + classes`, await page.locator('#studentFeePlan').count() === 1 && await page.locator('#studentClassList').count() === 1);
     check(`students ${tag}: no page errors`, page.__errors.length === 0, page.__errors.slice(0, 3).join(' | '));
     await page.context().close();
+
+    // teachers.html - classes moved in, vacancies moved out, job apps collapsible
+    page = await newPage(browser, width);
+    await page.route('**/__fake/table/profiles*', r => {
+      const st = JSON.parse(r.request().postData() || '{}');
+      const rows = [{ id: 'adm1', role: 'admin', name: 'Full Admin', email: 'admin@ckh.test', admin_scope: 'full' }];
+      const data = st.single || st.maybeSingle ? rows[0] : rows;
+      r.fulfill({ contentType: 'application/json', body: JSON.stringify({ data, error: null }) });
+    });
+    await page.goto(BASE + '/admin/teachers.html', { waitUntil: 'networkidle' });
+    await page.waitForTimeout(800);
+    check(`teachers ${tag}: stays on page`, page.url().includes('teachers.html'), page.url());
+    check(`teachers ${tag}: classes & enrolments present`, await page.locator('#classRows').count() === 1);
+    check(`teachers ${tag}: class modal present`, await page.locator('#courseModal').count() === 1);
+    check(`teachers ${tag}: open vacancies moved out`, await page.locator('#certCourseRows').count() === 0);
+    check(`teachers ${tag}: job apps collapsible`, await page.locator('#jobAppsToggle').count() === 1);
+    check(`teachers ${tag}: no page errors`, page.__errors.length === 0, page.__errors.slice(0, 3).join(' | '));
+    await page.context().close();
   }
   // Scope matrix: who may open each page (expected from ADMIN_SCOPE_PAGES).
   const scopeCases = [
     ['full',       { academics: true,  courses: true,  students: true  }],
     ['people',     { academics: true,  courses: true,  students: true  }],
-    ['operations', { academics: false, courses: false, students: true  }],
-    ['ceo',        { academics: false, courses: false, students: true  }],
-    ['marketing',  { academics: false, courses: false, students: false }]
+    ['operations', { academics: true,  courses: false, students: true  }],
+    ['ceo',        { academics: true,  courses: false, students: true  }],
+    ['marketing',  { academics: true,  courses: true,  students: false }]
   ];
   for (const [scope, expect] of scopeCases) {
     for (const page of ['academics', 'courses', 'students']) {

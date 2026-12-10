@@ -154,73 +154,7 @@
     </div>
 
     <div class="section-head">
-      <h2>Programmes on offer</h2>
-      <button class="btn btn-gold btn-sm" onclick="openProgrammeModal()">+ Add programme</button>
-    </div>
-    <div class="card">
-      <div style="overflow-x:auto;">
-        <table class="data-table">
-          <thead><tr><th>Programme</th><th>Curriculum</th><th>Level</th><th>Visible on site</th><th>Actions</th></tr></thead>
-          <tbody id="programmeRows"></tbody>
-        </table>
-      </div>
-      <div id="programmeEmpty" class="empty-state" style="display:none;">No programmes added yet.</div>
-    </div>
-
-    <!-- Add / edit programme modal -->
-    <div class="modal-overlay" id="programmeModal">
-      <div class="modal-box">
-        <div class="modal-close"><button onclick="closeProgrammeModal()">✕</button></div>
-        <h2 id="programmeModalTitle">Add a programme</h2>
-        <form onsubmit="submitProgramme(event)">
-          <input type="hidden" id="programmeEditId">
-          <div class="field">
-            <label for="programmeName">Programme name</label>
-            <input id="programmeName" type="text" placeholder="e.g. Cambridge IGCSE" required>
-          </div>
-          <div class="field">
-            <label for="programmeCurriculum">Curriculum</label>
-            <select id="programmeCurriculum">
-              <option value="Cambridge International">Cambridge International</option>
-              <option value="Pearson Edexcel">Pearson Edexcel</option>
-              <option value="International Baccalaureate">International Baccalaureate (IB)</option>
-              <option value="Common Core State Standards (USA)">Common Core State Standards (USA)</option>
-              <option value="American Curriculum">American Curriculum</option>
-              <option value="SAT Preparation">SAT Preparation</option>
-              <option value="Competency-Based Education">Competency-Based Education (CBE)</option>
-              <option value="Coding">Coding</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="programmeLevel">Level / grade range</label>
-            <input id="programmeLevel" type="text" placeholder="e.g. Years 9 - 11" required>
-          </div>
-          <div class="field">
-            <label for="programmeSummary">Short summary (shown on the programme card)</label>
-            <input id="programmeSummary" type="text" placeholder="One line, shown to browsing visitors" required>
-          </div>
-          <div class="field">
-            <label for="programmeDescription">Full description</label>
-            <textarea id="programmeDescription" placeholder="Shown when a visitor opens the programme's details" required></textarea>
-          </div>
-          <div class="field">
-            <label for="programmeHowToApply">How to apply</label>
-            <textarea id="programmeHowToApply" placeholder="Explain the steps an applicant should follow" required></textarea>
-          </div>
-          <div class="field">
-            <label for="programmeDocuments">Required documents (one per line)</label>
-            <textarea id="programmeDocuments" placeholder="e.g.&#10;Copy of birth certificate&#10;Latest school report&#10;Copy of parent/guardian ID"></textarea>
-          </div>
-          <div class="field">
-            <label for="programmeStatus">Visible to applicants on the school site?</label>
-            <select id="programmeStatus">
-              <option value="open">Yes - open for admission</option>
-              <option value="closed">No - hide from the site</option>
-            </select>
-          </div>
-          <button type="submit" class="btn btn-gold full-btn">Save programme</button>
-        </form>
-      </div>
+      <div><h2>Programmes on offer</h2><p style="margin:6px 0 0;font-size:13px;color:var(--ink-soft);">Programmes are now managed under <a href="courses.html">Courses &amp; Vacancies</a>.</p></div>
     </div>
 
     <!-- Application review modal -->
@@ -510,7 +444,6 @@
   });
   closeApplicationModal();
   await renderApplications();
-  await renderProgrammes();
   const parentSetup = await setupParentAccounts(app);
   showCredentials(app, describeEmailResult(emailRes, 'Approval'), parentSetup);
   }
@@ -666,102 +599,10 @@
     });
   }
 
-  // --- Programme management -----------------------------------------------
-
-  async function renderProgrammes() {
-    const programmes = await getProgrammes();
-    const rows = document.getElementById('programmeRows');
-    const empty = document.getElementById('programmeEmpty');
-    if (programmes.length === 0) {
-      empty.style.display = 'block';
-      rows.innerHTML = '';
-      return;
-    }
-    empty.style.display = 'none';
-    rows.innerHTML = programmes.map(p => `
-      <tr>
-        <td data-label="Programme">${p.name}</td>
-        <td data-label="Curriculum">${p.curriculum || '-'}</td>
-        <td data-label="Level">${p.level || '-'}</td>
-        <td data-label="Visible on site"><span class="status-pill ${p.status === 'closed' ? 'bad' : 'good'}">${p.status === 'closed' ? 'Hidden' : 'Visible'}</span></td>
-        <td class="table-actions" data-label="Actions">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-outline btn-sm icon-btn" onclick="openProgrammeModal('${p.id}')" title="Edit" aria-label="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
-            <button class="btn btn-outline btn-sm icon-btn btn-danger-outline" onclick="removeProgramme('${p.id}')" title="Remove" aria-label="Remove"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button>
-          </div>
-        </td>
-      </tr>`).join('');
-  }
-
-  async function openProgrammeModal(programmeId) {
-    const form = document.querySelector('#programmeModal form');
-    form.reset();
-    document.getElementById('programmeEditId').value = '';
-
-    if (programmeId) {
-      const programme = (await getProgrammes()).find(p => p.id === programmeId);
-      if (programme) {
-        document.getElementById('programmeModalTitle').textContent = 'Edit programme';
-        document.getElementById('programmeEditId').value = programme.id;
-        document.getElementById('programmeName').value = programme.name || '';
-        document.getElementById('programmeCurriculum').value = programme.curriculum || 'Cambridge International';
-        document.getElementById('programmeLevel').value = programme.level || '';
-        document.getElementById('programmeSummary').value = programme.summary || '';
-        document.getElementById('programmeDescription').value = programme.description || '';
-        document.getElementById('programmeHowToApply').value = programme.howToApply || '';
-        document.getElementById('programmeDocuments').value = (programme.requiredDocuments || []).join('\n');
-        document.getElementById('programmeStatus').value = programme.status || 'open';
-      }
-    } else {
-      document.getElementById('programmeModalTitle').textContent = 'Add a programme';
-    }
-
-    document.getElementById('programmeModal').classList.add('open');
-  }
-
-  function closeProgrammeModal() {
-    document.getElementById('programmeModal').classList.remove('open');
-  }
-
-  async function submitProgramme(e) {
-    e.preventDefault();
-    const editId = document.getElementById('programmeEditId').value;
-    const documents = document.getElementById('programmeDocuments').value
-      .split('\n').map(s => s.trim()).filter(Boolean);
-
-    const data = {
-      name: document.getElementById('programmeName').value.trim(),
-      curriculum: document.getElementById('programmeCurriculum').value,
-      level: document.getElementById('programmeLevel').value.trim(),
-      summary: document.getElementById('programmeSummary').value.trim(),
-      description: document.getElementById('programmeDescription').value.trim(),
-      howToApply: document.getElementById('programmeHowToApply').value.trim(),
-      requiredDocuments: documents,
-      status: document.getElementById('programmeStatus').value
-    };
-
-    if (editId) {
-      await updateInList(DB_KEYS.PROGRAMMES, p => p.id === editId, data);
-    } else {
-      await addToList(DB_KEYS.PROGRAMMES, { id: 'prog_' + Date.now(), ...data });
-    }
-
-    closeProgrammeModal();
-    await renderProgrammes();
-    return false;
-  }
-
-  async function removeProgramme(programmeId) {
-    if (!confirm('Remove this programme? It will disappear from the school website immediately.')) return;
-    await removeFromList(DB_KEYS.PROGRAMMES, p => p.id === programmeId);
-    await renderProgrammes();
-  }
-
   window.onload = async function() {
     currentUser = await requireAdmin();
     if (!currentUser || !requireAdminScope(currentUser, 'admissions')) return;
     await renderApplications();
-    await renderProgrammes();
   };
 </script>
 

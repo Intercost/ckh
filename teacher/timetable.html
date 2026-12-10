@@ -64,6 +64,7 @@
       <section class="card">
         <h2 style="margin-top:0">Weekly tuition availability</h2>
         <p class="schedule-note">Mark only the one-hour slots when you are available to teach. Students can book an open slot, including weekends. Existing classes and bookings are protected from conflicts.</p>
+        <div style="margin:0 0 14px;"><button type="button" class="btn btn-gold btn-sm" id="markAllAvailableBtn" onclick="markAllAvailable()">Mark everything available</button></div>
         <div id="availabilityGrid" class="availability-days"></div>
       </section>
     </main>
@@ -213,6 +214,31 @@
           return `<button type="button" class="availability-slot ${classSlot || booked ? 'reserved' : open ? 'open' : ''}" ${classSlot || booked ? 'disabled' : ''} onclick="toggleAvailability(${dayIndex + 1},'${time}',${!open})"><strong>${timeText(time)}</strong><br>${esc(label)}</button>`;
         }).join('')}
       </div></div>`).join('');
+  }
+  async function markAllAvailable() {
+    const term = selectedTerm();
+    const classSet = new Set(timetable.map(slot => slotKey(DAYS.indexOf(slot.day) + 1, slot.startTime)));
+    const bookingSet = new Set(bookings.map(slot => slotKey(slot.dayOfWeek, slot.startTime)));
+    const availableSet = new Set(availability.map(slot => slotKey(slot.dayOfWeek, slot.startTime)));
+    const toAdd = [];
+    DAYS.forEach((day, dayIndex) => HOURS.forEach(hour => {
+      const time = `${String(hour).padStart(2, '0')}:00`;
+      const key = slotKey(dayIndex + 1, time);
+      if (classSet.has(key) || bookingSet.has(key) || availableSet.has(key)) return;
+      toAdd.push({ teacherId: teacher.id, academicYearStart: term.academicYearStart, semester: term.semester, dayOfWeek: dayIndex + 1, startTime: time });
+    }));
+    if (!toAdd.length) { showPortalToast('Everything is already marked available.', 'success'); return; }
+    if (!confirm(`Mark ${toAdd.length} free one-hour slot${toAdd.length === 1 ? '' : 's'} (Monday to Sunday, 9:00 AM to 5:00 PM) as available for booking?\n\nYour scheduled classes and existing bookings stay as they are. You can still remove any slot afterwards.`)) return;
+    const button = document.getElementById('markAllAvailableBtn');
+    if (button) button.disabled = true;
+    const result = await setTeacherAvailabilityBulk(toAdd);
+    if (button) button.disabled = false;
+    if (!result.success) {
+      showPortalToast(result.message || 'Could not save availability.', 'error');
+      return;
+    }
+    showPortalToast(`${result.count} slot${result.count === 1 ? '' : 's'} marked available.`, 'success');
+    await loadTimetable();
   }
   async function toggleAvailability(dayOfWeek, startTime, available) {
     const term = selectedTerm();

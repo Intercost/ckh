@@ -319,10 +319,10 @@
     });
     const urgentList = document.getElementById('urgentStudentList');
     const urgentCard = document.getElementById('urgentStudentCard');
-    urgentCard.style.display = (studentsWithoutTeacher.length && canSee('courses')) ? '' : 'none';
+    urgentCard.style.display = (studentsWithoutTeacher.length && canSee('teachers')) ? '' : 'none';
     urgentList.innerHTML = studentsWithoutTeacher.length
       ? `<p style="margin:0 0 10px;color:#7f1d1d;">${studentsWithoutTeacher.length} approved full-time student${studentsWithoutTeacher.length === 1 ? ' has' : 's have'} no teacher-linked class. They may not be able to see lessons or submit work to the right teacher.</p>` +
-        studentsWithoutTeacher.slice(0, 8).map(student => `<button type="button" class="list-row list-row-link" onclick="window.location.href='courses.html'"><div><div class="t">${esc(student.name)}</div><div class="d">${esc(student.grade || 'Year not set')} · ${esc(student.curriculum || 'Curriculum not set')}</div></div><span class="tag-soft bad">Assign class</span></button>`).join('') +
+        studentsWithoutTeacher.slice(0, 8).map(student => `<button type="button" class="list-row list-row-link" onclick="window.location.href='teachers.html#classesSectionHead'"><div><div class="t">${esc(student.name)}</div><div class="d">${esc(student.grade || 'Year not set')} · ${esc(student.curriculum || 'Curriculum not set')}</div></div><span class="tag-soft bad">Assign class</span></button>`).join('') +
         (studentsWithoutTeacher.length > 8 ? `<div style="font-size:12px;color:#7f1d1d;margin-top:8px;">and ${studentsWithoutTeacher.length - 8} more</div>` : '')
       : '';
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -333,7 +333,7 @@
     const overviewRows = [
       canSee('teachers') ? `<button type="button" class="list-row list-row-link" onclick="window.location.href='teachers.html'"><div><div class="t">Teaching staff</div><div class="d">Active teacher accounts</div></div><span class="tag-soft">${teachers.length}</span></button>` : '',
       `<button type="button" class="list-row list-row-link" onclick="openStudentsModal()"><div><div class="t">Enrolled students</div><div class="d">Across all year groups</div></div><span class="tag-soft">${students.length}</span></button>`,
-      canSee('courses') ? `<button type="button" class="list-row list-row-link" onclick="window.location.href='courses.html'"><div><div class="t">Courses running</div><div class="d">Active subjects this term</div></div><span class="tag-soft">${courses.length}</span></button>` : '',
+      canSee('teachers') ? `<button type="button" class="list-row list-row-link" onclick="window.location.href='teachers.html#classesSectionHead'"><div><div class="t">Courses running</div><div class="d">Active subjects this term</div></div><span class="tag-soft">${courses.length}</span></button>` : '',
       `<button type="button" class="list-row list-row-link" onclick="openAnnouncementsModal()"><div><div class="t">Announcements this week</div><div class="d">Sent by staff &amp; registrar</div></div><span class="tag-soft">${announcementsThisWeek}</span></button>`
     ];
     overview.innerHTML = overviewRows.join('');
@@ -385,7 +385,7 @@
     if (pendingFeePayments > 0) pendingItems.push({ t: 'Fee payments to confirm', d: 'Semester payments awaiting confirmation', tag: pendingFeePayments, cls: 'warn', href: 'finance.html' });
     if (unpaidInvoices > 0) pendingItems.push({ t: 'Outstanding fee invoices', d: 'Awaiting payment', tag: unpaidInvoices, cls: 'warn', href: 'finance.html' });
     if (teachersNoSubjects > 0) pendingItems.push({ t: 'Teachers without subjects', d: 'Assign subjects in Teacher Management', tag: teachersNoSubjects, cls: 'warn', href: 'teachers.html' });
-    if (coursesNoTeacher > 0) pendingItems.push({ t: 'Courses without a teacher', d: 'Assign a teacher in Courses & Vacancies', tag: coursesNoTeacher, cls: 'warn', href: 'courses.html' });
+    if (coursesNoTeacher > 0) pendingItems.push({ t: 'Courses without a teacher', d: 'Assign a teacher in Teacher Management → Classes & enrolments', tag: coursesNoTeacher, cls: 'warn', href: 'teachers.html#classesSectionHead' });
     // Recommended applicants waiting on the CEO (migration_48). Only the
     // CEO and owner can open recommended.html (ADMIN_SCOPE_PAGES), so the
     // scopedPending filter hides this for the other scopes.

@@ -75,11 +75,10 @@
            "View" buttons live outside .teachers-table/.cert-course-table so
            they stay visible. */
         .teachers-readonly #addTeacherBtn,
-        .teachers-readonly #addCertCourseBtn,
         .teachers-readonly .teachers-table th.t-c-actions,
         .teachers-readonly .teachers-table td.table-actions,
-        .teachers-readonly .cert-course-table th:last-child,
-        .teachers-readonly .cert-course-table td.table-actions,
+        .teachers-readonly .classes-table th:last-child,
+        .teachers-readonly .classes-table td.table-actions,
         .teachers-readonly #jobModalAttachWrap,
         .teachers-readonly #jobModalActions,
         .teachers-readonly #jobInfoResendWrap,
@@ -88,6 +87,25 @@
         .teachers-readonly #jobRecommendPanel { display: none !important; }
         .data-table.teachers-table tr.t-detail { display: none; }
         .data-table.teachers-table tr.t-detail.open { display: table-row; }
+
+        /* ===== Collapsible page sections (job applications, classes) ===== */
+        .section-toggle { background:none;border:none;color:inherit;font:inherit;cursor:pointer;display:flex;align-items:center;gap:8px;padding:0;text-align:left; }
+        .section-toggle .sec-chevron { display:inline-block; width:16px; transition: transform .15s ease; color:var(--ink-soft, #4a5674); }
+        .section-toggle[aria-expanded="true"] .sec-chevron { transform: rotate(90deg); }
+        .section-toggle:hover .sec-chevron { color: var(--navy-900, #0a274f); }
+        .section-collapsed { display:none !important; }
+
+        /* ===== Classes & enrolments (Manage class modal) ===== */
+        .vacancy-note{color:var(--ink-soft, #4a5674);font-size:13px;line-height:1.4;margin:6px 0 0}
+        .manage-h{font-family:'Fraunces',serif;font-size:16px;margin:20px 0 8px;color:var(--navy-900, #0a274f)}
+        .manage-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+        .manage-row select,.manage-row input{padding:8px 10px;border:1px solid var(--line, rgba(10,39,79,0.14));border-radius:8px;background:#fff;color:var(--ink, #1b2740);font:inherit;min-width:120px}
+        .manage-row select.grow{flex:1;min-width:200px}
+        .manage-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line, rgba(10,39,79,0.14));border-radius:8px;margin-bottom:6px;font-size:13.5px}
+        .manage-item small{display:block;color:var(--ink-soft, #4a5674);font-size:12px}
+        .src-pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:#eff4fb;color:var(--ink-soft, #4a5674);margin-left:6px}
+        .src-pill.manual{background:#fdf3d7;color:#8a6a1f}
+        .manage-msg{font-size:13px;margin:8px 0;min-height:18px}
         .teachers-table .t-detail td { padding: 2px 12px 14px 32px; background: rgba(10, 39, 79, 0.025); white-space: normal; }
         .t-dl { display: flex; flex-wrap: wrap; gap: 8px 36px; margin: 0; }
         .t-dl > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -309,9 +327,13 @@
     </div>
 
     <div class="section-head" id="jobAppsSectionHead" style="margin-top:32px;">
-      <h2>Teaching job applications</h2>
+      <button type="button" class="section-toggle" id="jobAppsToggle" onclick="toggleJobAppsSection()" aria-expanded="false" aria-controls="jobAppsBody">
+        <span class="sec-chevron" aria-hidden="true">&#9656;</span>
+        <h2 style="display:inline;margin:0;">Teaching job applications</h2>
+      </button>
       <span class="more" id="jobPendingCountTag"></span>
     </div>
+    <div id="jobAppsBody">
     <div class="job-subtitle" id="jobAppsSubtitle" style="color:var(--ink-soft);font-size:13px;margin:-8px 0 10px;"></div>
     <p style="color:var(--ink-soft);font-size:13.5px;margin:0 0 14px;">Applications from the school website. Approving creates the teacher account and schedules their subjects.</p>
     <div class="job-toolbar">
@@ -339,47 +361,52 @@
       <div id="jobApplicationEmpty" class="empty-state" style="display:none;">No teaching job applications yet. Applications submitted from the school website will appear here.</div>
       <button type="button" class="btn btn-outline btn-sm job-load-more" id="jobAppsLoadMore" style="display:none;" onclick="loadMoreJobApplications()">Load more</button>
     </div>
-
-    <div class="section-head">
-      <h2>Open vacancies</h2>
-      <button class="btn btn-gold btn-sm" id="addCertCourseBtn" onclick="openCertCourseModal()">+ Add course</button>
     </div>
-    <div class="card">
+
+    <div class="section-head" id="classesSectionHead" style="margin-top:32px;">
+      <div><h2>Classes &amp; enrolments</h2><p class="vacancy-note" style="margin:6px 0 0;">Classes are created and filled automatically. Use <strong>Manage</strong> to override the teacher, the weekly time, or who is enrolled by hand.</p></div>
+    </div>
+    <div class="card classes-table-wrap" style="margin-bottom:24px;">
       <div style="overflow-x:auto;">
-        <table class="data-table cert-course-table">
-          <thead><tr><th>Course</th><th>Curriculum</th><th>Open to applicants</th><th>Actions</th></tr></thead>
-          <tbody id="certCourseRows"></tbody>
+        <table class="data-table classes-table">
+          <thead><tr><th>Class</th><th>Curriculum</th><th>Teacher</th><th>Weekly time</th><th>Students</th><th>Actions</th></tr></thead>
+          <tbody id="classRows"></tbody>
         </table>
       </div>
-      <div id="certCourseEmpty" class="empty-state" style="display:none;">No subject vacancies added yet.</div>
+      <div id="classEmpty" class="empty-state" style="display:none;">No classes yet. A class is created when a teacher is approved for an Open Vacancy.</div>
+      <div id="classError" class="error-message"></div>
     </div>
 
-    <!-- Add/edit subject vacancy modal -->
-    <div class="modal-overlay" id="certCourseModal">
-      <div class="modal-box">
-        <div class="modal-close"><button onclick="closeCertCourseModal()">✕</button></div>
-        <h2 id="certCourseModalTitle">Add a subject vacancy</h2>
-        <form onsubmit="submitCertCourse(event)">
-          <input type="hidden" id="certCourseEditId">
-          <div class="field">
-            <label for="certCourseName">Course / subject name</label>
-            <input id="certCourseName" type="text" placeholder="e.g. Additional Mathematics" required>
-          </div>
-          <div class="field">
-            <label for="certCourseCurriculum">Curriculum</label>
-            <select id="certCourseCurriculum" required>
-              <option value="">Select...</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="certCourseStatus">Open to teacher applicants on the school site?</label>
-            <select id="certCourseStatus">
-              <option value="open">Yes - accepting applications</option>
-              <option value="closed">No - hide from the site</option>
-            </select>
-          </div>
-          <button type="submit" class="btn btn-gold full-btn">Save course</button>
-        </form>
+    <!-- Manage class modal -->
+    <div class="modal-overlay" id="courseModal">
+      <div class="modal-box" style="max-width:660px;">
+        <div class="modal-close"><button onclick="closeCourseModal()">✕</button></div>
+        <h2 id="courseModalTitle">Manage class</h2>
+        <p class="vacancy-note" id="courseModalSub"></p>
+        <div id="courseModalMsg" class="manage-msg"></div>
+
+        <h3 class="manage-h">Teacher</h3>
+        <div class="manage-row">
+          <select id="courseTeacherSelect" class="grow"></select>
+          <button type="button" class="btn btn-gold btn-sm" onclick="saveCourseTeacher()">Save teacher</button>
+        </div>
+
+        <h3 class="manage-h">Weekly class time</h3>
+        <div id="courseSlotList"></div>
+        <div class="manage-row">
+          <select id="slotYear"></select>
+          <select id="slotSemester"><option value="fall">Fall</option><option value="spring">Spring</option><option value="summer">Summer</option></select>
+          <select id="slotDay"></select>
+          <select id="slotHour"></select>
+          <button type="button" class="btn btn-gold btn-sm" onclick="addCourseSlot()">Add time</button>
+        </div>
+
+        <h3 class="manage-h">Enrolled students</h3>
+        <div id="courseStudentList"></div>
+        <div class="manage-row">
+          <select id="courseAddStudent" class="grow"></select>
+          <button type="button" class="btn btn-gold btn-sm" onclick="addStudentToCourse()">Add student</button>
+        </div>
       </div>
     </div>
 
@@ -572,7 +599,7 @@
             <div id="subjectPickerList" class="subject-picker">
               <div class="subject-picker-loading">Loading subjects…</div>
             </div>
-            <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;">Select one or more from the list. Subjects are managed under <em>Open vacancies</em> below.</p>
+            <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;">Select one or more from the list. Subjects are managed under <em>Courses &amp; Vacancies</em>.</p>
           </div>
           <div class="field">
             <label for="teacherEmployment">Employment type (optional)</label>
@@ -619,7 +646,7 @@
           <div class="field">
             <label>Classes this teacher takes</label>
             <div id="editTeacherClasses" style="font-size:13.5px;color:var(--ink-soft);"></div>
-            <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;">To change which teacher takes a class, or its weekly time, use <a href="courses.html">Courses &amp; Vacancies → Classes &amp; enrolments</a>.</p>
+            <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;">To change which teacher takes a class, or its weekly time, use <strong>Classes &amp; enrolments</strong> below.</p>
           </div>
           <button type="submit" class="btn btn-gold full-btn">Save changes</button>
           <div id="editTeacherError" class="error-message"></div>
@@ -947,7 +974,7 @@
     const courses = await getCertCourses();
     const list = document.getElementById('subjectPickerList');
     if (courses.length === 0) {
-      list.innerHTML = '<div class="subject-picker-loading">No subjects set up yet. Add courses under Open vacancies below first.</div>';
+      list.innerHTML = '<div class="subject-picker-loading">No subjects set up yet. Add courses under Courses &amp; Vacancies first.</div>';
     } else {
       list.innerHTML = courses.map(c => `
         <label class="subject-check-item">
@@ -1137,162 +1164,211 @@
     return false;
   }
 
-  // --- Certificate courses open for teaching applications -----------------
+  // --- Collapsible sections -------------------------------------------------
 
-  async function renderCertCourses() {
-    const courses = await getCertCourses();
-    const rows = document.getElementById('certCourseRows');
-    const empty = document.getElementById('certCourseEmpty');
-    if (courses.length === 0) {
-      empty.style.display = 'block';
-      rows.innerHTML = '';
-      return;
-    }
-    empty.style.display = 'none';
-    rows.innerHTML = '';
-    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-    const groups = new Map();
-    courses.forEach(c => {
-      const curriculum = c.curriculum || 'Other';
-      if (!groups.has(curriculum)) groups.set(curriculum, []);
-      groups.get(curriculum).push(c);
-    });
-    groups.forEach((items, curriculum) => {
-      const itemRows = items.slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map(c => {
-        const row = document.createElement('tr');
-        row.className = 'vac-item';
-        row.innerHTML = `
-        <td data-label="Course">${esc(c.name)}</td>
-        <td data-label="Curriculum">${esc(c.curriculum || '-')}</td>
-        <td data-label="Open to applicants"><span class="status-pill ${c.status === 'closed' ? 'bad' : 'good'}">${c.status === 'closed' ? 'Hidden' : 'Open'}</span></td>
-        <td class="table-actions" data-label="Actions">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-outline btn-sm icon-btn" onclick="openCertCourseModal('${c.id}')" title="Edit" aria-label="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
-            <button class="btn btn-outline btn-sm icon-btn btn-danger-outline" onclick="removeCertCourse('${c.id}')" title="Remove" aria-label="Remove"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button>
-          </div>
-        </td>`;
-        return row;
-      });
-      buildCollapsibleGroup(rows, curriculum, itemRows, 4);
-    });
+  function setSectionOpen(bodyId, toggleId, open) {
+    const body = document.getElementById(bodyId);
+    const btn = document.getElementById(toggleId);
+    if (!body || !btn) return;
+    body.classList.toggle('section-collapsed', !open);
+    btn.setAttribute('aria-expanded', String(open));
+  }
+  function toggleJobAppsSection() {
+    const body = document.getElementById('jobAppsBody');
+    const willOpen = body.classList.contains('section-collapsed');
+    setSectionOpen('jobAppsBody', 'jobAppsToggle', willOpen);
+    try { localStorage.setItem('ckhJobAppsCollapsed', willOpen ? '0' : '1'); } catch (_) {}
   }
 
-  // Curriculum groups the admin has expanded. Kept across re-renders so editing a row does not collapse them.
-  const expandedVacancyGroups = new Set();
-
-  // Adds a clickable curriculum header row followed by its item rows. Groups start collapsed.
-  function buildCollapsibleGroup(tbody, curriculum, itemRows, colspan) {
-    const header = document.createElement('tr');
-    header.className = 'vac-group';
-    header.tabIndex = 0;
-    header.setAttribute('role', 'button');
-
-    const cell = document.createElement('td');
-    cell.colSpan = colspan;
-    const chevron = document.createElement('span');
-    chevron.className = 'vac-chevron';
-    chevron.setAttribute('aria-hidden', 'true');
-    chevron.textContent = '\u25B8';
-    const name = document.createElement('span');
-    name.textContent = curriculum;
-    const count = document.createElement('span');
-    count.className = 'vac-group-count';
-    count.textContent = '\u00B7 ' + itemRows.length + ' subject' + (itemRows.length === 1 ? '' : 's');
-    cell.append(chevron, name, count);
-    header.appendChild(cell);
-    tbody.appendChild(header);
-
-    const applyState = () => {
-      const open = expandedVacancyGroups.has(curriculum);
-      header.classList.toggle('open', open);
-      header.setAttribute('aria-expanded', String(open));
-      itemRows.forEach(r => r.classList.toggle('vac-collapsed', !open));
-    };
-    const toggle = () => {
-      if (expandedVacancyGroups.has(curriculum)) expandedVacancyGroups.delete(curriculum);
-      else expandedVacancyGroups.add(curriculum);
-      applyState();
-    };
-    header.addEventListener('click', toggle);
-    header.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
-    });
-
-    itemRows.forEach(r => tbody.appendChild(r));
-    applyState();
+  function escapeHTML(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, character => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
   }
 
-  // Canonical curriculum labels as stored on cert_courses rows. Anything else
-  // found in the table (or on the course being edited) is added as an extra
-  // option so an existing value is never silently blanked.
-  const CERT_CURRICULUM_CANONICAL = ['Cambridge', 'Pearson Edexcel', 'IB', 'American', 'Competency-Based Education', 'Coding'];
+  // --- Classes & enrolments (manual overrides; moved from Courses & Vacancies) ---
+  // Classes are still created automatically; these tools let the admin
+  // correct or add to teacher, weekly times and enrolments by hand.
+  const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  const TIMETABLE_KEY = 'timetable';
+  const adminData = { courses: [], timetable: [], enrollments: [], teachers: [], students: [] };
+  let activeCourseId = null;
 
-  function populateCertCurriculumOptions(courses, selectedValue) {
-    const select = document.getElementById('certCourseCurriculum');
-    const values = new Set(CERT_CURRICULUM_CANONICAL);
-    (courses || []).forEach(c => { if (c.curriculum) values.add(c.curriculum); });
-    if (selectedValue) values.add(selectedValue);
-    const ordered = CERT_CURRICULUM_CANONICAL.filter(v => values.has(v));
-    values.forEach(v => { if (!ordered.includes(v)) ordered.push(v); });
-    select.innerHTML = '<option value="">Select...</option>' +
-      ordered.map(v => `<option value="${escapeAttr(v)}">${escapeAttr(v)}</option>`).join('');
-    select.value = ordered.includes(selectedValue) ? selectedValue : '';
+  function setMsg(id, text, ok) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text || '';
+    el.style.color = ok ? '#15803d' : '#dc2626';
   }
 
-  async function openCertCourseModal(courseId) {
+  function slotText(slot) {
+    return `${String(slot.day || '').slice(0, 3)} ${String(slot.startTime || '').slice(0, 5)}`;
+  }
+
+  // Year options for the "add weekly time" row: current academic year +/- 2.
+  function fillSlotYearOptions() {
+    const currentYear = getCurrentSchoolSemester().academicYearStart;
+    const select = document.getElementById('slotYear');
+    if (!select) return;
+    select.innerHTML = Array.from({ length: 5 }, (_, index) => currentYear + index - 1)
+      .map(year => `<option value="${year}">${year}–${year + 1}</option>`).join('');
+    select.value = String(currentYear);
+    document.getElementById('slotSemester').value = getCurrentSchoolSemester().semester === 'summer' ? 'fall' : getCurrentSchoolSemester().semester;
+  }
+
+  async function refreshAcademics() {
+    const [coursesRes, slotsRes, enrolRes, teachers, students] = await Promise.all([
+      getDBResult(DB_KEYS.COURSES), getDBResult(TIMETABLE_KEY), getDBResult('course_enrollments'),
+      getAllTeachers(), getAllStudents()
+    ]);
+    const failed = [coursesRes, slotsRes, enrolRes].find(result => !result.success);
+    document.getElementById('classError').textContent = failed ? `Could not load classes: ${failed.message}` : '';
+    if (failed) return;
+    adminData.courses = coursesRes.data;
+    adminData.timetable = slotsRes.data;
+    adminData.enrollments = enrolRes.data;
+    adminData.teachers = teachers.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    adminData.students = students.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    renderClassRows();
+    if (activeCourseId) renderCourseModal();
+  }
+
+  function renderClassRows() {
+    const rows = document.getElementById('classRows');
+    const empty = document.getElementById('classEmpty');
+    if (!rows) return;
+    const courses = adminData.courses.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    empty.style.display = courses.length ? 'none' : 'block';
+    rows.innerHTML = courses.map(course => {
+      const teacher = adminData.teachers.find(t => t.id === course.teacherId);
+      const slots = adminData.timetable.filter(slot => slot.courseId === course.id && slot.startTime);
+      const count = adminData.enrollments.filter(e => e.courseId === course.id).length;
+      return `<tr>
+        <td data-label="Class">${escapeHTML(course.name)}</td>
+        <td data-label="Curriculum">${escapeHTML(course.curriculum || '-')}${course.grade ? ' · ' + escapeHTML(course.grade) : ''}</td>
+        <td data-label="Teacher">${escapeHTML((teacher && teacher.name) || course.teacher || 'Unassigned')}</td>
+        <td data-label="Weekly time">${slots.length ? escapeHTML(slots.map(slotText).join(', ')) : '<span style="color:var(--ink-soft);">Not scheduled</span>'}</td>
+        <td data-label="Students">${count}</td>
+        <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="openCourseModal('${course.id}')">Manage</button></td>
+      </tr>`;
+    }).join('');
+  }
+
+  // ---- Manage class ----------------------------------------------------
+  function openCourseModal(courseId) {
     if (readonlyBlock()) return;
-    const form = document.querySelector('#certCourseModal form');
-    form.reset();
-    document.getElementById('certCourseEditId').value = '';
-
-    const courses = await getCertCourses();
-    let course = null;
-    if (courseId) {
-      course = courses.find(c => c.id === courseId);
-      if (course) {
-        document.getElementById('certCourseModalTitle').textContent = 'Edit subject vacancy';
-        document.getElementById('certCourseEditId').value = course.id;
-        document.getElementById('certCourseName').value = course.name || '';
-        document.getElementById('certCourseStatus').value = course.status || 'open';
-      }
-    } else {
-      document.getElementById('certCourseModalTitle').textContent = 'Add a subject vacancy';
-    }
-    populateCertCurriculumOptions(courses, course ? course.curriculum : '');
-
-    document.getElementById('certCourseModal').classList.add('open');
+    activeCourseId = courseId;
+    setMsg('courseModalMsg', '', true);
+    document.getElementById('slotSemester').value = getCurrentSchoolSemester().semester === 'summer' ? 'fall' : getCurrentSchoolSemester().semester;
+    document.getElementById('slotDay').innerHTML = WEEKDAYS.map(day => `<option value="${day}">${day}</option>`).join('');
+    document.getElementById('slotHour').innerHTML = Array.from({ length: 8 }, (_, index) => {
+      const hour = 9 + index;
+      const label = `${String(hour).padStart(2, '0')}:00–${String(hour + 1).padStart(2, '0')}:00`;
+      return `<option value="${hour}">${label}</option>`;
+    }).join('');
+    renderCourseModal();
+    document.getElementById('courseModal').classList.add('open');
   }
 
-  function closeCertCourseModal() {
-    document.getElementById('certCourseModal').classList.remove('open');
+  function closeCourseModal() {
+    document.getElementById('courseModal').classList.remove('open');
+    activeCourseId = null;
   }
 
-  async function submitCertCourse(e) {
+  function renderCourseModal() {
+    const course = adminData.courses.find(item => item.id === activeCourseId);
+    if (!course) { closeCourseModal(); return; }
+    document.getElementById('courseModalTitle').textContent = course.name;
+    document.getElementById('courseModalSub').textContent =
+      [course.curriculum, course.grade].filter(Boolean).join(' · ') || 'No curriculum set';
+
+    const select = document.getElementById('courseTeacherSelect');
+    select.innerHTML = (course.teacherId ? '' : '<option value="">Choose a teacher…</option>')
+      + adminData.teachers.map(t => `<option value="${t.id}">${escapeHTML(t.name)}</option>`).join('');
+    if (course.teacherId) select.value = course.teacherId;
+
+    const slots = adminData.timetable.filter(slot => slot.courseId === course.id && slot.startTime)
+      .sort((a, b) => WEEKDAYS.indexOf(a.day) - WEEKDAYS.indexOf(b.day) || String(a.startTime).localeCompare(String(b.startTime)));
+    document.getElementById('courseSlotList').innerHTML = slots.length ? slots.map(slot => `
+      <div class="manage-item">
+        <div>${escapeHTML(slot.day)} · ${escapeHTML(String(slot.startTime).slice(0, 5))}<small>${escapeHTML(getSemesterLabel(slot.academicYearStart, slot.semester))}</small></div>
+        <button type="button" class="btn btn-outline btn-sm btn-danger-outline" onclick="removeCourseSlot('${slot.id}')">Remove</button>
+      </div>`).join('')
+      : '<p class="vacancy-note">No weekly time yet.</p>';
+
+    const enrolled = adminData.enrollments.filter(e => e.courseId === course.id);
+    const enrolledIds = new Set(enrolled.map(e => e.studentId));
+    document.getElementById('courseStudentList').innerHTML = enrolled.length ? enrolled.map(enrolment => {
+      const student = adminData.students.find(s => s.id === enrolment.studentId);
+      const manual = enrolment.source === 'manual';
+      return `<div class="manage-item">
+        <div>${escapeHTML(student ? student.name : 'Unknown student')}<span class="src-pill ${manual ? 'manual' : ''}">${manual ? 'Added by admin' : 'Automatic'}</span><small>${escapeHTML(student ? [student.curriculum, student.grade].filter(Boolean).join(' · ') : '')}</small></div>
+        <button type="button" class="btn btn-outline btn-sm btn-danger-outline" onclick="removeEnrolment('${enrolment.id}')">Remove</button>
+      </div>`;
+    }).join('') : '<p class="vacancy-note">No students enrolled yet.</p>';
+
+    const addable = adminData.students.filter(s => !enrolledIds.has(s.id));
+    document.getElementById('courseAddStudent').innerHTML = addable.length
+      ? addable.map(s => `<option value="${s.id}">${escapeHTML(s.name)} — ${escapeHTML([s.curriculum, s.grade].filter(Boolean).join(' · ') || 'no curriculum')}</option>`).join('')
+      : '<option value="">Every student is already enrolled</option>';
+  }
+
+  async function saveCourseTeacher() {
     if (readonlyBlock()) return;
-    e.preventDefault();
-    const editId = document.getElementById('certCourseEditId').value;
-    const data = {
-      name: document.getElementById('certCourseName').value.trim(),
-      curriculum: document.getElementById('certCourseCurriculum').value.trim(),
-      status: document.getElementById('certCourseStatus').value
-    };
-
-    if (editId) {
-      await updateInList(DB_KEYS.CERT_COURSES, c => c.id === editId, data);
-    } else {
-      await addToList(DB_KEYS.CERT_COURSES, { id: 'cert_' + Date.now(), ...data });
-    }
-
-    closeCertCourseModal();
-    await renderCertCourses();
-    return false;
+    const teacherId = document.getElementById('courseTeacherSelect').value;
+    if (!teacherId) { setMsg('courseModalMsg', 'Choose a teacher first.', false); return; }
+    const result = await adminAssignCourseTeacher(activeCourseId, teacherId);
+    if (!result.success) { setMsg('courseModalMsg', result.message, false); return; }
+    setMsg('courseModalMsg', 'Teacher updated.', true);
+    await refreshAcademics();
   }
 
-  async function removeCertCourse(courseId) {
+  async function addCourseSlot() {
     if (readonlyBlock()) return;
-    if (!confirm('Remove this course? It will disappear from the "Teach with us" section on the school website immediately.')) return;
-    await removeFromList(DB_KEYS.CERT_COURSES, c => c.id === courseId);
-    await renderCertCourses();
+    const course = adminData.courses.find(item => item.id === activeCourseId);
+    if (!course) return;
+    const hour = String(document.getElementById('slotHour').value).padStart(2, '0');
+    const result = await saveMasterTimetableSlot({
+      courseId: course.id,
+      course: course.name,
+      time: '',
+      academicYearStart: Number(document.getElementById('slotYear').value),
+      semester: document.getElementById('slotSemester').value,
+      day: document.getElementById('slotDay').value,
+      startTime: `${hour}:00:00`,
+      durationMinutes: 60
+    }, null);
+    if (!result.success) { setMsg('courseModalMsg', result.message, false); return; }
+    setMsg('courseModalMsg', 'Class time added.', true);
+    await refreshAcademics();
+  }
+
+  async function removeCourseSlot(slotId) {
+    if (readonlyBlock()) return;
+    if (!confirm('Remove this weekly class time?')) return;
+    const result = await adminDeleteTimetableSlot(slotId);
+    if (!result.success) { setMsg('courseModalMsg', result.message, false); return; }
+    setMsg('courseModalMsg', 'Class time removed.', true);
+    await refreshAcademics();
+  }
+
+  async function addStudentToCourse() {
+    if (readonlyBlock()) return;
+    const studentId = document.getElementById('courseAddStudent').value;
+    if (!studentId) return;
+    const result = await enrollStudentInCourse(studentId, activeCourseId);
+    if (!result.success) { setMsg('courseModalMsg', result.message, false); return; }
+    setMsg('courseModalMsg', 'Student added to this class.', true);
+    await refreshAcademics();
+  }
+
+  async function removeEnrolment(enrolmentId) {
+    if (readonlyBlock()) return;
+    if (!confirm('Remove this student from the class?')) return;
+    const result = await unenrollStudent(enrolmentId);
+    if (!result.success) { setMsg('courseModalMsg', result.message, false); return; }
+    setMsg('courseModalMsg', 'Student removed from the class.', true);
+    await refreshAcademics();
   }
 
   // --- Teaching job applications queue -------------------------------------
@@ -2237,14 +2313,22 @@
       document.getElementById('jobAppSearch').value = '';
       onJobAppSearch('');
     });
-    await Promise.all([renderTeachers(), renderCertCourses(), renderJobApplications()]);
+    fillSlotYearOptions();
+    await Promise.all([renderTeachers(), refreshAcademics(), renderJobApplications()]);
     // Deep link from admin/interviews.html: ?app=<reference> opens that application.
     const appParam = new URLSearchParams(window.location.search).get('app');
-    if (appParam) openJobApplicationModal(appParam);
     // Deep links from bell notifications:
     //   ?ceo=<status> / ?filter=<chip>  -> filter chip is already set, scroll to the applications section
     //   &focus=<reference>              -> additionally scroll to and highlight that person
     const dl = new URLSearchParams(window.location.search);
+    if (appParam || dl.get('ceo') || dl.get('filter') || dl.get('focus')) setSectionOpen('jobAppsBody', 'jobAppsToggle', true);
+    else {
+      // Remember a collapsed choice; deep links above always reopen the section.
+      let collapsed = false;
+      try { collapsed = localStorage.getItem('ckhJobAppsCollapsed') === '1'; } catch (_) {}
+      if (collapsed) setSectionOpen('jobAppsBody', 'jobAppsToggle', false);
+    }
+    if (appParam) openJobApplicationModal(appParam);
     if (dl.get('focus')) await focusJobApplication(dl.get('focus'));
     else if (dl.get('ceo') || dl.get('filter')) scrollToJobApplicationsSection();
   };

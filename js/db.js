@@ -294,8 +294,8 @@ const ADMIN_SCOPE_PAGES = {
   'dashboard': ['full', 'people', 'operations', 'ceo', 'marketing'],
   'teachers': ['full', 'people', 'marketing'],
   'admissions': ['full', 'people'],
-  'academics': ['full', 'people'],
-  'courses': ['full', 'people'],
+  'academics': ['full', 'people', 'operations', 'ceo', 'marketing'],
+  'courses': ['full', 'people', 'marketing'],
   'students': ['full', 'people', 'operations', 'ceo'],
   'recordings': ['full', 'people'],
   'finance': ['full', 'operations', 'ceo'],
@@ -455,7 +455,7 @@ async function getPortalNotificationItems(user) {
     const assigned = new Set(enrollments.filter(enrollment => { const course = courseById.get(enrollment.courseId); return course && course.teacherId; }).map(enrollment => enrollment.studentId));
     const approvedIds = new Set(admissions.filter(app => app.status === 'approved' && app.studentId && String(app.learningType || '').toLowerCase() === 'full-time').map(app => app.studentId));
     const missing = students.filter(student => approvedIds.has(student.id) && !assigned.has(student.id)).length;
-    if (missing) add(`students-no-teacher-${missing}`, `${missing} approved student${missing === 1 ? '' : 's'} have no teacher-linked class`, 'Open Courses & Vacancies and assign their classes.', 'courses.html');
+    if (missing) add(`students-no-teacher-${missing}`, `${missing} approved student${missing === 1 ? '' : 's'} have no teacher-linked class`, 'Open Teacher Management → Classes & enrolments and assign their classes.', 'teachers.html#classesSectionHead');
     const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
     const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
     const interviewsToday = jobs.filter(item => item.status === 'interview' && item.interviewAt && new Date(item.interviewAt) >= todayStart && new Date(item.interviewAt) <= todayEnd).length;
@@ -2935,6 +2935,19 @@ async function setTeacherAvailability(slot, available) {
     .eq('start_time', slot.startTime);
   if (error) return { success: false, message: error.message };
   return { success: true };
+}
+
+// Saves many availability slots in one request (used by "Mark everything available").
+// The caller must leave out slots that clash with a class or booking: the database
+// rejects the whole batch if any one of them is reserved.
+async function setTeacherAvailabilityBulk(slots) {
+  if (!Array.isArray(slots) || !slots.length) return { success: true, count: 0 };
+  const payload = slots.map(rowToSnake);
+  const { error } = await sb.from('teacher_availability').upsert(payload, {
+    onConflict: 'teacher_id,academic_year_start,semester,day_of_week,start_time'
+  });
+  if (error) return { success: false, message: error.message };
+  return { success: true, count: payload.length };
 }
 
 async function createTuitionBooking(booking) {
