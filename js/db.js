@@ -295,6 +295,7 @@ const ADMIN_SCOPE_PAGES = {
   'teachers': ['full', 'people', 'marketing'],
   'admissions': ['full', 'people'],
   'academics': ['full', 'people'],
+  'courses': ['full', 'people'],
   'students': ['full', 'people', 'operations', 'ceo'],
   'recordings': ['full', 'people'],
   'finance': ['full', 'operations', 'ceo'],
@@ -454,7 +455,7 @@ async function getPortalNotificationItems(user) {
     const assigned = new Set(enrollments.filter(enrollment => { const course = courseById.get(enrollment.courseId); return course && course.teacherId; }).map(enrollment => enrollment.studentId));
     const approvedIds = new Set(admissions.filter(app => app.status === 'approved' && app.studentId && String(app.learningType || '').toLowerCase() === 'full-time').map(app => app.studentId));
     const missing = students.filter(student => approvedIds.has(student.id) && !assigned.has(student.id)).length;
-    if (missing) add(`students-no-teacher-${missing}`, `${missing} approved student${missing === 1 ? '' : 's'} have no teacher-linked class`, 'Open Academics and assign their classes.', 'academics.html#academics-students');
+    if (missing) add(`students-no-teacher-${missing}`, `${missing} approved student${missing === 1 ? '' : 's'} have no teacher-linked class`, 'Open Courses & Vacancies and assign their classes.', 'courses.html');
     const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
     const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
     const interviewsToday = jobs.filter(item => item.status === 'interview' && item.interviewAt && new Date(item.interviewAt) >= todayStart && new Date(item.interviewAt) <= todayEnd).length;

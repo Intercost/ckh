@@ -25,6 +25,17 @@
     .detail-card .kv{font-size:13.5px;margin:4px 0}
     .detail-card .kv b{display:inline-block;min-width:110px;color:var(--ink-soft);font-weight:600}
     .kv-list{margin:4px 0;padding-left:18px;font-size:13.5px}
+    .manage-h{font-family:'Fraunces',serif;font-size:16px;margin:20px 0 8px;color:var(--navy-900)}
+    .manage-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+    .manage-row select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit;min-width:120px}
+    .manage-row select.grow{flex:1;min-width:200px}
+    .manage-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;font-size:13.5px}
+    .manage-item small{display:block;color:var(--ink-soft);font-size:12px}
+    .src-pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:#eff4fb;color:var(--ink-soft);margin-left:6px}
+    .src-pill.manual{background:#fdf3d7;color:#8a6a1f}
+    .manage-note{font-size:13px;margin:8px 0;padding:10px 12px;border-radius:8px;background:#fff8e6;border:1px solid #f0d78c;color:var(--navy-900)}
+    .manage-note.ok{background:#eaf6ef;border-color:#b7dfc6}
+    .manage-msg{font-size:13px;margin:8px 0;min-height:18px}
     @media(max-width:980px){.student-layout{grid-template-columns:1fr}}
   </style>
   <link rel="manifest" href="../manifest.webmanifest">
@@ -69,10 +80,37 @@
       </div>
       <div id="studentDetail"><div class="card"><p style="color:var(--ink-soft);margin:0;">Pick a student on the left to see their record.</p></div></div>
     </div>
+
+    <!-- Edit student modal (moved here from Academics) -->
+    <div class="modal-overlay" id="studentModal">
+      <div class="modal-box" style="max-width:660px;">
+        <div class="modal-close"><button onclick="closeStudentModal()">✕</button></div>
+        <h2>Edit student</h2>
+        <p class="vacancy-note" id="studentModalEmail" style="color:var(--ink-soft);font-size:13px;"></p>
+        <div id="studentModalStatus"></div>
+        <div id="studentModalMsg" class="manage-msg"></div>
+
+        <div class="field"><label for="studentName">Full name</label><input id="studentName" type="text"></div>
+        <div class="field"><label for="studentPhone">Phone / WhatsApp</label><input id="studentPhone" type="tel"></div>
+        <div class="field"><label for="studentGrade">Grade / year</label><input id="studentGrade" type="text" placeholder="e.g. Year 8"></div>
+        <div class="field"><label for="studentCurriculum">Curriculum</label><select id="studentCurriculum"></select></div>
+        <div class="field"><label for="studentLearningType">Type of learning</label><select id="studentLearningType"><option value="Full-Time">Full-Time</option><option value="Tuition">Tuition</option></select></div>
+        <div class="field"><label for="studentFeePlan">Fee plan / programme (optional)</label><select id="studentFeePlan"></select><div class="vacancy-note" style="margin-top:4px;color:var(--ink-soft);font-size:12px;">Overrides the programme matched from the application - e.g. put a Coding student on Robotics &amp; Coding or Python Programming. Leave on "Auto" to use the application.</div></div>
+        <button type="button" class="btn btn-gold full-btn" onclick="saveStudentDetails()">Save details</button>
+        <p class="vacancy-note" style="color:var(--ink-soft);font-size:13px;">Saving re-checks this student's <em>automatic</em> classes. Classes you add by hand are never removed automatically.</p>
+
+        <h3 class="manage-h">Classes</h3>
+        <div id="studentClassList"></div>
+        <div class="manage-row">
+          <select id="studentAddCourse" class="grow"></select>
+          <button type="button" class="btn btn-gold btn-sm" onclick="addCourseToStudent()">Add to class</button>
+        </div>
+      </div>
+    </div>
   </main>
 </div>
 <script>
-  let students = [], apps = [], courses = [], enrollments = [], payments = [], packs = [], parents = [], teachers = [], parentProfiles = {}, selectedId = null;
+  let students = [], apps = [], courses = [], enrollments = [], payments = [], packs = [], parents = [], teachers = [], parentProfiles = {}, timetable = [], programmes = [], selectedId = null, adminUser = null, activeStudentId = null;
   const byId = id => students.find(s => s.id === id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const usd = n => '$' + Number(n || 0).toLocaleString('en-US');
@@ -88,16 +126,19 @@
   }
 
   async function loadAll() {
-    const [st, ap, co, en, pay, pk, pa, te] = await Promise.all([
+    const [st, ap, co, en, pay, pk, pa, te, tt, pg] = await Promise.all([
       getAllStudents(), getAdmissionApplications(), getDB(DB_KEYS.COURSES),
       getDB('course_enrollments'), getDB('semester_fee_payments'),
       getDB('tuition_lesson_packages'), sb.from('parent_students').select('*'),
-      sb.from('profiles').select('id,name').eq('role','teacher')
+      sb.from('profiles').select('id,name').eq('role','teacher'),
+      getDB('timetable'), getProgrammes()
     ]);
     students = st || []; apps = ap || []; courses = co || []; enrollments = en || [];
     payments = pay || []; packs = pk || [];
     parents = (pa.data || pa || []);
     teachers = (te.data || []).map(t => ({id: t.id, name: t.name}));
+    timetable = tt || [];
+    programmes = pg || [];
     // Parent/guardian profiles are not in the student list - fetch them by id.
     const parentIds = [...new Set(parents.map(p => p.parent_id || p.parentId).filter(Boolean))];
     parentProfiles = {};
@@ -144,7 +185,7 @@
     const tuitionBookings = [];
 
     document.getElementById('studentDetail').innerHTML = `
-      <div class="card" style="margin-bottom:16px;"><h2 style="margin-top:0">${esc(s.name)}</h2>
+      <div class="card" style="margin-bottom:16px;"><h2 style="margin-top:0">${esc(s.name)}${canEditStudents() ? ` <button type="button" class="btn btn-outline btn-sm" style="float:right;" onclick="openStudentModal('${s.id}')">Edit</button>` : ''}</h2>
         <div class="detail-grid">
           <div class="detail-card"><h3>Profile</h3>
             <div class="kv"><b>Email</b>${esc(s.email || '-')}</div>
@@ -180,10 +221,141 @@
   }
   function matchedName(app) { return app.programmeName || ''; }
 
+  // ---- Edit student (moved from Academics; same behaviour) ---------------
+  const STUDENT_CURRICULA = ['Cambridge IGCSE', 'Pearson Edexcel', 'IB', 'CBC', 'American Curriculum', 'Coding', 'Other'];
+  const WEEKDAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday'];
+  // Editing profiles/enrolments was an Academics (full/people) capability;
+  // operations/ceo get the read-only record.
+  function canEditStudents() {
+    const scope = adminScopeOf(adminUser);
+    return scope === 'full' || scope === 'people';
+  }
+  function setMsg(id, text, ok) {
+    const el = document.getElementById(id);
+    el.textContent = text || '';
+    el.style.color = ok ? '#15803d' : '#dc2626';
+  }
+  function slotText(slot) {
+    return `${String(slot.day || '').slice(0, 3)} ${String(slot.startTime || '').slice(0, 5)}`;
+  }
+
+  function openStudentModal(studentId) {
+    const student = byId(studentId);
+    if (!student) return;
+    activeStudentId = studentId;
+    setMsg('studentModalMsg', '', true);
+    document.getElementById('studentModalEmail').textContent = student.email || '';
+    document.getElementById('studentName').value = student.name || '';
+    document.getElementById('studentPhone').value = student.phone || '';
+    document.getElementById('studentGrade').value = student.grade || student.level || '';
+    const options = STUDENT_CURRICULA.slice();
+    const cur = student.curriculum || (latestApp(studentId) || {}).curriculum;
+    if (cur && !options.includes(cur)) options.unshift(cur);
+    document.getElementById('studentCurriculum').innerHTML = options.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    document.getElementById('studentCurriculum').value = cur || 'Other';
+    document.getElementById('studentLearningType').value = String(student.learningType || '').toLowerCase() === 'tuition' ? 'Tuition' : 'Full-Time';
+    const feePlanSelect = document.getElementById('studentFeePlan');
+    const latestApproved = apps
+      .filter(a => a.studentId === student.id && a.status === 'approved')
+      .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')))[0];
+    feePlanSelect.innerHTML = '<option value="">Auto - from their application</option>'
+      + programmes.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.curriculum ? ' (' + esc(p.curriculum) + ')' : ''}</option>`).join('');
+    feePlanSelect.value = (latestApproved && latestApproved.programmeId) || '';
+    renderStudentModal();
+    document.getElementById('studentModal').classList.add('open');
+  }
+
+  function closeStudentModal() {
+    document.getElementById('studentModal').classList.remove('open');
+    activeStudentId = null;
+  }
+
+  async function renderStudentStatus(student) {
+    const box = document.getElementById('studentModalStatus');
+    const applications = apps.filter(a => a.studentId === student.id)
+      .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')));
+    const latest = applications[0];
+    const term = getCurrentSchoolSemester();
+    const payment = await getSemesterFeePayment(student.id, term.academicYearStart, term.feeSemester);
+    if (activeStudentId !== student.id) return;
+    const paid = !!payment && payment.status === 'paid';
+    const admissionText = latest ? `Admission ${esc(latest.id)}: <strong>${esc(latest.status)}</strong>` : 'No admission application on file';
+    const feeText = paid
+      ? `${esc(getSemesterLabel(term.academicYearStart, term.feeSemester))} fee: <strong>confirmed</strong>`
+      : `${esc(getSemesterLabel(term.academicYearStart, term.feeSemester))} fee: <strong>not confirmed</strong> — this student cannot see any classes until it is marked paid under <a href="finance.html">Finance</a>.`;
+    const ready = latest && latest.status === 'approved' && paid;
+    box.innerHTML = `<div class="manage-note ${ready ? 'ok' : ''}">${admissionText}<br>${feeText}</div>`;
+  }
+
+  function renderStudentModal() {
+    const student = byId(activeStudentId);
+    if (!student) { closeStudentModal(); return; }
+    renderStudentStatus(student);
+    const enrolled = enrollments.filter(e => (e.studentId || e.student_id) === student.id);
+    const enrolledIds = new Set(enrolled.map(e => e.courseId || e.course_id));
+    document.getElementById('studentClassList').innerHTML = enrolled.length ? enrolled.map(enrolment => {
+      const cid = enrolment.courseId || enrolment.course_id;
+      const course = courses.find(c => c.id === cid);
+      const manual = enrolment.source === 'manual';
+      const slots = timetable.filter(slot => slot.courseId === cid && slot.startTime);
+      return `<div class="manage-item">
+        <div>${esc(course ? course.name : 'Unknown class')}<span class="src-pill ${manual ? 'manual' : ''}">${manual ? 'Added by admin' : 'Automatic'}</span><small>${esc((course && (course.teacher || '')) || '')}${slots.length ? ' · ' + esc(slots.map(slotText).join(', ')) : ''}</small></div>
+        <button type="button" class="btn btn-outline btn-sm btn-danger-outline" onclick="removeEnrolment('${enrolment.id}')">Remove</button>
+      </div>`;
+    }).join('') : '<p style="color:var(--ink-soft);font-size:13px;">Not in any class yet.</p>';
+
+    const addable = courses.filter(c => !enrolledIds.has(c.id))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    document.getElementById('studentAddCourse').innerHTML = addable.length
+      ? addable.map(c => `<option value="${esc(c.id)}">${esc(c.name)} — ${esc(c.curriculum || 'no curriculum')}</option>`).join('')
+      : '<option value="">Already in every class</option>';
+  }
+
+  async function saveStudentDetails() {
+    const name = document.getElementById('studentName').value.trim();
+    if (!name) { setMsg('studentModalMsg', 'Name cannot be empty.', false); return; }
+    const result = await adminUpdateProfile(activeStudentId, {
+      name,
+      phone: document.getElementById('studentPhone').value.trim() || null,
+      grade: document.getElementById('studentGrade').value.trim() || null,
+      curriculum: document.getElementById('studentCurriculum').value,
+      learningType: document.getElementById('studentLearningType').value
+    });
+    if (!result.success) { setMsg('studentModalMsg', result.message, false); return; }
+    const hasApprovedAdmission = apps.some(a => a.studentId === activeStudentId && a.status === 'approved');
+    if (hasApprovedAdmission) {
+      const feePlan = await adminSetStudentFeeProgramme(activeStudentId, document.getElementById('studentFeePlan').value || null);
+      if (!feePlan.success) { setMsg('studentModalMsg', 'Details saved, but the fee plan was not changed: ' + (feePlan.message || 'unknown error'), false); return; }
+    }
+    setMsg('studentModalMsg', 'Details saved. Automatic classes were re-checked.', true);
+    await loadAll();
+    if (selectedId) selectStudent(selectedId);
+  }
+
+  async function addCourseToStudent() {
+    const courseId = document.getElementById('studentAddCourse').value;
+    if (!courseId) return;
+    const result = await enrollStudentInCourse(activeStudentId, courseId);
+    if (!result.success) { setMsg('studentModalMsg', result.message, false); return; }
+    setMsg('studentModalMsg', 'Student added to the class.', true);
+    await loadAll();
+    if (activeStudentId) renderStudentModal();
+  }
+
+  async function removeEnrolment(enrolmentId) {
+    if (!confirm('Remove this student from the class?')) return;
+    const result = await unenrollStudent(enrolmentId);
+    if (!result.success) { setMsg('studentModalMsg', result.message, false); return; }
+    setMsg('studentModalMsg', 'Student removed from the class.', true);
+    await loadAll();
+    if (activeStudentId) renderStudentModal();
+  }
+
   window.onload = async function() {
     const user = await getCurrentUser();
     if (!user) { window.location.href = '../index.html'; return; }
     if (user.role !== 'admin') { window.location.href = '../' + user.role + '/dashboard.html'; return; }
+    adminUser = user;
     if (!requireAdminScope(user, 'students')) return;
     document.getElementById('userName').textContent = user.name || 'CKH Admin';
     document.getElementById('userAvatar').textContent = (user.name || 'CA').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();

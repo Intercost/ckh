@@ -90,6 +90,7 @@
       item('admissions.html', 'Admissions', ICON.admissions),
       item('students.html', 'Students', ICON.students || ICON.courses),
       item('academics.html', 'Academics', ICON.academics),
+      item('courses.html', 'Courses & Vacancies', ICON.courses),
       item('recordings.html', 'Lesson Recordings', ICON.recordings),
       item('gallery.html', 'Gallery', ICON.gallery),
       item('finance.html', 'Finance', ICON.finance),
