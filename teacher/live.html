@@ -449,6 +449,13 @@
       </select>
     </div>
     <div class="field">
+      <label for="fc-audience">Who is this class for?</label>
+      <select id="fc-audience">
+        <option value="">Course class - enrolled students</option>
+      </select>
+      <div id="fc-audience-hint" style="display:none;font-size:12px;color:#8a6a1f;margin-top:5px;">One-to-one class: only the chosen student will see it in their portal.</div>
+    </div>
+    <div class="field">
       <label for="fc-description">Description / Notes</label>
       <textarea id="fc-description" placeholder="Topics to cover, what students should prepare, etc."></textarea>
     </div>
@@ -462,6 +469,35 @@
 
 <script>
   let currentUser = null;
+  // studentId -> booking row, for this teacher's booked tuition slots this term.
+  let tuitionBookingsByStudent = new Map();
+
+  // Loads the teacher's current-term booked tuition students so the schedule
+  // modal can mark a class as one-to-one (visible to that student only,
+  // migration_67). Best effort - the picker just stays empty on failure.
+  async function loadTuitionBookingStudents() {
+    tuitionBookingsByStudent = new Map();
+    try {
+      const term = getCurrentSchoolSemester();
+      const bookings = await getDB('tuition_bookings');
+      const mine = (bookings || []).filter(b =>
+        b.teacherId === currentUser.id && b.status === 'booked'
+        && Number(b.academicYearStart) === term.academicYearStart
+        && b.semester === term.semester && b.studentId);
+      const ids = [...new Set(mine.map(b => b.studentId))];
+      if (!ids.length) return;
+      const { data: profiles } = await sb.from('profiles').select('id,name').in('id', ids);
+      const nameOf = Object.fromEntries((profiles || []).map(p => [p.id, p.name]));
+      const sel = document.getElementById('fc-audience');
+      mine.forEach(b => { if (!tuitionBookingsByStudent.has(b.studentId)) tuitionBookingsByStudent.set(b.studentId, b); });
+      ids.forEach(id => {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = 'One-to-one - ' + (nameOf[id] || 'student');
+        sel.appendChild(opt);
+      });
+    } catch (e) { console.warn('tuition booking students:', e.message); }
+  }
 
   function toggleSidebar() {
     document.getElementById('sidebar').classList.toggle('open');
@@ -489,6 +525,10 @@
     document.getElementById('fc-title').value = '';
     document.getElementById('fc-grade').value = '';
     document.getElementById('fc-description').value = '';
+    const aud = document.getElementById('fc-audience');
+    aud.value = '';
+    document.getElementById('fc-audience-hint').style.display = 'none';
+    aud.onchange = () => { document.getElementById('fc-audience-hint').style.display = aud.value ? 'block' : 'none'; };
     document.getElementById('formError').style.display = 'none';
     document.getElementById('modalBackdrop').classList.add('open');
     document.getElementById('fc-title').focus();
@@ -530,10 +570,14 @@
     try {
       const scheduledAt = new Date(`${date}T${time}:00`).toISOString();
       const roomName = generateRoomName();
+      const oneToOneId = document.getElementById('fc-audience').value || null;
+      const oneToOneBooking = oneToOneId ? tuitionBookingsByStudent.get(oneToOneId) : null;
 
       const { error } = await sb.from('virtual_classes').insert({
         teacher_id:       currentUser.id,
         teacher_name:     currentUser.name,
+        student_id:       oneToOneId,
+        booking_id:       oneToOneBooking ? oneToOneBooking.id : null,
         title:            title,
         subject:          document.getElementById('fc-subject').value.trim() || null,
         grade:            document.getElementById('fc-grade').value.trim() || null,
@@ -757,6 +801,7 @@
     document.getElementById('userRole').textContent = 'Teacher';
 
     await loadClasses();
+    loadTuitionBookingStudents();
 
     // Auto-refresh every 60 s so Live badge appears without page reload
     setInterval(loadClasses, 60000);

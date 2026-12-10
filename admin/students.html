@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Students - CKH Admin Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../js/supabaseClient.js"></script>
+  <script src="../js/db.js"></script>
+  <script src="../js/nav.js"></script>
+  <link rel="icon" type="image/png" href="../ckh-nobg.png">
+  <style>
+    .student-layout{display:grid;grid-template-columns:340px 1fr;gap:20px;align-items:start}
+    .student-search{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin-bottom:12px;font:inherit}
+    .student-pick{display:block;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px;background:#fff;cursor:pointer;font:inherit}
+    .student-pick.active{border-color:var(--gold-500,#c9a13a);background:#fff8e6}
+    .student-pick small{display:block;color:var(--ink-soft);font-size:12px;margin-top:2px}
+    .detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+    .detail-card{border:1px solid var(--line);border-radius:10px;padding:14px}
+    .detail-card h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft)}
+    .detail-card .kv{font-size:13.5px;margin:4px 0}
+    .detail-card .kv b{display:inline-block;min-width:110px;color:var(--ink-soft);font-weight:600}
+    .kv-list{margin:4px 0;padding-left:18px;font-size:13.5px}
+    @media(max-width:980px){.student-layout{grid-template-columns:1fr}}
+  </style>
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="../icons/icon-180.png">
+  <script src="../js/pwa.js" defer></script>
+</head>
+<body>
+<div class="mobile-header">
+  <button class="hamburger-btn" onclick="toggleSidebar()" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <div class="mobile-brand"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">CKH Admin Portal</span></div>
+  <div style="width:40px"></div>
+</div>
+<div class="overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+<div class="dash-shell">
+  <aside class="dash-sidebar" id="sidebar">
+    <div class="dash-brand">
+      <div class="dash-brand-mark"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">CKH Admin Portal</span></div>
+      <button class="sidebar-close-btn" onclick="toggleSidebar()" aria-label="Close menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="dash-nav-container"></div>
+    <div class="dash-bottom-section">
+      <div class="dash-user-info">
+        <div class="dash-user-avatar" id="userAvatar">CA</div>
+        <div class="dash-user-details"><p class="dash-user-name" id="userName">CKH Admin</p><p class="dash-user-role" id="userRole">Administrator</p></div>
+      </div>
+      <button class="dash-logout-btn" onclick="logout()">Sign Out</button>
+    </div>
+  </aside>
+  <main class="dash-main">
+    <div class="dash-topbar">
+      <div><h1>Students</h1><div class="who">One place for everything about a student</div></div>
+    </div>
+    <div class="student-layout">
+      <div class="card" style="padding:14px;">
+        <input id="studentSearch" class="student-search" type="search" placeholder="Search by name or email…" oninput="renderList()">
+        <div id="studentList"></div>
+      </div>
+      <div id="studentDetail"><div class="card"><p style="color:var(--ink-soft);margin:0;">Pick a student on the left to see their record.</p></div></div>
+    </div>
+  </main>
+</div>
+<script>
+  let students = [], apps = [], courses = [], enrollments = [], payments = [], packs = [], parents = [], teachers = [], parentProfiles = {}, selectedId = null;
+  const byId = id => students.find(s => s.id === id);
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const usd = n => '$' + Number(n || 0).toLocaleString('en-US');
+  const fmtD = d => d ? new Date(d).toLocaleDateString('en-GB', {day:'numeric',month:'short',year:'numeric'}) : '-';
+
+  function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('sidebarOverlay').classList.toggle('open');
+  }
+  async function logout() {
+    await sb.auth.signOut();
+    window.location.href = '../index.html';
+  }
+
+  async function loadAll() {
+    const [st, ap, co, en, pay, pk, pa, te] = await Promise.all([
+      getAllStudents(), getAdmissionApplications(), getDB(DB_KEYS.COURSES),
+      getDB('course_enrollments'), getDB('semester_fee_payments'),
+      getDB('tuition_lesson_packages'), sb.from('parent_students').select('*'),
+      sb.from('profiles').select('id,name').eq('role','teacher')
+    ]);
+    students = st || []; apps = ap || []; courses = co || []; enrollments = en || [];
+    payments = pay || []; packs = pk || [];
+    parents = (pa.data || pa || []);
+    teachers = (te.data || []).map(t => ({id: t.id, name: t.name}));
+    // Parent/guardian profiles are not in the student list - fetch them by id.
+    const parentIds = [...new Set(parents.map(p => p.parent_id || p.parentId).filter(Boolean))];
+    parentProfiles = {};
+    if (parentIds.length) {
+      const { data: pp } = await sb.from('profiles').select('id,name,email').in('id', parentIds);
+      (pp || []).forEach(p => { parentProfiles[p.id] = p; });
+    }
+    renderList();
+    const wanted = new URLSearchParams(location.search).get('student');
+    if (wanted && byId(wanted)) selectStudent(wanted);
+  }
+
+  function renderList() {
+    const q = (document.getElementById('studentSearch').value || '').toLowerCase();
+    const rows = students.filter(s => !q || (s.name + ' ' + (s.email || '')).toLowerCase().includes(q));
+    document.getElementById('studentList').innerHTML = rows.length ? rows.map(s => `
+      <button type="button" class="student-pick ${s.id === selectedId ? 'active' : ''}" onclick="selectStudent('${s.id}')">
+        ${esc(s.name)}<small>${esc(s.email || '')}${s.learningType ? ' · ' + esc(s.learningType) : ''}</small>
+      </button>`).join('') : '<p style="color:var(--ink-soft);font-size:13px;">No students match.</p>';
+  }
+
+  function latestApp(sid) {
+    return apps.filter(a => a.studentId === sid).sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')))[0] || null;
+  }
+  function parentRows(sid) {
+    const ids = (parents || []).filter(p => (p.student_id || p.studentId) === sid).map(p => p.parent_id || p.parentId);
+    return ids.map(id => parentProfiles[id]).filter(Boolean);
+  }
+
+  function selectStudent(id) {
+    selectedId = id;
+    renderList();
+    const s = byId(id); if (!s) return;
+    const app = latestApp(id);
+    const myCourses = enrollments.filter(e => (e.studentId || e.student_id) === id)
+      .map(e => courses.find(c => c.id === (e.courseId || e.course_id))).filter(Boolean);
+    const courseNames = [...new Set(myCourses.map(c => c.name))];
+    const teacherNames = [...new Set(myCourses.map(c => { const t = teachers.find(x => x.id === c.teacherId || x.id === c.teacher_id); return t && t.name; }).filter(Boolean))];
+    const myPayments = payments.filter(p => (p.studentId || p.student_id) === id);
+    const myPacks = packs.filter(p => (p.studentId || p.student_id) === id);
+    const paidSum = myPayments.filter(p => p.status === 'paid').reduce((a, p) => a + Number(p.amount || 0), 0);
+    const packSum = myPacks.filter(p => p.status === 'paid').reduce((a, p) => a + Number(p.amount || 0), 0);
+    const par = parentRows(id);
+    const tuitionBookings = [];
+
+    document.getElementById('studentDetail').innerHTML = `
+      <div class="card" style="margin-bottom:16px;"><h2 style="margin-top:0">${esc(s.name)}</h2>
+        <div class="detail-grid">
+          <div class="detail-card"><h3>Profile</h3>
+            <div class="kv"><b>Email</b>${esc(s.email || '-')}</div>
+            <div class="kv"><b>Phone</b>${esc(s.phone || '-')}</div>
+            <div class="kv"><b>Curriculum</b>${esc(s.curriculum || app && app.curriculum || '-')}</div>
+            <div class="kv"><b>Grade / level</b>${esc(s.level || s.grade || app && app.level || '-')}</div>
+            <div class="kv"><b>Learning type</b>${esc(s.learningType || app && app.learningType || '-')}</div>
+          </div>
+          <div class="detail-card"><h3>Admission</h3>
+            ${app ? `
+              <div class="kv"><b>Reference</b>${esc(app.id)}</div>
+              <div class="kv"><b>Status</b>${esc(app.status || '-')}</div>
+              <div class="kv"><b>Programme</b>${esc(app.programmeName || matchedName(app) || '-')}</div>
+              <div class="kv"><b>Applied</b>${fmtD(app.submittedAt)}</div>`
+            : '<div class="kv">No admission application found.</div>'}
+            <div class="kv" style="margin-top:8px;"><a class="btn btn-outline btn-sm" href="admissions.html">Open in Admissions →</a></div>
+          </div>
+          <div class="detail-card"><h3>Parents / guardians</h3>
+            ${par.length ? par.map(p => `<div class="kv"><b></b>${esc(p.name)}${p.email ? ' · ' + esc(p.email) : ''}</div>`).join('') : '<div class="kv">None linked.</div>'}
+          </div>
+          <div class="detail-card"><h3>Fees</h3>
+            <div class="kv"><b>Fee plan</b>${esc(s.feePlan || app && app.programmeName || 'Auto (from application)')}</div>
+            <div class="kv"><b>Semester payments</b>${usd(paidSum)} paid across ${myPayments.length} record${myPayments.length === 1 ? '' : 's'}</div>
+            <div class="kv"><b>Lesson packs</b>${myPacks.length ? usd(packSum) + ' paid · ' + myPacks.length + ' pack' + (myPacks.length === 1 ? '' : 's') : 'None'}</div>
+            <div class="kv" style="margin-top:8px;"><a class="btn btn-outline btn-sm" href="finance.html">Open in Finance →</a></div>
+          </div>
+          <div class="detail-card"><h3>Classes &amp; teachers</h3>
+            ${courseNames.length ? `<ul class="kv-list">${courseNames.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '<div class="kv">No class enrolments.</div>'}
+            ${teacherNames.length ? `<div class="kv"><b>Teachers</b>${esc(teacherNames.join(', '))}</div>` : ''}
+          </div>
+        </div>
+      </div>`;
+  }
+  function matchedName(app) { return app.programmeName || ''; }
+
+  window.onload = async function() {
+    const user = await getCurrentUser();
+    if (!user) { window.location.href = '../index.html'; return; }
+    if (user.role !== 'admin') { window.location.href = '../' + user.role + '/dashboard.html'; return; }
+    if (!requireAdminScope(user, 'students')) return;
+    document.getElementById('userName').textContent = user.name || 'CKH Admin';
+    document.getElementById('userAvatar').textContent = (user.name || 'CA').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+    await loadAll();
+  };
+</script>
+</body>
+</html>

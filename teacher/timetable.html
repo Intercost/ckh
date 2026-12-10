@@ -76,6 +76,7 @@
   let timetable = [];
   let availability = [];
   let bookings = [];
+  let studentNames = {};
 
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -146,6 +147,13 @@
     timetable = allSlots.filter(slot => slot.academicYearStart === term.academicYearStart && slot.semester === term.semester);
     availability = allAvailability.filter(slot => slot.academicYearStart === term.academicYearStart && slot.semester === term.semester && slot.teacherId === teacher.id);
     bookings = allBookings.filter(slot => slot.academicYearStart === term.academicYearStart && slot.semester === term.semester && slot.teacherId === teacher.id && slot.status === 'booked');
+    // Student names for tuition booking cards (RLS limits teachers to their own bookings).
+    const studentIds = [...new Set(bookings.map(b => b.studentId).filter(Boolean))];
+    studentNames = {};
+    if (studentIds.length) {
+      const { data: studentRows } = await sb.from('profiles').select('id,name').in('id', studentIds);
+      (studentRows || []).forEach(s => { studentNames[s.id] = s.name; });
+    }
     renderSchedule();
     renderAvailability();
   }
@@ -171,6 +179,7 @@
         time: slot.startTime,
         demo: !!slot.isDemo,
         title: `${course ? `${course.name} · Tuition` : 'Tuition booking'}${slot.isDemo ? ' · Free demo (30 min)' : ''}`,
+        student: studentNames[slot.studentId] || '',
         link: safeMeetingLink(course && course.room || ''),
         type: 'Tuition'
       });
@@ -179,7 +188,7 @@
     const list = document.getElementById('scheduleList');
     list.innerHTML = rows.length ? rows.map(row => `
       <div class="schedule-row">
-        <div><strong>${esc(row.day)} · ${esc(row.demo ? rangeText(row.time, 30) : timeText(row.time))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(row.title)}</div></div>
+        <div><strong>${esc(row.day)} · ${esc(row.demo ? rangeText(row.time, 30) : timeText(row.time))}</strong><div style="font-size:13px;color:var(--ink-soft);">${esc(row.title)}${row.student ? ` · <strong>${esc(row.student)}</strong>` : ''}</div></div>
         <div style="display:flex;align-items:center;gap:10px"><span class="tag-soft">${row.type}</span>${row.link ? `<a href="${esc(row.link)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Join class</a>` : ''}</div>
       </div>`).join('') : '<p class="schedule-note">No classes or bookings for this semester yet.</p>';
   }

@@ -1001,6 +1001,21 @@
                     </div>
 
                     <div class="form-group">
+                        <label for="easy-curriculum">Curriculum*</label>
+                        <select id="easy-curriculum" name="easy-curriculum" required onchange="updateEasyLevelField()">
+                            <option value="">Select...</option>
+                            <option value="Cambridge IGCSE">Cambridge IGCSE</option>
+                            <option value="Pearson Edexcel">Pearson Edexcel</option>
+                            <option value="American Curriculum">American Curriculum</option>
+                            <option value="IB">IB</option>
+                            <option value="CBC">CBC</option>
+                            <option value="Coding">Coding</option>
+                            <option value="Other">Other</option>
+                        </select>
+                        <div class="error-message">This field is required</div>
+                    </div>
+
+                    <div class="form-group">
                         <label for="easy-grade">Grade / Year applying for*</label>
                         <select id="easy-grade" name="easy-grade"></select>
                         <input type="text" id="easy-grade-other" name="easy-grade-other" placeholder="e.g. Year 8" style="display:none;margin-top:8px;">
@@ -1012,21 +1027,6 @@
                         <select id="easy-learning-type" name="easy-learning-type" required onchange="updateLearningTypeUI()">
                             <option value="Full-Time">Full-Time</option>
                             <option value="Tuition">Tuition</option>
-                        </select>
-                        <div class="error-message">This field is required</div>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="easy-curriculum">Curriculum*</label>
-                        <select id="easy-curriculum" name="easy-curriculum" required onchange="updateEasyLevelField()">
-                            <option value="">Select...</option>
-                            <option value="Cambridge IGCSE">Cambridge IGCSE</option>
-                            <option value="Pearson Edexcel">Pearson Edexcel</option>
-                            <option value="American Curriculum">American Curriculum</option>
-                            <option value="IB">IB</option>
-                            <option value="CBC">CBC</option>
-                            <option value="Coding">Coding</option>
-                            <option value="Other">Other</option>
                         </select>
                         <div class="error-message">This field is required</div>
                     </div>
@@ -1149,6 +1149,8 @@
             const gradeField = document.getElementById('easy-grade');
             const otherField = document.getElementById('easy-grade-other');
             gradeField.innerHTML = '';
+            gradeField.value = '';
+            otherField.value = '';
             otherField.style.display = 'none';
             gradeField.style.display = '';
             gradeField.disabled = !kind;

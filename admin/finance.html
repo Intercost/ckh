@@ -103,17 +103,17 @@
     <div class="grid-cards">
       <div class="card">
         <h3>Total billed</h3>
-        <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalBilled">KES 0</p>
+        <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalBilled">$0</p>
         <div style="font-size:12.5px;color:var(--ink-soft);">Invoices plus confirmed semester payments</div>
       </div>
       <div class="card">
         <h3>Total collected</h3>
-        <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalCollected">KES 0</p>
+        <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalCollected">$0</p>
         <div style="font-size:12.5px;color:var(--ink-soft);">Includes confirmed semester payments</div>
       </div>
       <div class="card">
         <h3>Outstanding balance</h3>
-        <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalOutstanding">KES 0</p>
+        <p style="font-family:'Fraunces',serif;font-size:28px;color:var(--navy-900);margin:6px 0;" id="totalOutstanding">$0</p>
         <div style="font-size:12.5px;color:var(--ink-soft);">Pending & overdue</div>
       </div>
       <div class="card">
@@ -245,7 +245,7 @@
             <input id="invoiceTerm" type="text" placeholder="e.g. Term 2, 2026" required>
           </div>
           <div class="field">
-            <label for="invoiceAmount">Amount (KES)</label>
+            <label for="invoiceAmount">Amount (USD)</label>
             <input id="invoiceAmount" type="number" min="0" required>
           </div>
           <div class="field">
@@ -331,9 +331,9 @@
     const totalOutstanding = fees.filter(f => f.status !== 'paid').reduce((a, f) => a + Number(f.amount || 0), 0);
     const pendingStudents = new Set(fees.filter(f => f.status !== 'paid').map(f => f.student)).size;
 
-    document.getElementById('totalBilled').textContent = 'KES ' + totalBilled.toLocaleString();
-    document.getElementById('totalCollected').textContent = 'KES ' + totalPaid.toLocaleString();
-    document.getElementById('totalOutstanding').textContent = 'KES ' + totalOutstanding.toLocaleString();
+    document.getElementById('totalBilled').textContent = '$' + totalBilled.toLocaleString();
+    document.getElementById('totalCollected').textContent = '$' + totalPaid.toLocaleString();
+    document.getElementById('totalOutstanding').textContent = '$' + totalOutstanding.toLocaleString();
     document.getElementById('pendingStudentsCount').textContent = pendingStudents;
 
     const rows = document.getElementById('feeRows');
@@ -350,7 +350,7 @@
       tr.innerHTML = `
         <td data-label="Student">${f.student}</td>
         <td data-label="Term">${f.term}</td>
-        <td data-label="Amount">KES ${Number(f.amount).toLocaleString()}</td>
+        <td data-label="Amount">$${Number(f.amount).toLocaleString()}</td>
         <td data-label="Status"><span class="status-pill ${meta.cls}">${meta.label}</span></td>
         <td class="table-actions" data-label="Actions">
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -440,7 +440,7 @@
   function refreshTermFeeCell(key, stage) {
     const id = feeRowId(key, stage);
     const annualFee = Number(document.getElementById(`annualFee_${id}`).value) || 0;
-    document.getElementById(`semesterFee_${id}`).textContent = 'KES ' + Math.round(annualFee / 2).toLocaleString();
+    document.getElementById(`semesterFee_${id}`).textContent = '$' + Math.round(annualFee / 2).toLocaleString();
   }
 
   // Tuition is priced per lesson (USD) for each Key Stage and session type; a pack is five lessons.
@@ -497,8 +497,8 @@
       const curriculumStages = FEE_CURRICULUM_STAGES[key] || FEE_STAGES;
       const stageFees = curriculumStages.map(stage => ({ stage, fee: feeBy.get(`${key}:${stage}`) })).filter(item => item.fee);
       if (!stageFees.length) return;
-      const amounts = stageFees.map(item => Number(item.fee.termFeeKes) || 0);
-      const range = `KES ${Math.min(...amounts).toLocaleString()} – ${Math.max(...amounts).toLocaleString()} / year`;
+      const amounts = stageFees.map(item => Number(item.fee.annualFeeUsd) || Math.round((Number(item.fee.termFeeKes) || 0) / 129));
+      const range = `$${Math.min(...amounts).toLocaleString()} – $${Math.max(...amounts).toLocaleString()} / year`;
       const details = document.createElement('details');
       details.className = 'fee-group';
       details.dataset.key = key;
@@ -506,7 +506,7 @@
       details.innerHTML = `
         <summary><span class="fee-group-title">${feeEsc(curriculum)}</span><span class="fee-group-meta">${stageFees.length} key stages · ${range}</span></summary>
         <div style="overflow-x:auto;"><table class="data-table">
-          <thead><tr><th>Key Stage</th><th>Annual fee (KES)</th><th>Semester fee (KES)</th><th>Deposit (%)</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Key Stage</th><th>Annual fee (USD)</th><th>Semester fee (USD)</th><th>Deposit (%)</th><th>Actions</th></tr></thead>
           <tbody></tbody>
         </table></div>`;
       const body = details.querySelector('tbody');
@@ -515,7 +515,7 @@
         const row = document.createElement('tr');
         row.innerHTML = `
           <td data-label="Key Stage"><strong>${stage}</strong></td>
-          <td data-label="Annual fee"><input type="number" min="0" step="1000" id="annualFee_${id}" value="${Number(fee.termFeeKes)}" oninput="refreshTermFeeCell('${key}','${stage}')" style="width:150px;${inputStyle}"></td>
+          <td data-label="Annual fee"><input type="number" min="0" step="50" id="annualFee_${id}" value="${fee.annualFeeUsd != null && fee.annualFeeUsd !== '' ? Number(fee.annualFeeUsd) : Math.round((Number(fee.termFeeKes) || 0) / 129)}" oninput="refreshTermFeeCell('${key}','${stage}')" style="width:150px;${inputStyle}"></td>
           <td data-label="Semester fee" id="semesterFee_${id}"></td>
           <td data-label="Deposit (%)"><input type="number" min="0" max="100" id="pct_${id}" value="${Number(fee.depositPercent)}" style="width:80px;${inputStyle}"></td>
           <td class="table-actions" data-label="Actions"><button class="btn btn-outline btn-sm" onclick="saveFeeRow('${key}','${stage}',this)">Save</button></td>`;
@@ -628,7 +628,7 @@
           tr.innerHTML = `
             <td data-label="Student">${feeEsc(app.name)}</td>
             <td data-label="Programme">${feeEsc(app.programmeName || '')}</td>
-            <td data-label="Fee due">${annual > 0 ? (paid ? 'KES ' + amount.toLocaleString() : 'KES ' + amount.toLocaleString() + (registrationDue ? '<div style="font-size:12px;color:var(--ink-soft);">includes KES 10,000 registration</div>' : '')) : 'Fee not set'}</td>
+            <td data-label="Fee due">${annual > 0 ? (paid ? '$' + amount.toLocaleString() : '$' + amount.toLocaleString() + (registrationDue ? '<div style="font-size:12px;color:var(--ink-soft);">includes $78 registration</div>' : '')) : 'Fee not set'}</td>
             <td data-label="Status"><span class="status-pill ${paid ? 'good' : 'warn'}">${paid ? 'Paid' : 'Awaiting payment'}</span></td>
             <td class="table-actions" data-label="Actions">
               <button class="btn btn-outline btn-sm" ${!canMarkPaid ? 'disabled title="Set the fee first"' : ''} onclick="toggleSemesterPayment('${feeEsc(app.studentId)}', ${year}, '${semester}', ${due}, ${paid ? 'true' : 'false'}, ${registrationDue > 0 && !paid ? 'true' : 'false'})">${paid ? 'Undo payment' : 'Mark paid'}</button>

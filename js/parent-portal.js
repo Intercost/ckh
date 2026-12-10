@@ -54,6 +54,7 @@
   // ---------------------------------------------------------------- helpers
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const kes = n => 'KES ' + Number(n || 0).toLocaleString('en-KE');
+  const usd = n => '$' + Number(n || 0).toLocaleString('en-US');
   const fmtDate = d => {
     if (!d) return '-';
     const dt = new Date(d);
@@ -505,10 +506,10 @@
           html += `<p class="pp-muted" style="margin-top:12px;">The school has not set the fee for this programme yet. Please contact the school for the amount.</p>`;
         } else {
           html += `<div class="pp-grid">
-            ${statCard('Annual fee', kes(q.annualFee), '')}
-            ${statCard('This semester', kes(q.semesterAmount), q.registrationFee ? 'includes the one-time KES 10,000 registration fee' : '')}
+            ${statCard('Annual fee', usd(q.annualFee), '')}
+            ${statCard('This semester', usd(q.semesterAmount), q.registrationFee ? 'includes the one-time $78 registration fee' : '')}
             ${statCard('Status', fee.paid ? 'Paid' : 'Not yet paid', fee.paid ? 'Confirmed by the school' : 'Waiting for payment confirmation')}
-            ${statCard('Balance this semester', kes(fee.due), '')}</div>`;
+            ${statCard('Balance this semester', usd(fee.due), 'M-Pesa and bank payments settle in KES at the day\'s rate')}</div>`;
         }
         html += `</div>`;
       } else {

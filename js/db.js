@@ -49,7 +49,7 @@ async function getSemesterFeeQuote(application, semester, studentId) {
   if (studentId && String(application.learningType || '').toLowerCase() !== 'tuition') {
     const { data: priorRegistration } = await sb.from('semester_fee_payments').select('id')
       .eq('student_id', studentId).eq('status', 'paid').eq('includes_registration_fee', true).limit(1);
-    if (!priorRegistration || priorRegistration.length === 0) registrationFee = 10000;
+    if (!priorRegistration || priorRegistration.length === 0) registrationFee = 78; // USD (KES 10,000 at 129)
   }
   return { ...quote, registrationFee, semesterAmount: baseSemesterAmount + registrationFee };
 }
@@ -295,11 +295,12 @@ const ADMIN_SCOPE_PAGES = {
   'teachers': ['full', 'people', 'marketing'],
   'admissions': ['full', 'people'],
   'academics': ['full', 'people'],
+  'students': ['full', 'people', 'operations', 'ceo'],
   'recordings': ['full', 'people'],
   'finance': ['full', 'operations', 'ceo'],
   'reports': ['full', 'operations', 'ceo'],
   'password-retrieval': ['full', 'operations', 'ceo'],
-  'communication': ['full', 'operations', 'ceo', 'marketing'],
+  'communication': ['full', 'people', 'operations', 'ceo', 'marketing'],
   'interviews': ['full', 'operations', 'ceo', 'people'],
   'interview-answers': ['full', 'people', 'ceo'],
   'recommended': ['full', 'ceo'],
@@ -674,6 +675,15 @@ async function initPortalNotificationBell(user) {
   if (!topbar || !user || topbar.querySelector('.portal-notification-wrap')) return;
   const wrap = document.createElement('div');
   wrap.className = 'portal-notification-wrap';
+  // Back-to-home arrow: every portal page is one level deep, so ../index.html
+  // is the public homepage. Plain link - does NOT sign the user out.
+  const home = document.createElement('a');
+  home.className = 'portal-notification-bell portal-home-link';
+  home.href = '../index.html';
+  home.setAttribute('aria-label', 'Back to the CKH homepage');
+  home.title = 'Back to homepage';
+  home.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10.5V20h12v-9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  wrap.appendChild(home);
   const button = document.createElement('button');
   button.type = 'button'; button.className = 'portal-notification-bell';
   button.setAttribute('aria-label', 'Notifications');
@@ -723,9 +733,11 @@ async function initPortalNotificationBell(user) {
       link.addEventListener('click', event => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        setPortalNotificationState(user, item.id, 'read')
-          .then(() => { window.location.href = item.href; })
-          .catch(() => { window.location.href = item.href; });
+        // Navigate first, mark-as-read in the background - awaiting the
+        // upsert before navigating could leave the click looking dead when
+        // the request stalls.
+        window.location.href = item.href;
+        setPortalNotificationState(user, item.id, 'read').catch(() => {});
       });
       const dismiss = document.createElement('button');
       dismiss.type = 'button';
@@ -2595,10 +2607,12 @@ async function getProgrammeFees() {
   return (data || []).map(rowToCamel);
 }
 
-async function saveProgrammeFee(programmeId, annualFee, depositPercent) {
+async function saveProgrammeFee(programmeId, annualFeeUsd, depositPercent) {
+  const usd = Number(annualFeeUsd) || 0;
   const { error } = await sb.from('programme_fees').upsert({
     programme_id: programmeId,
-    annual_fee: Number(annualFee) || 0,
+    annual_fee_usd: usd,
+    annual_fee: Math.round(usd * 129), // legacy KES mirror (migration_70)
     deposit_percent: Number(depositPercent),
     updated_at: new Date().toISOString()
   }, { onConflict: 'programme_id' });
@@ -2612,11 +2626,13 @@ async function getCurriculumTermFees() {
   return (data || []).map(rowToCamel);
 }
 
-// term_fee_kes holds the ANNUAL fee (one amount for full-time and tuition students).
-// Each semester is half of it.
-async function saveCurriculumTermFee(curriculumKey, keyStage, annualFeeKes, depositPercent, lessonsPerTerm) {
+// annual_fee_usd holds the ANNUAL fee in USD (migration_70); term_fee_kes is
+// the legacy KES mirror. Each semester is half of the annual fee.
+async function saveCurriculumTermFee(curriculumKey, keyStage, annualFeeUsd, depositPercent, lessonsPerTerm) {
+  const usd = Number(annualFeeUsd) || 0;
   const { error } = await sb.from('curriculum_term_fees').upsert({
-    curriculum_key: curriculumKey, key_stage: keyStage, term_fee_kes: Number(annualFeeKes) || 0,
+    curriculum_key: curriculumKey, key_stage: keyStage, annual_fee_usd: usd,
+    term_fee_kes: Math.round(usd * 129),
     deposit_percent: Number(depositPercent), lessons_per_term: lessonsPerTerm == null || lessonsPerTerm === '' ? 60 : Number(lessonsPerTerm),
     updated_at: new Date().toISOString()
   }, { onConflict: 'curriculum_key,key_stage' });
@@ -2810,14 +2826,22 @@ async function getDepositQuote(application) {
   const programme = matchProgrammeForApplication(application, programmes);
   if (rate) {
     // The saved amount is the annual fee; one semester is half of it.
-    const annualFee = Number(rate.termFeeKes) || 0;
+    // Fees are stored in USD (migration_70); fall back to the legacy KES
+    // column at KES 129 = USD 1 when annual_fee_usd has not been backfilled.
+    const annualFee = rate.annualFeeUsd != null && rate.annualFeeUsd !== ''
+      ? Number(rate.annualFeeUsd) || 0
+      : Math.round((Number(rate.termFeeKes) || 0) / 129);
     const termFee = Math.round(annualFee / 2);
     const depositPercent = Number(rate.depositPercent);
     return { programme, rate, termFee, hasFee: annualFee > 0, annualFee, depositPercent,
       depositAmount: calcDeposit(annualFee, depositPercent) };
   }
   const fee = programme ? fees.find(f => f.programmeId === programme.id) : null;
-  const annualFee = fee ? Number(fee.annualFee) || 0 : 0;
+  const annualFee = fee
+    ? (fee.annualFeeUsd != null && fee.annualFeeUsd !== ''
+        ? Number(fee.annualFeeUsd) || 0
+        : Math.round((Number(fee.annualFee) || 0) / 129))
+    : 0;
   const depositPercent = fee ? Number(fee.depositPercent) : 50;
   return { programme, hasFee: annualFee > 0, annualFee, depositPercent,
     depositAmount: annualFee > 0 ? calcDeposit(annualFee, depositPercent) : 0 };

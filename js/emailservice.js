@@ -317,7 +317,7 @@ async function sendDecisionEmails({ decision, toName, toEmail, parentEmail = '',
             `You can now sign in to the student portal with the email address and password you chose when you applied` +
             (portalUrl ? `: ${portalUrl}` : '.') + `\n\n` +
             (Number(amountDue) > 0
-                ? `Next step: please pay KES ${Number(amountDue).toLocaleString('en-US')} to secure your place. Once you are signed in, your dashboard in the student portal shows the amount and how to pay it.\n\n`
+                ? `Next step: please pay USD ${Number(amountDue).toLocaleString('en-US')} to secure your place (M-Pesa and bank payments settle in KES at the day's rate). Once you are signed in, your dashboard in the student portal shows the amount and how to pay it.\n\n`
                 : `Once you are signed in, your dashboard will show the deposit needed to secure your place and how to pay it.\n\n`) +
             `Welcome to the CKH family!`;
     } else {

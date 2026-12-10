@@ -231,6 +231,7 @@
         <div class="profile-field">
           <label>Applicant</label>
           <div class="profile-value" id="appModalName"></div>
+          <div id="appModalStudentLink" style="margin-top:4px;"></div>
         </div>
         <div class="profile-field">
           <label>Email</label>
@@ -393,6 +394,9 @@
 
     document.getElementById('appModalRef').textContent = application.id;
     document.getElementById('appModalName').textContent = application.name;
+    // Link through to the central student record once the application has a student account.
+    document.getElementById('appModalStudentLink').innerHTML = application.studentId
+      ? `<a href="students.html?student=${encodeURIComponent(application.studentId)}" target="_blank" style="font-size:12.5px;">Open student record →</a>` : '';
     document.getElementById('appModalEmail').textContent = application.email || '-';
     document.getElementById('appModalPhone').textContent = application.phone || '-';
     // Show the programme the fee will actually come from (matched from
@@ -404,11 +408,12 @@
     let feeText = 'Fee to be confirmed';
     try {
       const rate = await getCurriculumTermFeeForApplication(application);
-      if (rate && Number(rate.termFeeKes) > 0) {
-        feeText = `KES ${Math.round(Number(rate.termFeeKes) / 2).toLocaleString()} per term (KES ${Math.round(Number(rate.termFeeKes)).toLocaleString()} per year)`;
+      const annualUsd = rate && (rate.annualFeeUsd != null && rate.annualFeeUsd !== '' ? Number(rate.annualFeeUsd) : Math.round(Number(rate.termFeeKes || 0) / 129));
+      if (rate && annualUsd > 0) {
+        feeText = `$${Math.round(annualUsd / 2).toLocaleString()} per term ($${annualUsd.toLocaleString()} per year)`;
       } else if (matchedProgramme) {
         const quote = await getDepositQuote(application);
-        if (quote.hasFee) feeText = `KES ${Math.round(quote.annualFee / 2).toLocaleString()} per term (programme fee)`;
+        if (quote.hasFee) feeText = `$${Math.round(quote.annualFee / 2).toLocaleString()} per term (programme fee)`;
       }
     } catch (feeErr) { console.warn('Fee lookup failed:', feeErr); }
     document.getElementById('appModalFee').textContent = feeText;

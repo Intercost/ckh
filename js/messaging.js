@@ -273,10 +273,15 @@
       if (!st.sent.length) { pane.innerHTML = `<div class="msg-card"><p class="msg-empty">You have not sent any messages yet.</p></div>`; return; }
       const audienceText = a => ({ students: 'students', parents: 'parents', both: 'students and parents', teachers: 'teachers', everyone: 'everyone' }[a] || '');
       pane.innerHTML = `<div class="msg-card">${st.sent.map(m => {
-        const to = m.scope === 'direct' ? (m.recipient_names || 'One person')
+        // Office messages never expose how many admins receive them
+        // (my_sent returns recipient_count NULL + 'School Office').
+        const to = m.audience === 'office' ? 'School Office'
+          : m.scope === 'direct' ? (m.recipient_names || 'One person')
           : m.scope === 'class' ? `${m.course_name || 'Class'} (${audienceText(m.audience)})`
           : `Broadcast to ${audienceText(m.audience)}`;
-        return `<div class="msg-item"><div class="msg-head"><div><span class="msg-who">To: ${esc(to)}</span><span class="msg-tag">${esc(plural(m.recipient_count, 'recipient'))}</span></div><div class="msg-meta">${esc(when(m.created_at))}</div></div><p class="msg-body">${esc(m.body)}</p></div>`;
+        const tag = m.audience === 'office' ? 'School team'
+          : (m.recipient_count == null ? '' : esc(plural(m.recipient_count, 'recipient')));
+        return `<div class="msg-item"><div class="msg-head"><div><span class="msg-who">To: ${esc(to)}</span>${tag ? `<span class="msg-tag">${tag}</span>` : ''}</div><div class="msg-meta">${esc(when(m.created_at))}</div></div><p class="msg-body">${esc(m.body)}</p></div>`;
       }).join('')}</div>`;
     }
 

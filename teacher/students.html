@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My students - CKH Teacher Portal</title>
+  <link rel="stylesheet" href="../css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../js/supabaseClient.js"></script>
+  <script src="../js/db.js"></script>
+  <script src="../js/nav.js"></script>
+  <style>
+    .student-list{display:flex;flex-direction:column;gap:10px}
+    .student-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+    .student-row .meta{font-size:13px;color:var(--ink-soft);margin-top:2px}
+    .student-empty{color:var(--ink-soft);font-size:14px}
+    @media(max-width:600px){.student-row{flex-direction:column;align-items:flex-start}}
+  </style>
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="theme-color" content="#071b3a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CKH App">
+  <link rel="apple-touch-icon" href="../icons/icon-180.png">
+  <script src="../js/pwa.js" defer></script>
+</head>
+<body>
+  <div class="mobile-header">
+    <button class="hamburger-btn" onclick="toggleSidebar()" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <div class="mobile-brand"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">CKH Teacher Portal</span></div>
+    <div style="width:40px"></div>
+  </div>
+  <div class="overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+  <div class="dash-shell">
+    <aside class="dash-sidebar" id="sidebar">
+      <div class="dash-brand"><div class="dash-brand-mark"><img src="../ckh-nobg.png" alt="CKH Crest"><span class="name">CKH Teacher Portal</span></div><button class="sidebar-close-btn" onclick="toggleSidebar()" aria-label="Close menu">×</button></div>
+      <div class="dash-nav-container"></div>
+      <div class="dash-bottom-section"><div class="dash-user-info"><div class="dash-user-avatar" id="userAvatar">T</div><div class="dash-user-details"><p class="dash-user-name" id="userName">Teacher</p><p class="dash-user-role">Teacher</p></div></div><button class="dash-logout-btn" onclick="logout()">Sign Out</button></div>
+    </aside>
+    <main class="dash-main">
+      <div class="dash-topbar"><div><h1>My students</h1><div class="who">Students you teach - full-time classes and tuition bookings</div></div><a class="exit-link" href="dashboard.html">← Dashboard</a></div>
+      <div id="pageMessage" class="card" role="status" style="display:none;margin-bottom:16px;"></div>
+      <section class="card" style="margin-bottom:20px">
+        <h2 style="margin-top:0">Full-time students</h2>
+        <p class="schedule-note" style="color:var(--ink-soft);font-size:13px;margin:0 0 14px;">Students enrolled in classes you teach.</p>
+        <div id="fullTimeList" class="student-list"></div>
+      </section>
+      <section class="card">
+        <h2 style="margin-top:0">Tuition students</h2>
+        <p class="schedule-note" style="color:var(--ink-soft);font-size:13px;margin:0 0 14px;">Students who booked your tuition slots this term.</p>
+        <div id="tuitionList" class="student-list"></div>
+      </section>
+    </main>
+  </div>
+<script>
+  const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  let teacher = null;
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('sidebarOverlay').classList.toggle('open');
+  }
+  async function logout() {
+    await sb.auth.signOut();
+    window.location.href = '../index.html';
+  }
+  function showMessage(message, isError) {
+    const box = document.getElementById('pageMessage');
+    box.textContent = message;
+    box.style.display = message ? 'block' : 'none';
+    if (isError) box.style.borderColor = '#d88';
+  }
+  function renderRows(elId, rows, emptyText) {
+    const el = document.getElementById(elId);
+    if (!rows.length) { el.innerHTML = `<p class="student-empty">${esc(emptyText)}</p>`; return; }
+    el.innerHTML = rows.map(r => `
+      <div class="student-row">
+        <div><strong>${esc(r.name)}</strong><div class="meta">${esc(r.meta)}</div></div>
+        ${r.badge ? `<span class="tag-soft">${esc(r.badge)}</span>` : ''}
+      </div>`).join('');
+  }
+  async function loadStudents() {
+    showMessage('', false);
+    const term = getCurrentSchoolSemester();
+    const [courses, enrollments, bookings] = await Promise.all([
+      getDB(DB_KEYS.COURSES), getDB('course_enrollments'), getDB('tuition_bookings')
+    ]);
+    const myCourses = getTeacherCourses(courses, teacher);
+    const myCourseIds = new Set(myCourses.map(c => c.id));
+    const courseName = id => { const c = courses.find(x => x.id === id); return c ? c.name : ''; };
+
+    // Full-time: enrollments in courses I teach.
+    const ftByStudent = new Map();
+    (enrollments || []).forEach(e => {
+      if (!myCourseIds.has(e.courseId) && !myCourseIds.has(e.course_id)) return;
+      const cid = e.courseId || e.course_id;
+      const sid = e.studentId || e.student_id;
+      if (!sid) return;
+      if (!ftByStudent.has(sid)) ftByStudent.set(sid, new Set());
+      ftByStudent.get(sid).add(courseName(cid) || 'Class');
+    });
+
+    // Tuition: my bookings this term (booked only).
+    const tuByStudent = new Map();
+    (bookings || []).forEach(b => {
+      if (b.teacherId !== teacher.id || b.status !== 'booked') return;
+      if (Number(b.academicYearStart) !== term.academicYearStart || b.semester !== term.semester) return;
+      const sid = b.studentId;
+      if (!sid) return;
+      if (!tuByStudent.has(sid)) tuByStudent.set(sid, []);
+      tuByStudent.get(sid).push(b);
+    });
+
+    const allIds = [...new Set([...ftByStudent.keys(), ...tuByStudent.keys()])];
+    const nameOf = {};
+    if (allIds.length) {
+      const { data: profiles } = await sb.from('profiles').select('id,name').in('id', allIds);
+      (profiles || []).forEach(p => { nameOf[p.id] = p.name; });
+    }
+
+    const ftRows = [...ftByStudent.entries()].map(([sid, names]) => ({
+      name: nameOf[sid] || 'Student',
+      meta: [...names].join(', '),
+      badge: 'Full-time'
+    })).sort((a, b) => a.name.localeCompare(b.name));
+
+    const tuRows = [...tuByStudent.entries()].map(([sid, bs]) => {
+      const times = bs.map(b => `${DAYS[(b.dayOfWeek || 1) - 1]} ${String(b.startTime || '').slice(0, 5)}`).join(', ');
+      const coursesTxt = [...new Set(bs.map(b => courseName(b.courseId)).filter(Boolean))].join(', ') || 'Tuition';
+      return { name: nameOf[sid] || 'Student', meta: `${coursesTxt} - ${times}`, badge: 'Tuition' };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+
+    renderRows('fullTimeList', ftRows, 'No full-time students in your classes yet.');
+    renderRows('tuitionList', tuRows, 'No tuition bookings this term yet.');
+  }
+  window.onload = async function() {
+    const user = await getCurrentUser();
+    if (!user) { window.location.href = '../index.html'; return; }
+    if (user.role !== 'teacher') {
+      window.location.href = user.role === 'student' ? '../student/dashboard.html' : '../admin/dashboard.html';
+      return;
+    }
+    if (!user.agreementSigned) { window.location.href = 'agreement.html'; return; }
+    teacher = user;
+    const nameEl = document.getElementById('userName');
+    if (nameEl && user.name) nameEl.textContent = user.name;
+    const avEl = document.getElementById('userAvatar');
+    if (avEl && user.name) avEl.textContent = user.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+    await loadStudents();
+  };
+</script>
+</body>
+</html>

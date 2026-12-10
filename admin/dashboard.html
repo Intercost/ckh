@@ -354,7 +354,7 @@
     const pct = totalBilled > 0 ? Math.round((totalPaid / totalBilled) * 100) : 0;
     document.getElementById('feeCollectedPct').textContent = totalBilled > 0 ? pct + '%' : '-';
     document.getElementById('feeInfo').textContent = totalBilled > 0
-      ? `KES ${totalPaid.toLocaleString()} of KES ${totalBilled.toLocaleString()} collected`
+      ? `$${totalPaid.toLocaleString()} of $${totalBilled.toLocaleString()} collected`
       : 'No invoices recorded yet';
 
     // Pending actions

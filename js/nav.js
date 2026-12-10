@@ -70,6 +70,7 @@
     teacher: [
       item('dashboard.html', 'Dashboard', ICON.dashboard),
       item('courses.html', 'My Courses', ICON.courses),
+      item('students.html', 'My Students', ICON.students || ICON.courses),
       item('timetable.html', 'Timetable', ICON.timetable),
       item('lessons.html', 'Lesson Planning', ICON.lessons),
       item('live.html', 'Live Classes', ICON.live),
@@ -87,6 +88,7 @@
       item('dashboard.html', 'Dashboard', ICON.dashboard),
       item('teachers.html', 'Teacher Management', ICON.teachers),
       item('admissions.html', 'Admissions', ICON.admissions),
+      item('students.html', 'Students', ICON.students || ICON.courses),
       item('academics.html', 'Academics', ICON.academics),
       item('recordings.html', 'Lesson Recordings', ICON.recordings),
       item('gallery.html', 'Gallery', ICON.gallery),

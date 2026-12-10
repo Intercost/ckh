@@ -165,6 +165,7 @@
     return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
   function kes(n) { return 'KES ' + Number(n).toLocaleString('en-KE'); }
+  function usd(n) { return '$' + Number(n).toLocaleString('en-US'); }
 
   // Set when the modal is shown so dismiss() writes the exact key that was checked.
   let timetableWelcomeKey = null;
@@ -313,7 +314,7 @@ Name: ${app.name || ''}`;
 
     const pay = await getPaymentSettings();
     const amountHtml = quote.hasFee
-        ? `<div style="display:flex;gap:28px;flex-wrap:wrap;margin:10px 0 14px;"><div><div style="font-size:12px;color:var(--ink-soft);">Annual programme fee</div><div style="font-size:16px;font-weight:600;">${kes(quote.annualFee)}</div></div><div><div style="font-size:12px;color:var(--ink-soft);">${esc(feeTerm)} fee due${quote.registrationFee ? ' (includes one-time KES 10,000 registration fee)' : ''}</div><div style="font-family:'Fraunces',serif;font-size:26px;font-weight:600;color:#176b3a;">${kes(quote.semesterAmount)}</div></div></div>`
+        ? `<div style="display:flex;gap:28px;flex-wrap:wrap;margin:10px 0 14px;"><div><div style="font-size:12px;color:var(--ink-soft);">Annual programme fee</div><div style="font-size:16px;font-weight:600;">${usd(quote.annualFee)}</div></div><div><div style="font-size:12px;color:var(--ink-soft);">${esc(feeTerm)} fee due${quote.registrationFee ? ' (includes one-time $78 registration fee)' : ''}</div><div style="font-family:'Fraunces',serif;font-size:26px;font-weight:600;color:#176b3a;">${usd(quote.semesterAmount)}</div><div style="font-size:12px;color:var(--ink-soft);">M-Pesa and bank payments settle in KES at the day's rate</div></div></div>`
         : `<p style="margin:10px 0 14px;">The school has not set an annual fee for this programme yet. Please contact the school to confirm the amount before paying.</p>`;
 
     const paymentTitle = `Pay your ${esc(feeTerm)} fee`;
