@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/feature-flags.js"></script>
   <script src="../js/nav.js"></script>
   <script src="../js/docviewer.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
@@ -1433,7 +1434,11 @@
   // form has been opened for them (any admin scope). The CEO decision on
   // the recommendation row is kept as history, but invited applicants move
   // out of the shortlisted queue and into the interview view.
+  // With WRITTEN_INTERVIEW_ENABLED off there is no written stage - reaching
+  // status 'interview' at all means the candidate has been invited.
+  const WRITTEN_ON = typeof WRITTEN_INTERVIEW_ENABLED === 'undefined' ? true : WRITTEN_INTERVIEW_ENABLED;
   function jobInterviewInvited(a) {
+    if (!WRITTEN_ON) return a.status === 'interview';
     const ia = jobIaByAppId[String(a.id)];
     return !!(ia && ia.formOpenedAt);
   }
@@ -1810,9 +1815,10 @@
     actions.style.display = application.status === 'approved' ? 'none' : 'flex';
     const ia = jobIaByAppId[String(application.id)];
     document.getElementById('jobInviteBtn').textContent =
-      ia && ia.stage === 'one_on_one' ? 'Reschedule interview'
-      : ia && ia.formOpenedAt ? 'Resend / extend deadline'
-      : 'Invite for interview';
+      application.interviewAt || (ia && ia.stage === 'one_on_one') ? 'Reschedule interview'
+      : WRITTEN_ON && ia && ia.formOpenedAt ? 'Resend / extend deadline'
+      : WRITTEN_ON ? 'Invite for interview'
+      : 'Schedule interview';
     document.getElementById('jobApproveBtn').style.display = inInterviewStage ? '' : 'none';
     hideJobInvitePanel();
     hideJobRecommendPanel();
@@ -1926,7 +1932,9 @@
     const application = (await getTeacherApplications()).find(a => a.id === activeJobApplicationId);
     if (!application) return;
     const ia = jobIaByAppId[String(application.id)] || null;
-    if (ia && ia.stage === 'one_on_one') {
+    // Flag off: there is no written stage, so every invite is the direct
+    // Interview & Demo scheduling panel (reschedule included).
+    if (!WRITTEN_ON || (ia && ia.stage === 'one_on_one')) {
       document.getElementById('jobInvitePanel').style.display = 'block';
       document.getElementById('jobInviteDateTime').focus();
       const link = getApplicationInterviewLink(application);
@@ -1951,9 +1959,10 @@
         const inviteBtn = document.getElementById('jobInviteBtn');
         if (inviteBtn) {
           inviteBtn.textContent =
-            iaNow && iaNow.stage === 'one_on_one' ? 'Reschedule interview'
-            : iaNow && iaNow.formOpenedAt ? 'Resend / extend deadline'
-            : 'Invite for interview';
+            application.interviewAt || (iaNow && iaNow.stage === 'one_on_one') ? 'Reschedule interview'
+            : WRITTEN_ON && iaNow && iaNow.formOpenedAt ? 'Resend / extend deadline'
+            : WRITTEN_ON ? 'Invite for interview'
+            : 'Schedule interview';
         }
       }
     });
@@ -2013,7 +2022,7 @@
         interviewAt: when,
         details,
         meetingLink,
-        writtenPassed: !!(ia && ia.stage === 'one_on_one')
+        writtenPassed: WRITTEN_ON && !!(ia && ia.stage === 'one_on_one')
       });
       closeJobApplicationModal();
       await renderJobApplications();
@@ -2328,7 +2337,12 @@
       try { collapsed = localStorage.getItem('ckhJobAppsCollapsed') === '1'; } catch (_) {}
       if (collapsed) setSectionOpen('jobAppsBody', 'jobAppsToggle', false);
     }
-    if (appParam) openJobApplicationModal(appParam);
+    if (appParam) {
+      await openJobApplicationModal(appParam);
+      // ?invite=1 (from Scheduled Interviews "Schedule interview") opens the
+      // invite panel straight away.
+      if (dl.get('invite') === '1') showJobInvitePanel();
+    }
     if (dl.get('focus')) await focusJobApplication(dl.get('focus'));
     else if (dl.get('ceo') || dl.get('filter')) scrollToJobApplicationsSection();
   };

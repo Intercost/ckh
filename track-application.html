@@ -156,7 +156,12 @@
     <script src="js/db.js"></script>
     <script src="js/emailservice.js"></script>
     <script src="js/interview-questions.js"></script>
+    <script src="js/feature-flags.js"></script>
     <script>
+        // WRITTEN_INTERVIEW_ENABLED (js/feature-flags.js): off hides the
+        // written-form box and treats "interview" as the scheduled session.
+        const WRITTEN_ON = typeof WRITTEN_INTERVIEW_ENABLED === 'undefined' ? true : WRITTEN_INTERVIEW_ENABLED;
+
         // Steps 1-7 mirror the application form. Steps 8 and 9 happen on the school's side.
         const STEPS = [
             { t: 'Personal', d: 'Your personal details' },
@@ -202,8 +207,9 @@
             };
             if (s === 'interview') {
                 // Two-stage flow (migration_57): stage 1 is the written form,
-                // stage 2 the one-on-one (interview_at set).
-                const stage1 = !app.interviewAt && app.ivfStage !== 'one_on_one';
+                // stage 2 the one-on-one (interview_at set). With the written
+                // flag off there is only the scheduled session.
+                const stage1 = WRITTEN_ON && !app.interviewAt && app.ivfStage !== 'one_on_one';
                 if (stage1) {
                     const fs = app.ivfFormStatus;
                     if (fs === 'submitted') return {
@@ -289,7 +295,7 @@
             // Stage 1: written form - show the submit-by deadline and a
             // button straight into interview-form.html?ref=<REF>.
             const wbox = document.getElementById('writtenBox');
-            const stage1Open = app.status === 'interview' && !app.interviewAt
+            const stage1Open = WRITTEN_ON && app.status === 'interview' && !app.interviewAt
                 && app.ivfStage !== 'one_on_one'
                 && (app.ivfFormStatus === 'opened' || app.ivfFormStatus === 'in_progress')
                 && !(app.ivfSubmitBy && new Date(app.ivfSubmitBy).getTime() < Date.now());

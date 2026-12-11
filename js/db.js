@@ -2232,6 +2232,22 @@ async function adminScheduleOneOnOne(applicationId, interviewAtIso, meetingLink,
   return data || { success: false };
 }
 
+// CEO portal (migration_53): schedule the interview + demo directly for a
+// recommended applicant - sets status 'interview', interview_at and the
+// recommendation row's ceo_status 'interview' in one step. Used when the
+// written-interview stage is switched off (js/feature-flags.js).
+async function ceoScheduleInterview(applicationId, interviewAtIso, details, meetingLink, note) {
+  const { data, error } = await sb.rpc('ceo_schedule_interview', {
+    p_application_id: applicationId,
+    p_interview_at: interviewAtIso,
+    p_details: details || '',
+    p_meeting_link: meetingLink || null,
+    p_note: note || null
+  });
+  if (error) return { success: false, message: error.message };
+  return data || { success: false };
+}
+
 // "Replied with documents": the applicant answered a "more info" request
 // (status is back to 'pending') and the admin has not opened the application
 // since. Shared by the bell, the admin dashboard and teachers.html so the

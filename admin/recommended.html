@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/feature-flags.js"></script>
   <script src="../js/nav.js"></script>
   <script src="../js/docviewer.js"></script>
   <script src="../js/emailcheck.js"></script>
@@ -38,7 +39,7 @@
     .rec-decide label { display:block; font-size:12px; font-weight:700; color:var(--ink-soft); margin-bottom:5px; text-transform:uppercase; letter-spacing:.04em; }
     .rec-decide textarea { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid var(--line,#d9dee7); border-radius:8px; font:inherit; font-size:13.5px; }
     .rec-interview { margin-top:12px; padding-top:12px; border-top:1px dashed var(--line,#d9dee7); }
-    .rec-interview input { width:100%; box-sizing:border-box; padding:9px 12px; border:1px solid var(--line,#d9dee7); border-radius:8px; font:inherit; font-size:13.5px; }
+    .rec-interview input { width:100%; box-sizing:border-box; padding:9px 12px; border:1px solid var(--line,#d9dee7); border-radius:8px; font:inherit; font-size:13.5px; display:block; margin-bottom:8px; }
     .rec-interview .iv-hint { font-size:12px; color:var(--ink-soft); margin:2px 0 10px; }
     .rec-toolbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
     .rec-search { position:relative; flex:1 1 260px; min-width:200px; max-width:420px; }
@@ -182,6 +183,9 @@
 
   const CEO_STATUS_LABEL = { pending: 'Awaiting your review', shortlisted: 'Shortlisted', interview: 'Interview scheduled', declined: 'Declined' };
   const CEO_STATUS_ORDER = { pending: 0, shortlisted: 1, interview: 2, declined: 3 };
+  // WRITTEN_INTERVIEW_ENABLED (js/feature-flags.js): off = the CEO schedules
+  // the interview + demo directly instead of sending the written form.
+  const WRITTEN_ON = typeof WRITTEN_INTERVIEW_ENABLED === 'undefined' ? true : WRITTEN_INTERVIEW_ENABLED;
 
   let currentUser = null;
   let recRows = [];        // joined { rec, app }
@@ -259,12 +263,12 @@
     return q.toLowerCase().split(/\s+/).every(w => hay.includes(w));
   }
 
-  // Once the written interview has been sent (assessment.formOpenedAt) the
-  // applicant has moved on to the interview stage - they leave the
-  // Shortlisted queue and appear under Interview scheduled instead. The
-  // ceo_status on the recommendation row is kept as the historical CEO
-  // decision and still shows on the card.
+  // Once the interview has been sent the applicant has moved on to the
+  // interview stage - they leave the Shortlisted queue and appear under
+  // Interview scheduled instead. With the written flag off, a scheduled
+  // interview_at is what counts as "invited".
   function recInvited(row) {
+    if (!WRITTEN_ON) return !!(row.app && row.app.interviewAt);
     const ia = iaByAppId[String(row.app && row.app.id)];
     return !!(ia && ia.formOpenedAt);
   }
@@ -363,7 +367,13 @@
           </div>
         </div>
         <div class="rec-interview" id="recInterviewBox" style="display:none;">
-          <div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:8px;">Stage 1 of the interview is the timed written form. Use the button below to send it - you will pick the submit-by deadline (East Africa Time), add an optional note for the candidate and preview the exact email before it goes out. The one-on-one interview is scheduled later from Interview Answers once the written form is submitted.</div>
+          <div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:8px;" id="recInterviewHint">Stage 1 of the interview is the timed written form. Use the button below to send it - you will pick the submit-by deadline (East Africa Time), add an optional note for the candidate and preview the exact email before it goes out. The one-on-one interview is scheduled later from Interview Answers once the written form is submitted.</div>
+          <div id="recScheduleFields" style="display:none;">
+            <div class="iv-hint">Pick the interview date and time (East Africa Time), add a meeting link if it is online, then send the invitation.</div>
+            <input type="datetime-local" id="recInterviewWhen">
+            <input type="url" id="recInterviewLink" placeholder="Meeting link (https://...) - optional">
+            <input type="text" id="recInterviewDetails" placeholder="Other instructions / venue (optional)">
+          </div>
           <button type="button" class="btn btn-gold btn-sm" id="recInterviewSend">Send written interview</button>
         </div>
         <div class="field">
@@ -378,6 +388,15 @@
       btn.addEventListener('click', () => onDecideClick(btn.dataset.decide));
     });
     document.getElementById('recInterviewSend').addEventListener('click', sendRecInterview);
+    // Flag-aware copy: written-form flow vs direct scheduling.
+    document.getElementById('recInterviewHint').textContent = WRITTEN_ON
+      ? 'Stage 1 of the interview is the timed written form. Use the button below to send it - you will pick the submit-by deadline (East Africa Time), add an optional note for the candidate and preview the exact email before it goes out. The one-on-one interview is scheduled later from Interview Answers once the written form is submitted.'
+      : 'Schedule the interview and teaching demo directly. Pick the date and time (East Africa Time), add a meeting link if it is online, then send the invitation - the candidate gets the Interview & Demo email straight away.';
+    document.getElementById('recScheduleFields').style.display = WRITTEN_ON ? 'none' : 'block';
+    document.getElementById('recInterviewSend').textContent = WRITTEN_ON ? 'Send written interview' : 'Schedule & send invite';
+    if (!WRITTEN_ON) {
+      document.getElementById('recInterviewWhen').value = CKHInterviewFlow.isoToEatLocal(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString());
+    }
     document.getElementById('recModal').classList.add('open');
   }
 
@@ -409,8 +428,12 @@
   // submit-by deadline in EAT, candidate note, email preview - the same
   // action as Scheduled Interviews and Teacher Management. The CEO scope is
   // enforced server-side (only recommended applications).
+  // With WRITTEN_INTERVIEW_ENABLED off it instead schedules the interview
+  // directly through ceo_schedule_interview and sends the Interview & Demo
+  // invite (writtenPassed = false).
   async function sendRecInterview() {
     if (!activeRec || !activeApp) return;
+    if (!WRITTEN_ON) return sendRecScheduleInterview();
     const assessments = await getInterviewAssessments().catch(() => []);
     const ia = (assessments || []).find(a => String(a.applicationId) === String(activeRec.applicationId)) || null;
     CKHInterviewFlow.openSendWrittenFormModal({
@@ -433,6 +456,56 @@
         render();
       }
     });
+  }
+
+  // Flag-off path: the CEO picks the slot, ceo_schedule_interview (migration_53)
+  // marks the application 'interview' + ceo_status 'interview', then the
+  // standard Interview & Demo invite email goes out.
+  async function sendRecScheduleInterview() {
+    const whenLocal = document.getElementById('recInterviewWhen').value;
+    const iso = CKHInterviewFlow.eatLocalToIso(whenLocal);
+    const link = document.getElementById('recInterviewLink').value.trim();
+    const details = document.getElementById('recInterviewDetails').value.trim();
+    const note = (document.getElementById('recCeoNote').value || '').trim().slice(0, 1000);
+    const btn = document.getElementById('recInterviewSend');
+    if (!iso || new Date(iso).getTime() <= Date.now()) {
+      decideMsg('Choose an interview date and time in the future (East Africa Time).', '#b3261e');
+      return;
+    }
+    if (link && !/^https:\/\//i.test(link)) {
+      decideMsg('The meeting link must start with https://', '#b3261e');
+      return;
+    }
+    btn.disabled = true;
+    try {
+      btn.textContent = 'Scheduling...';
+      const res = await ceoScheduleInterview(activeRec.applicationId, iso, details, link, note);
+      if (!res || !res.success) {
+        decideMsg('Could not schedule: ' + ((res && res.message) || 'unknown error'), '#b3261e');
+        return;
+      }
+      activeRec.ceoStatus = 'interview';
+      activeRec.ceoNote = note || activeRec.ceoNote;
+      activeRec.decidedAt = new Date().toISOString();
+      btn.textContent = 'Sending email...';
+      const mail = await sendInterviewInviteEmail({
+        toName: activeApp.name, toEmail: activeApp.email,
+        refNumber: activeApp.id, interviewAt: iso,
+        details, meetingLink: link, writtenPassed: false
+      });
+      decideMsg(mail && mail.success
+        ? 'Interview scheduled - invitation emailed to ' + activeApp.email + '.'
+        : 'Interview scheduled, but the email could not be sent (' + ((mail && mail.message) || 'unknown error') + '). The admissions team can resend from Scheduled Interviews.',
+        mail && mail.success ? '#176b3a' : '#8a6a1f');
+      await loadData();
+      render();
+    } catch (ex) {
+      console.error(ex);
+      decideMsg((ex && ex.message) || 'Something went wrong.', '#b3261e');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Schedule & send invite';
+    }
   }
 
   async function decideRec(status) {

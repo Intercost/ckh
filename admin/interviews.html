@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/feature-flags.js"></script>
   <script src="../js/nav.js"></script>
   <script src="../js/emailcheck.js"></script>
   <script src="../js/emailservice.js"></script>
@@ -103,15 +104,15 @@
     <div class="dash-topbar">
       <div>
         <h1>Scheduled interviews</h1>
-        <div class="who">Stage 1: the written form, then the one-on-one interview</div>
+        <div class="who" id="ivStageWho">Stage 1: the written form, then the one-on-one interview</div>
       </div>
       
     </div>
 
     <div class="section-head" id="iv-written" style="margin-top:8px;">
-      <h2>Written form</h2>
+      <h2 id="ivWrittenTitle">Written form</h2>
     </div>
-    <p style="color:var(--ink-soft);font-size:13.5px;margin:-10px 0 16px;">Stage 1 of the interview: the timed written form. Once it is submitted, schedule the one-on-one from Interview Answers.</p>
+    <p id="ivWrittenSub" style="color:var(--ink-soft);font-size:13.5px;margin:-10px 0 16px;">Stage 1 of the interview: the timed written form. Once it is submitted, schedule the one-on-one from Interview Answers.</p>
     <div class="iv-grid" id="writtenGrid"></div>
     <div id="writtenEmpty" class="empty-state" style="display:none;">No candidates are waiting on the written form.</div>
 
@@ -254,6 +255,11 @@
     }).catch(() => { window.prompt('Copy the meeting link:', link); });
   }
 
+  // WRITTEN_INTERVIEW_ENABLED (js/feature-flags.js): when false the written
+  // form stage is asleep - this page shows a "Needs scheduling" list instead
+  // and candidates go straight to the one-on-one interview + demo.
+  const WRITTEN_ON = typeof WRITTEN_INTERVIEW_ENABLED === 'undefined' ? true : WRITTEN_INTERVIEW_ENABLED;
+
   // Written interview form (migration_56): which candidates have had the form
   // opened, and the admin scopes allowed to open/mark it.
   let assessmentByApp = new Map();
@@ -291,6 +297,7 @@
   // (submit-by in EAT + note + email preview), used identically by
   // teachers.html and recommended.html.
   async function openInterviewForm(ref, btn) {
+    if (!WRITTEN_ON) return;
     const app = allTeacherApps.find(a => String(a.id) === String(ref));
     if (!app) return;
     const assessment = assessmentByApp.get(String(ref)) || null;
@@ -325,7 +332,25 @@
       </div>
       <div class="iv-actions">
         <a class="btn btn-outline btn-sm" href="teachers.html?app=${encodeURIComponent(app.id)}">Open application</a>
-        <a class="btn btn-outline btn-sm" href="interview-answers.html?focus=${encodeURIComponent(app.id)}">Answers</a>
+        ${WRITTEN_ON ? `<a class="btn btn-outline btn-sm" href="interview-answers.html?focus=${encodeURIComponent(app.id)}">Answers</a>` : ''}
+      </div>
+    </div>`;
+  }
+
+  // Flag off: applicants at status "interview" with no one-on-one scheduled
+  // yet (the ones that used to wait on the written form) need a direct
+  // schedule action - it opens the application modal's invite panel.
+  function needsSchedulingCardHtml(app) {
+    return `<div class="iv-card">
+      <h3>${esc(app.name)}</h3>
+      <div class="iv-ref">${esc(app.id)}</div>
+      <span class="iv-stage-badge">Needs scheduling</span>
+      <div class="iv-row"><span class="k">Subjects</span><span>${esc(app.certCourseName || '-')}</span></div>
+      ${levelsSummary(app) ? `<div class="iv-row"><span class="k">Levels</span><span>${esc(levelsSummary(app))}</span></div>` : ''}
+      <div class="iv-row"><span class="k">Email</span><span>${esc(app.email || '-')}</span></div>
+      <div class="iv-actions">
+        <a class="btn btn-gold btn-sm" href="teachers.html?app=${encodeURIComponent(app.id)}&invite=1">Schedule interview</a>
+        <a class="btn btn-outline btn-sm" href="teachers.html?app=${encodeURIComponent(app.id)}">Open application</a>
       </div>
     </div>`;
   }
@@ -336,7 +361,7 @@
     const waDigits = normalizePhoneForWhatsApp(app.phone);
     const waLink = waDigits ? `https://wa.me/${waDigits}` : null;
     const fs = formStatusOf(app.id);
-    const canManageForm = currentUser && FORM_SCOPES.includes(adminScopeOf(currentUser));
+    const canManageForm = WRITTEN_ON && currentUser && FORM_SCOPES.includes(adminScopeOf(currentUser));
     return `<div class="iv-card${past ? ' iv-past' : ''}">
       <h3>${esc(app.name)}</h3>
       <div class="iv-ref">${esc(app.id)}</div>
@@ -347,15 +372,15 @@
       <div class="iv-row"><span class="k">Phone</span><span>${waLink ? `<a href="${esc(waLink)}" target="_blank" rel="noopener">${esc(app.phone)}</a>` : esc(app.phone || '-')}</span></div>
       <div class="iv-row"><span class="k">Email</span><span>${esc(app.email || '-')}</span></div>
       <span class="iv-countdown">${esc(countdownText(app.interviewAt, past))}</span>
-      <div class="iv-form-row">
+      ${WRITTEN_ON ? `<div class="iv-form-row">
         <span class="iv-form-badge ${fs.cls}">${esc(fs.label)}</span>
         ${canManageForm ? `<button type="button" class="btn btn-outline btn-sm" onclick="openInterviewForm('${esc(app.id)}', this)">${assessmentByApp.get(String(app.id)) && assessmentByApp.get(String(app.id)).formOpenedAt ? 'Resend / extend deadline' : 'Open form and send link'}</button>` : ''}
-      </div>
+      </div>` : ''}
       ${link ? `<div class="iv-meeting"><a class="btn btn-gold" href="${esc(link)}" target="_blank" rel="noopener">Join meeting</a>
         <button type="button" class="btn btn-outline btn-sm" onclick="copyInterviewLink('${esc(link)}', this)">Copy link</button></div>` : ''}
       ${details ? `<div class="iv-details">${esc(details)}</div>` : ''}
       <div class="iv-actions">
-        <a class="btn btn-outline btn-sm" href="teachers.html?app=${encodeURIComponent(app.id)}">${past ? 'Open application' : 'Reschedule'}</a>
+        <a class="btn btn-outline btn-sm" href="teachers.html?app=${encodeURIComponent(app.id)}${WRITTEN_ON ? '' : '&invite=1'}">${past ? 'Open application' : 'Reschedule'}</a>
         <button type="button" class="btn btn-outline btn-sm" onclick="downloadInterviewIcs('${esc(app.id)}')">Add to calendar</button>
       </div>
     </div>`;
@@ -408,7 +433,15 @@
     const today = interviewAppsList.filter(a => { const t = new Date(a.interviewAt).getTime(); return t >= now && t < startTomorrow.getTime(); });
     const upcoming = interviewAppsList.filter(a => new Date(a.interviewAt).getTime() >= startTomorrow.getTime());
 
-    document.getElementById('writtenGrid').innerHTML = writtenApps.map(writtenCardHtml).join('');
+    if (!WRITTEN_ON) {
+      document.getElementById('ivStageWho').textContent = 'Book the interview and teaching demo, then review the outcome';
+      document.getElementById('ivWrittenTitle').textContent = 'Needs scheduling';
+      document.getElementById('ivWrittenSub').textContent = 'Applicants whose interview has not been booked yet. Schedule the session to send the Interview & Demo invitation.';
+    }
+    document.getElementById('writtenGrid').innerHTML = writtenApps.map(a => WRITTEN_ON ? writtenCardHtml(a) : needsSchedulingCardHtml(a)).join('');
+    document.getElementById('writtenEmpty').textContent = WRITTEN_ON
+      ? 'No candidates are waiting on the written form.'
+      : 'No applicants are waiting to be scheduled.';
     document.getElementById('writtenEmpty').style.display = writtenApps.length ? 'none' : 'block';
 
     document.getElementById('pastGrid').innerHTML = past.map(a => cardHtml(a, true)).join('');

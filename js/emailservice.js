@@ -391,8 +391,12 @@ function buildInterviewInviteEmail({ toName, toEmail, refNumber, interviewAt, de
           `Date and time: ${whenText}\n` +
           (link ? `Join the online meeting: ${link}\nPlease join at the scheduled time - the interviewer will open the meeting.\n` : '') +
           (details ? `Details: ${details}\n` : '') + `\n` +
+          `**How your session will run (35 minutes in total)**\n` +
+          `1. Teaching demo: 10 minutes\n` +
+          `2. Break: 10 minutes\n` +
+          `3. One-on-one interview: 15 minutes\n\n` +
           `Prepare for your interview\n\n` +
-          `Please prepare a 15-minute sample online lesson on one of the subjects you applied for. Include one learner activity: this can be any work you have given your learners before, such as an exercise, worksheet, quiz, group task or homework. Have it ready to show during the lesson.\n\n` +
+          `Please prepare a 10-minute sample online lesson on one of the subjects you applied for. Include one learner activity: this can be any work you have given your learners before, such as an exercise, worksheet, quiz, group task or homework. Have it ready to show during the lesson.\n\n` +
           `Please reply to this email to confirm that you can attend, or to ask for another time if this one does not work for you.\n\n` +
           `After the interview and demo, your application goes to final review and approval. We will email you the outcome.\n\nTrack your progress here: ${TRACK_URL}?ref=${refNumber}`;
 

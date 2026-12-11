@@ -135,6 +135,17 @@
 
     <main class="container">
 
+        <!-- 0. Dormant stage (WRITTEN_INTERVIEW_ENABLED = false in js/feature-flags.js).
+             Old links in already-sent emails land here instead of running the exam. -->
+        <div class="card hidden" id="screenDormant">
+            <h2>This step is no longer required</h2>
+            <p class="muted">The written interview has been replaced for now - our team will schedule your interview directly and email you the date and time, including the teaching demo.</p>
+            <p class="muted" style="margin-top:14px;">You can check the progress of your application at any time.</p>
+            <div class="btn-row" style="margin-top:16px;">
+                <a class="btn-primary" href="track-application.html" style="text-align:center;text-decoration:none;display:block;">Track your application</a>
+            </div>
+        </div>
+
         <!-- 1. Lookup -->
         <div class="card" id="screenLookup">
             <h2>Verify your application</h2>
@@ -238,9 +249,22 @@
     <script src="js/emailservice.js"></script>
     <script src="js/interview-questions.js"></script>
     <script src="js/interview-rules.js"></script>
+    <script src="js/feature-flags.js"></script>
     <script>
     (function () {
         'use strict';
+
+        // Written interview stage switched off: show the holding page and
+        // never bind the exam. Flip WRITTEN_INTERVIEW_ENABLED in
+        // js/feature-flags.js to restore the full flow.
+        if (typeof WRITTEN_INTERVIEW_ENABLED !== 'undefined' && !WRITTEN_INTERVIEW_ENABLED) {
+            ['screenLookup', 'screenBriefing', 'screenExam', 'screenSubmitted', 'screenClosed']
+                .forEach(s => { const el = document.getElementById(s); if (el) el.classList.add('hidden'); });
+            document.querySelectorAll('.overlay-modal').forEach(el => el.classList.add('hidden'));
+            const dormant = document.getElementById('screenDormant');
+            if (dormant) dormant.classList.remove('hidden');
+            return;
+        }
 
         const QUESTIONS = window.CKH_INTERVIEW.questionsByPart(); // [{part,title,subtitle,questions:[{id,number,question|scenario}]}]
         const ALL_Q = QUESTIONS.reduce((acc, p) => acc.concat(p.questions), []);

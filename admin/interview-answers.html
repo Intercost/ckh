@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../js/supabaseClient.js"></script>
   <script src="../js/db.js"></script>
+  <script src="../js/feature-flags.js"></script>
   <script src="../js/nav.js"></script>
   <script src="../js/emailcheck.js"></script>
   <script src="../js/emailservice.js"></script>
@@ -713,6 +714,12 @@
   document.getElementById('iaStatusFilter').addEventListener('change', e => { statusFilter = e.target.value; render(); });
 
   window.onload = async function() {
+    // The written-interview review page sleeps with the feature flag -
+    // deep links land on Scheduled Interviews instead.
+    if (typeof WRITTEN_INTERVIEW_ENABLED !== 'undefined' && !WRITTEN_INTERVIEW_ENABLED) {
+      window.location.replace('interviews.html');
+      return;
+    }
     const user = await requireAdmin();
     if (!user || !requireAdminScope(user, 'interview-answers')) return;
     await loadData();

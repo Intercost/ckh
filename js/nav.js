@@ -98,7 +98,11 @@
       item('password-retrieval.html', 'Password Retrieval', ICON.password),
       item('communication.html', 'Messages', ICON.messages),
       item('interviews.html', 'Scheduled Interviews', ICON.interviews),
-      item('interview-answers.html', 'Interview Answers', ICON.answers),
+      // Written-interview review page sleeps with the feature flag
+      // (js/feature-flags.js); pages that do not load it keep the old menu.
+      ...(typeof WRITTEN_INTERVIEW_ENABLED === 'undefined' || WRITTEN_INTERVIEW_ENABLED
+        ? [item('interview-answers.html', 'Interview Answers', ICON.answers)]
+        : []),
       item('recommended.html', 'Recommended Applicants', ICON.recommended),
       item('account.html', 'My Account', ICON.account)
     ]
