@@ -2536,6 +2536,18 @@ async function inviteTeacherApplicationToInterview(applicationId, interviewAt, d
   return { success: true, application: rowToCamel(data) };
 }
 
+// Mark a scheduled interview as done (or undo it). The interviews page treats
+// it as done only while interview_done_at >= interview_at, so rescheduling to a
+// later time reopens it without clearing this column. (migration_71)
+async function setInterviewDone(applicationId, done) {
+  const { data, error } = await sb.from('teacher_applications')
+    .update({ interview_done_at: done ? new Date().toISOString() : null })
+    .eq('id', applicationId).select('id');
+  if (error) return { success: false, message: error.message };
+  if (!data || !data.length) return { success: false, message: 'You do not have permission to update this application.' };
+  return { success: true };
+}
+
 async function requestMoreInfoForTeacherApplication(applicationId, note) {
   // Fetch first so the note can be appended to admin_note_history and the
   // request counter bumped (the admin bell counts responses vs requests).

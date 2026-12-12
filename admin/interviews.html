@@ -29,6 +29,8 @@
     .iv-when { font-weight:700; color:var(--navy-900); }
     .iv-countdown { display:inline-block; margin-top:8px; padding:4px 10px; border-radius:999px; background:var(--gold-100,#f3e6c4); color:var(--navy-900); font-size:12.5px; font-weight:700; }
     .iv-past .iv-countdown { background:#fdeaea; color:#b3261e; }
+  .iv-done { background:#fafbfc; }
+  .iv-done .iv-countdown { background:#e6f4ea; color:#1e6b3a; }
     .iv-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
     .iv-meeting { margin-top:12px; }
     .iv-details { margin-top:10px; font-size:13px; color:var(--ink-soft); white-space:pre-wrap; }
@@ -119,7 +121,7 @@
     <div class="section-head" id="iv-past">
       <h2>Needs a decision</h2>
     </div>
-    <p style="color:var(--ink-soft);font-size:13.5px;margin:-10px 0 16px;">The interview time has passed and the application is still marked as interview. Open it to approve or reject.</p>
+    <p style="color:var(--ink-soft);font-size:13.5px;margin:-10px 0 16px;">The interview time has passed and the application is still marked as interview. Mark it done once the interview has taken place, then open it to approve or reject.</p>
     <div class="iv-past-grid" id="pastGrid"></div>
     <div id="pastEmpty" class="empty-state" style="display:none;">No interviews are waiting for a decision.</div>
 
@@ -355,14 +357,22 @@
     </div>`;
   }
 
+  // Done = an admin marked it done after the interview time. Rescheduling to a
+  // later time makes interview_at newer than interview_done_at, which reopens it.
+  function isInterviewDone(app) {
+    if (!app || !app.interviewDoneAt || !app.interviewAt) return false;
+    return new Date(app.interviewDoneAt).getTime() >= new Date(app.interviewAt).getTime();
+  }
+
   function cardHtml(app, past) {
+    const done = !!past && isInterviewDone(app);
     const link = meetingLinkFor(app);
     const details = interviewInstructions(app);
     const waDigits = normalizePhoneForWhatsApp(app.phone);
     const waLink = waDigits ? `https://wa.me/${waDigits}` : null;
     const fs = formStatusOf(app.id);
     const canManageForm = WRITTEN_ON && currentUser && FORM_SCOPES.includes(adminScopeOf(currentUser));
-    return `<div class="iv-card${past ? ' iv-past' : ''}">
+    return `<div class="iv-card${past ? ' iv-past' : ''}${done ? ' iv-done' : ''}">
       <h3>${esc(app.name)}</h3>
       <div class="iv-ref">${esc(app.id)}</div>
       <div class="iv-row"><span class="k">Subjects</span><span>${esc(app.certCourseName || '-')}</span></div>
@@ -371,17 +381,18 @@
       <div class="iv-row"><span class="k">When</span><span class="iv-when">${esc(fmtWhen(app.interviewAt))}</span></div>
       <div class="iv-row"><span class="k">Phone</span><span>${waLink ? `<a href="${esc(waLink)}" target="_blank" rel="noopener">${esc(app.phone)}</a>` : esc(app.phone || '-')}</span></div>
       <div class="iv-row"><span class="k">Email</span><span>${esc(app.email || '-')}</span></div>
-      <span class="iv-countdown">${esc(countdownText(app.interviewAt, past))}</span>
+      <span class="iv-countdown">${done ? esc('Interview done' + (app.interviewDoneAt ? ' \u00b7 ' + (typeof ckhFormatDateTime === 'function' ? ckhFormatDateTime(app.interviewDoneAt) : String(app.interviewDoneAt).slice(0, 10)) : '')) : esc(countdownText(app.interviewAt, past))}</span>
       ${WRITTEN_ON ? `<div class="iv-form-row">
         <span class="iv-form-badge ${fs.cls}">${esc(fs.label)}</span>
         ${canManageForm ? `<button type="button" class="btn btn-outline btn-sm" onclick="openInterviewForm('${esc(app.id)}', this)">${assessmentByApp.get(String(app.id)) && assessmentByApp.get(String(app.id)).formOpenedAt ? 'Resend / extend deadline' : 'Open form and send link'}</button>` : ''}
       </div>` : ''}
-      ${link ? `<div class="iv-meeting"><a class="btn btn-gold" href="${esc(link)}" target="_blank" rel="noopener">Join meeting</a>
+      ${link && !done ? `<div class="iv-meeting"><a class="btn btn-gold" href="${esc(link)}" target="_blank" rel="noopener">Join meeting</a>
         <button type="button" class="btn btn-outline btn-sm" onclick="copyInterviewLink('${esc(link)}', this)">Copy link</button></div>` : ''}
-      ${details ? `<div class="iv-details">${esc(details)}</div>` : ''}
+      ${details && !done ? `<div class="iv-details">${esc(details)}</div>` : ''}
       <div class="iv-actions">
         <a class="btn btn-outline btn-sm" href="teachers.html?app=${encodeURIComponent(app.id)}${WRITTEN_ON ? '' : '&invite=1'}">${past ? 'Open application' : 'Reschedule'}</a>
-        <button type="button" class="btn btn-outline btn-sm" onclick="downloadInterviewIcs('${esc(app.id)}')">Add to calendar</button>
+        ${past ? `<button type="button" class="btn btn-outline btn-sm" onclick="markInterviewDone('${esc(app.id)}', ${done ? 'false' : 'true'}, this)">${done ? 'Undo done' : 'Mark interview done'}</button>` : ''}
+        ${done ? '' : `<button type="button" class="btn btn-outline btn-sm" onclick="downloadInterviewIcs('${esc(app.id)}')">Add to calendar</button>`}
       </div>
     </div>`;
   }
@@ -401,6 +412,16 @@
     return parts.join(' | ');
   }
   window.copyInterviewLink = function(link, btn) { copyLink(link, btn); };
+  window.markInterviewDone = async function(ref, done, btn) {
+    if (btn) btn.disabled = true;
+    const res = await setInterviewDone(ref, done);
+    if (!res || !res.success) {
+      if (btn) btn.disabled = false;
+      alert((res && res.message) || 'Could not update the interview.');
+      return;
+    }
+    await render();
+  };
   window.downloadInterviewIcs = function(ref) {
     const app = interviewApps.find(a => a.id === ref);
     if (app) downloadIcs(app);
@@ -429,7 +450,8 @@
     const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
     const startTomorrow = new Date(startToday.getTime() + 86400000);
 
-    const past = interviewAppsList.filter(a => new Date(a.interviewAt).getTime() < now);
+    const past = interviewAppsList.filter(a => new Date(a.interviewAt).getTime() < now)
+      .sort((a, b) => (isInterviewDone(a) - isInterviewDone(b)) || (new Date(a.interviewAt) - new Date(b.interviewAt)));
     const today = interviewAppsList.filter(a => { const t = new Date(a.interviewAt).getTime(); return t >= now && t < startTomorrow.getTime(); });
     const upcoming = interviewAppsList.filter(a => new Date(a.interviewAt).getTime() >= startTomorrow.getTime());
 
