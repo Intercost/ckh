@@ -164,7 +164,9 @@ function detectKind(buf: Uint8Array): string | null {
   if (startsWithBytes(buf, [0x50, 0x4b, 0x03, 0x04]) || startsWithBytes(buf, [0x50, 0x4b, 0x05, 0x06]) || startsWithBytes(buf, [0x50, 0x4b, 0x07, 0x08])) {
     const risky = [
       'vbaProject.bin', 'word/vbaProject', 'macrosheet', 'externallink',
-      'word/embeddings/', '.exe', 'oleobject', 'activeX', 'word/webSettings',
+      'word/embeddings/', '.exe', 'oleobject', 'activeX',
+      // NB: word/webSettings.xml is deliberately not listed - Word writes it into
+      // ordinary documents, and blocking it rejected genuine CVs.
     ];
     // Scan the whole file: zip entry names are stored uncompressed in the
     // central directory even when the contents are deflated.
@@ -203,7 +205,11 @@ Deno.serve(async (req: Request) => {
   }
 
   const applicationId = String(form.get('applicationId') ?? '').trim();
-  const docKey = String(form.get('docKey') ?? '').trim().toLowerCase();
+  // Match the key case-insensitively but keep the canonical spelling: DOC_RULES
+  // has camelCase keys ('idPassport'), and plain lower-casing made every
+  // National ID / Passport upload fail with "Unsupported document type".
+  const rawKey = String(form.get('docKey') ?? '').trim().toLowerCase();
+  const docKey = Object.keys(DOC_RULES).find((k) => k.toLowerCase() === rawKey) ?? rawKey;
   const file = form.get('file');
 
   const rule = DOC_RULES[docKey];
