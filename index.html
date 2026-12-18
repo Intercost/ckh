@@ -333,6 +333,91 @@
       margin: 0 28px;
     }
 
+    .reviews {
+      padding: 80px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .reviews .head {
+      max-width: 640px;
+      margin-bottom: 44px;
+    }
+
+    .reviews h2 {
+      font-size: clamp(26px, 3vw, 36px);
+      font-weight: 600;
+      margin-top: 14px;
+    }
+
+    .review-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 28px;
+    }
+
+    .review-card {
+      background: var(--ivory-100);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 26px 24px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: transform .2s ease, box-shadow .2s ease;
+    }
+
+    .review-card:hover {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow);
+    }
+
+    .review-badge {
+      align-self: flex-start;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 4px 11px;
+      border-radius: 999px;
+    }
+
+    .review-badge.parent {
+      background: var(--gold-100);
+      color: var(--gold-700);
+    }
+
+    .review-badge.student {
+      background: #e8ecf7;
+      color: #2c3e6b;
+    }
+
+    .review-quote {
+      font-family: 'Fraunces', serif;
+      font-size: 16.5px;
+      line-height: 1.6;
+      color: var(--navy-900);
+      margin: 0;
+      flex: 1;
+    }
+
+    .review-who {
+      font-size: 13px;
+      color: var(--ink-soft);
+      border-top: 1px solid var(--line);
+      padding-top: 12px;
+      margin: 0;
+    }
+
+    .review-who strong {
+      color: var(--navy-900);
+      font-weight: 600;
+    }
+
+    @media (max-width: 900px) {
+      .reviews { padding: 56px 0; }
+      .review-grid { grid-template-columns: 1fr; gap: 18px; }
+    }
+
     .curricula {
       padding: 80px 0;
       background: var(--navy-900);
@@ -1425,7 +1510,7 @@
   <div class="splash-crest">
     <img src="ckh-nobg.png" alt="CKH Crest">
   </div>
-  <div class="splash-name">CKH International School</div>
+  <div class="splash-name">Creative Knowledge Hub</div>
   <div class="gooey-loader-wrap">
     <div class="gooey-loader"></div>
   </div>
@@ -1501,6 +1586,7 @@
     <nav class="links" id="siteNavLinks">
       <a href="#about">About</a>
  <a href="#pillars">Why CKH</a>
+      <a href="#reviews">Reviews</a>
       <a href="#curricula">Curricula</a>
       <a href="coding.html" class="nav-new">Coding<span class="nav-new-tag">New</span></a>
       <a href="gallery.html">Gallery</a>
@@ -1599,6 +1685,47 @@
         <div class="pillar-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 3v6M12 21v-8M8 21c0-3 1.8-4.5 4-6M16 21c0-3-1.8-4.5-4-6M6 9c0 2 2.5 3 6 3s6-1 6-3"/></svg></div>
         <h3>Growth you can see</h3>
         <p>Attendance, grades and performance analytics roll up automatically for students, parents and administrators alike.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="reviews" id="reviews">
+  <div class="wrap">
+    <div class="head">
+      <span class="eyebrow">Families &amp; students</span>
+      <h2>What our community says.</h2>
+    </div>
+    <div class="review-grid">
+      <div class="review-card">
+        <span class="review-badge parent">Parent</span>
+        <p class="review-quote">"The parent portal changed everything for us. I can see Grace's attendance, grades and fee balance in one place, and her teachers actually reply to messages."</p>
+        <p class="review-who"><strong>Amina H.</strong> &middot; Parent of a Grade 8 student (IB)</p>
+      </div>
+      <div class="review-card">
+        <span class="review-badge student">Student</span>
+        <p class="review-quote">"I used to miss classes when the internet dropped at home. Now I watch the recordings and still hand in my assignments on time."</p>
+        <p class="review-who"><strong>Brian O.</strong> &middot; Grade 9 student (Cambridge)</p>
+      </div>
+      <div class="review-card">
+        <span class="review-badge parent">Parent</span>
+        <p class="review-quote">"Booking extra maths lessons for Kevin is so easy, and I get a reminder before every online class. It feels like the school is right there with us."</p>
+        <p class="review-who"><strong>David K.</strong> &middot; Parent of a Grade 7 student (CBE)</p>
+      </div>
+      <div class="review-card">
+        <span class="review-badge student">Student</span>
+        <p class="review-quote">"The coding programme hooked me. I built my first game in term one and my teacher pushed me to enter the inter-school competition."</p>
+        <p class="review-who"><strong>Sarah M.</strong> &middot; Grade 12 student (IB)</p>
+      </div>
+      <div class="review-card">
+        <span class="review-badge parent">Parent</span>
+        <p class="review-quote">"We moved twice for work and Daniel never lost a term. The live classes, recordings and clear progress reports kept his Cambridge course on track."</p>
+        <p class="review-who"><strong>Grace W.</strong> &middot; Parent of a Grade 10 student (Edexcel)</p>
+      </div>
+      <div class="review-card">
+        <span class="review-badge student">Student</span>
+        <p class="review-quote">"Our teacher posts lesson notes after every live class, so I can revise even when I miss one. It makes a real difference before exams."</p>
+        <p class="review-who"><strong>Kevin B.</strong> &middot; Grade 7 student (Cambridge)</p>
       </div>
     </div>
   </div>
@@ -1913,6 +2040,7 @@
           <h4>Platform</h4>
           <a href="#about">About</a>
  <a href="#pillars">Why CKH</a>
+          <a href="#reviews">Reviews</a>
           <a href="#curricula">Curricula</a>
           <a href="coding.html">Coding</a>
           <a href="gallery.html">Gallery</a>
