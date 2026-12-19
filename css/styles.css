@@ -194,9 +194,40 @@ header.site {
 }
 
 nav.links {
-  display: flex;
+  /* The inline link row overflowed on desktop once Reviews was added, so the
+     burger dropdown is now the nav at every width. */
+  display: none;
   gap: 34px;
   align-items: center;
+}
+
+/* Burger dropdown panel - applies at every width (header.site is sticky, so
+   top:100% anchors the panel under the bar). */
+nav.links.open {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: rgba(248, 244, 234, 0.98);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 14px 30px rgba(7, 27, 58, 0.12);
+  padding: 8px 20px 14px;
+  z-index: 60;
+}
+
+nav.links.open a {
+  padding: 12px 4px;
+  font-size: 15px;
+  border-bottom: 1px solid var(--line);
+}
+
+nav.links.open a:last-child {
+  border-bottom: none;
 }
 
 nav.links a {
@@ -243,7 +274,7 @@ nav.links a.nav-new .nav-new-tag {
 }
 
 .nav-burger {
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 40px;
@@ -751,41 +782,6 @@ nav.links a.nav-new .nav-new-tag {
 }
 
 @media (max-width: 980px) {
-  nav.links {
-    display: none;
-  }
-
-  nav.links.open {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    background: rgba(248, 244, 234, 0.98);
-    backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--line);
-    box-shadow: 0 14px 30px rgba(7, 27, 58, 0.12);
-    padding: 8px 20px 14px;
-    z-index: 60;
-  }
-
-  nav.links.open a {
-    padding: 12px 4px;
-    font-size: 15px;
-    border-bottom: 1px solid var(--line);
-  }
-
-  nav.links.open a:last-child {
-    border-bottom: none;
-  }
-
-  .nav-burger {
-    display: inline-flex;
-  }
-
   header.site .nav-login {
     padding: 9px 16px;
     font-size: 13.5px;
