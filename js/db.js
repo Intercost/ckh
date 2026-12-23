@@ -3217,6 +3217,7 @@ async function updateGalleryItem(id, fields) {
 // storagePath/posterPath (camelCase, as returned by the getters).
 async function deleteGalleryItem(item) {
   const paths = [item.storagePath, item.posterPath].filter(Boolean);
+  if (item.kind === 'photo' && item.storagePath) paths.push(galleryIgPath(item.storagePath)); // Instagram JPEG twin, if any
   if (paths.length) {
     const { error: rmErr } = await sb.storage.from(GALLERY_BUCKET).remove(paths);
     if (rmErr) console.warn('gallery storage remove failed:', rmErr.message);
@@ -3271,6 +3272,61 @@ async function uploadGalleryFile(file, kind) {
   }
 }
 
+
+// Instagram only accepts JPEG at a public URL, but the gallery stores WebP.
+// For every photo an admin saves (with consent confirmed) we keep a JPEG twin
+// at ig/<same name>.jpg in the same public bucket, so a post can be made later
+// without converting anything by hand. Best-effort: a failure here never
+// blocks the normal gallery upload.
+function galleryIgPath(storagePath) {
+  const base = String(storagePath || '').split('/').pop().replace(/\.[^.]+$/, '');
+  return base ? `ig/${base}.jpg` : '';
+}
+
+async function uploadGalleryInstagramCopy(file, storagePath) {
+  try {
+    const igPath = galleryIgPath(storagePath);
+    if (!file || !igPath) return { success: false };
+    let blob = null;
+    if (file.type === 'image/jpeg') {
+      blob = file;
+    } else {
+      const url = URL.createObjectURL(file);
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const i = new Image();
+          i.onload = () => resolve(i);
+          i.onerror = reject;
+          i.src = url;
+        });
+        const scale = Math.min(1, 1440 / img.width);
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        blob = await new Promise(res => canvas.toBlob(b => res(b || null), 'image/jpeg', 0.9));
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    if (!blob) return { success: false };
+    const body = new Blob([await blob.arrayBuffer()], { type: 'image/jpeg' });
+    const { error } = await sb.storage.from(GALLERY_BUCKET).upload(igPath, body, {
+      cacheControl: '31536000',
+      contentType: 'image/jpeg',
+      upsert: true
+    });
+    if (error) { console.warn('instagram copy upload failed:', error.message); return { success: false }; }
+    return { success: true, path: igPath };
+  } catch (err) {
+    console.warn('instagram copy failed:', err && err.message);
+    return { success: false };
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Notification deep links, every portal.

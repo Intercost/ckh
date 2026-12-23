@@ -390,6 +390,10 @@
           await loadItems();
           return;
         }
+        if (p.kind === 'photo' && consent) {
+          setProgress(true, `Saving Instagram copy ${i + 1} of ${prepared.length}...`);
+          await uploadGalleryInstagramCopy(p.file, up.path);
+        }
         let posterPath = null;
         if (p.poster) {
           setProgress(true, `Uploading poster ${i + 1} of ${prepared.length}...`);
