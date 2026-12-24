@@ -350,10 +350,20 @@
     }
 
     .review-grid {
+      max-height: 440px;
+      overflow-y: auto;
+      align-content: start;
+      padding: 4px 8px 4px 2px;
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 28px;
     }
+
+    .review-form { max-width: 640px; margin: 36px auto 0; display: flex; flex-direction: column; gap: 12px; }
+    .review-form .row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .review-form .row input { flex: 1; min-width: 180px; }
+    .review-form input, .review-form select, .review-form textarea { padding: 11px 13px; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; background: #fff; color: #0a274f; }
+    .review-form button { align-self: flex-start; }
 
     .review-card {
       background: var(--ivory-100);
@@ -1606,6 +1616,7 @@
   <div class="hero-laurel"></div>
   <div class="wrap">
     <div>
+      <p style="font-family:Fraunces,serif;font-size:clamp(24px,3.4vw,38px);font-weight:600;color:#fff;margin:0 0 10px;">Creative Knowledge Hub</p>
       <span class="eyebrow" style="color:var(--gold-300)">CKH International School</span>
       <h1 style="margin-top: 16px;">Inspire minds.<br>Shape <em>futures.</em></h1>
       <p class="lede">A single home for every learner, teacher and administrator - live classes, assignments, grading and reporting across Cambridge, Edexcel, IB, Common Core, SAT and CBE, in one calm, connected platform.</p>
@@ -1728,6 +1739,16 @@
         <p class="review-who"><strong>Kevin B.</strong> &middot; Grade 7 student (Cambridge)</p>
       </div>
     </div>
+    <form id="reviewForm" class="review-form">
+      <h3>Add your comment</h3>
+      <div class="row">
+        <input name="name" placeholder="Your name" required minlength="2" maxlength="60">
+        <select name="role"><option>Parent</option><option>Student</option></select>
+      </div>
+      <textarea name="comment" rows="3" placeholder="Tell us about your experience" required minlength="10" maxlength="400"></textarea>
+      <button class="btn btn-gold" type="submit">Post comment</button>
+      <p id="reviewMsg" role="status"></p>
+    </form>
   </div>
 </section>
 
@@ -2013,7 +2034,7 @@
     </div>
     <div class="contact-actions">
       <a class="btn btn-gold" href="tel:+254791197950">Call +254 791 197 950</a>
-      <a class="btn btn-ghost-light" href="https://wa.me/254791197950" target="_blank" rel="noopener">WhatsApp us</a>
+      <a class="btn btn-ghost-light" href="https://whatsapp.com/channel/0029Vb9ZQqK0wajmi89taS2I" target="_blank" rel="noopener">CKH WhatsApp channel</a>
     </div>
   </div>
 </section>
@@ -2543,5 +2564,33 @@
   })();
 </script>
 
+<script>
+(function siteReviews() {
+  const form = document.getElementById('reviewForm');
+  const msg = document.getElementById('reviewMsg');
+  const grid = document.querySelector('#reviews .review-grid');
+  function card(r) {
+    const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
+    const c = el('div', 'review-card');
+    const who = el('p', 'review-who');
+    who.appendChild(el('strong', '', r.name));
+    c.append(el('span', 'review-badge ' + r.role.toLowerCase(), r.role), el('p', 'review-quote', '"' + r.comment + '"'), who);
+    return c;
+  }
+  sb.from('site_reviews').select('name,role,comment').eq('approved', true).order('created_at', { ascending: false }).limit(50)
+    .then(({ data }) => { if (data) grid.prepend(...data.map(card)); });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const button = form.querySelector('button');
+    button.disabled = true;
+    const { error } = await sb.from('site_reviews').insert({
+      name: form.elements['name'].value.trim(), role: form.elements['role'].value, comment: form.elements['comment'].value.trim()
+    });
+    button.disabled = false;
+    msg.textContent = error ? 'Sorry, that did not send. Please try again.' : 'Thank you. Your comment will appear once the school approves it.';
+    if (!error) form.reset();
+  });
+})();
+</script>
 </body>
 </html>
