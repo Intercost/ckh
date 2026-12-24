@@ -350,12 +350,10 @@
     }
 
     .review-grid {
-      max-height: 440px;
-      overflow-y: auto;
-      align-content: start;
-      padding: 4px 8px 4px 2px;
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      display: flex;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      padding: 4px 2px 14px;
       gap: 28px;
     }
 
@@ -364,6 +362,8 @@
     .review-form .row input { flex: 1; min-width: 180px; }
     .review-form input, .review-form select, .review-form textarea { padding: 11px 13px; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; background: #fff; color: #0a274f; }
     .review-form button { align-self: flex-start; }
+
+    .review-grid > .review-card { flex: 0 0 min(340px, 85%); scroll-snap-align: start; }
 
     .review-card {
       background: var(--ivory-100);
@@ -2034,7 +2034,8 @@
     </div>
     <div class="contact-actions">
       <a class="btn btn-gold" href="tel:+254791197950">Call +254 791 197 950</a>
-      <a class="btn btn-ghost-light" href="https://whatsapp.com/channel/0029Vb9ZQqK0wajmi89taS2I" target="_blank" rel="noopener">CKH WhatsApp channel</a>
+      <a class="btn btn-ghost-light" href="https://wa.me/254791197950" target="_blank" rel="noopener">WhatsApp us</a>
+      <p style="flex-basis:100%;margin:6px 0 0;font-size:14px;">Want school news? <a href="https://whatsapp.com/channel/0029Vb9ZQqK0wajmi89taS2I" target="_blank" rel="noopener" style="color:var(--gold-300);text-decoration:underline;">Join our WhatsApp channel</a> (optional).</p>
     </div>
   </div>
 </section>
